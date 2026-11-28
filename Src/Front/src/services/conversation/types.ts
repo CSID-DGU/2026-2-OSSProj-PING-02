@@ -130,6 +130,8 @@ export interface ConversationSummary {
   analysis: Analysis;
   deferred?: DeferredReply;
   replied: boolean;
+  // 06 E03에서 상대 계정의 분석을 꺼서 빠진 1:1 (D02에서 체크 해제 + 누를 수 없게, #86 리뷰)
+  accountAnalysisOff?: boolean;
 }
 
 // 05 연락 D04 긴 메시지 보완: 알림에서 잘린 메시지 하나

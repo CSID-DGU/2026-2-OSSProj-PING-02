@@ -83,8 +83,10 @@ export const createMockConversationService = ({
 
   const summarize = (id: string, links: FriendLinks): ConversationSummary => {
     const messages = messagesOf(id);
+    const link = linkOf(id, links);
     return {
-      conversation: linkOf(id, links).conversation,
+      conversation: link.conversation,
+      accountAnalysisOff: link.accountAnalysisOff,
       lastMessage: messages[messages.length - 1],
       analysis: analyses.get(id)!,
       deferred: deferred.get(id),

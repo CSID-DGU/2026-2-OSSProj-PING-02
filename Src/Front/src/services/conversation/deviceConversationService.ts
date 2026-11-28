@@ -291,7 +291,7 @@ export const createDeviceConversationService = ({
     links: FriendLinks,
     forDetail = false
   ): Promise<ConversationSummary> => {
-    const { conversation } = linkOf(key, rows, state, links);
+    const { conversation, accountAnalysisOff } = linkOf(key, rows, state, links);
     const last = rows[rows.length - 1];
     const handledAt = Math.max(state.replied[key] ?? 0, state.checked[key] ?? 0);
     const saved = await latestAiReply(key, last.messageTime);
@@ -304,6 +304,7 @@ export const createDeviceConversationService = ({
     }
     return {
       conversation,
+      accountAnalysisOff,
       lastMessage: toMessage(key, last),
       analysis,
       deferred: state.deferred[key],
