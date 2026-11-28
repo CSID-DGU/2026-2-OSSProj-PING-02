@@ -71,6 +71,8 @@
 
 ## 데이터
 
+- **관계·별/하트·분석 끄기 (#86 리뷰, 팀 결정)**: 관계 타입은 `FriendRelation` 하나(예전 `ContactRelation` 합침). 친구(person)와 연결된 1:1은 person의 relation·favorite·memo가 기준이고 D03 관계 탭도 `services.friends.updateInfo`로 저장. 연결이 없는 대화(단톡·기관·아직 연결 안 된 기기 대화)만 대화방 단위 관계(`services.conversation.saveRelation`). 연결은 상대 계정(메시지 accountId)의 personId → 대화의 personId 순 (`services/conversation/personLink.ts`). 분석은 대화방(D02)과 상대 계정(06 E03)이 모두 켜져 있을 때만, 계정을 끄면 그 계정의 1:1만 빠짐(단톡 그대로, D02 목록에는 보임). 연락 서비스는 `friendLinks`(index.ts가 `services.friends.getLinks`로 연결)로 읽어서 친구에서 바꾸면 바로 반영
+
 - [src/services/index.ts](src/services/index.ts)가 교체 지점: 인터페이스 + mock. 실제 API·네이티브 모듈이 준비되면 여기만 바꿈
 - mock 테스트 계정: **아이디 `malssiat` / 비밀번호 `abcd1234`** (이메일 `demo@malssiat.app`), 인증 코드 `123456`
 - 인증 API: [src/services/config.ts](src/services/config.ts) 한 곳에서 설정. 모드는 빌드별: **release 빌드는 항상 `http`(실서버)**, 테스트(jest)는 항상 `mock`, debug 빌드는 `DEV_API_MODE`(기본·커밋은 `"mock"`, 실서버로 확인할 때만 `"http"`). 팀 테스트용 APK: `cd android && ./gradlew assembleRelease` → `android/app/build/outputs/apk/release/app-release.apk` (Metro 없이 실행, debug 키 서명). `baseUrl`은 실서버 `https://malssiat-api.koreacentral.cloudapp.azure.com/v1`. `AUTH_FEATURES`(`emailVerification` false: 백엔드에 없음·화면 숨김 / `accountRecovery` true). 기준 문서는 백엔드 main의 `Doc/API_목록.md`
@@ -148,7 +150,7 @@
   - 보내기 팝업(팀 확정): `canReplyDirectly`면 "…바로 보내볼까요?"+바로 보내기 → 토스트 "답장을 보냈어요"+목록 / 실패 토스트 "보내지 못했어요. 복사해서 메신저에서 보내 주세요". 아니면 누를 때 복사 → "…지금 보내볼까요?"+메신저 열기 → "보냈다고 표시하기". 닫기는 그대로. 토스트 문구는 `TODO(Figma 문구 확인)`
   - 글자(팀 확정): 시트 칩 = `labelChip` 12/18 Medium(공통 pill 칩 전체), "날짜와 시간 직접 선택" = `captionRelaxed` 12/20 Regular
   - 구조: 상세는 한 화면(`ConversationDetail`), 답장 단계는 `useReplyFlow`(뒤로가기 한 단계씩). ReplyStance·ReplyTone·ReplyGroup 삭제, ReplyEdit은 친구 첫마디용으로만
-  - 꼭 챙길 연락·"!" = 별/하트 친구 + 직장 + 경조사 (관계·별은 mock, `TODO(06 친구)`). 관계 필터 단일 선택
+  - 꼭 챙길 연락·"!" = 별/하트 친구 + 직장 + 경조사. 관계 필터 단일 선택
   - 도움 수준별 버튼: 추천 선택(미루기·안 고름 포함) 복사/수정, 추천 수정 수정/직접 쓰기, 직접 쓰기는 처음부터 작성 상자
   - core 변경(PR에 적기): `UnderlineTabs` 글자 labelTab·칸 32+hitSlop, `ChoiceGroup` shape="pill"(글자 labelChip)·항목별 `disabled`, `DateTimeSheet` 시간 칩 pill·`minDateTime`(지난 시간 막기), `FooterLayout` background, `TextArea` typo, `TabScreen` onBack·divider·background, 토큰 labelNotice·labelMenu·titleProfile·bodyReply·labelChip·captionRelaxed, 아이콘 9개(Avatar·WarningBadge·SettingsSmall·Filter·Edit·Phone·Birthday·Copy·CalendarSmall)
   - Figma와 다르게 간 부분(PR에 적기): D02 버튼 영역 흰 바탕(시안은 목록이 비침, 글자가 겹쳐 읽기 힘듦), D04 "{앱} 열어서 복사하기" 작은 텍스트 버튼(#72 대화방 바로 열기), D04 씨앗 1x 파일은 2x를 그대로 씀, 관계 메뉴 항목 높이 31(48dp 미만, 시안 우선), 직접 쓰기 시작 화면의 "나중에 답하기" 텍스트 버튼, "보냈다고 표시하기", "친구 정보 보기" 텍스트 버튼 유지, 입장 설명 고정 문구(`TODO(디자이너 문구 확인)`), 로고 1x 파일은 2x를 그대로 씀

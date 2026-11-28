@@ -149,6 +149,14 @@ export const createMockFriendService = ({
   };
 
   return {
+    async getLinks() {
+      return {
+        persons: persons.map(person => ({ ...person })),
+        accounts: accounts.map(({ id, personId }) => ({ id, personId })),
+        analysisOff: [...analysisOff],
+      };
+    },
+
     async list() {
       await delay(latency);
       if (failList) {
@@ -315,6 +323,8 @@ export const createMockFriendService = ({
 
     async connectTo(fromPersonId, toPersonId) {
       await delay(400);
+      // 자기 자신에게 연결하면 할 일 없음 (absorb가 자기를 지우지 않게, #86 리뷰)
+      if (fromPersonId === toPersonId) return;
       findPerson(toPersonId);
       absorb(fromPersonId, toPersonId);
     },

@@ -19,6 +19,7 @@ import {
   createMockMessengerService,
 } from "./conversation/mockConversationService";
 import { createMockFriendService } from "./friend/mockFriendService";
+import { setFriendLinksSource } from "./friend/friendLinks";
 import { createMockNetworkService } from "./network/NetworkService";
 import {
   createMockPermissionService,
@@ -174,6 +175,10 @@ export const services = {
 };
 
 export type Services = typeof services;
+
+// 연락이 읽는 친구 정보(관계·별/하트·분석 끈 계정)는 지금의 services.friends에서 (#86 리뷰)
+// (테스트가 services.friends를 바꿔 끼워도 따라가게 함수로 연결)
+setFriendLinksSource(() => services.friends.getLinks());
 
 // 개발 빌드 + mock일 때만 화면에 보여 주는 안내 (실제 API에서는 보이지 않음)
 // verificationCode: 비밀번호 재설정 코드(그리고 숨겨 둔 가입 이메일 인증 코드)
