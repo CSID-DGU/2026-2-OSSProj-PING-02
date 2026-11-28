@@ -29,7 +29,9 @@ export interface StoredNotification {
   isPlaceholder: boolean;
   // 친구 매칭용 보낸 사람 ID (문자 "tel:번호", 인스타 "ig:사용자ID", 카카오톡은 null). 이름은 방마다 달라 쓰지 않음
   senderId: string | null;
-  sender: string; // 보낸 사람 (일반 알림이면 알림 제목)
+  sender: string; // 보낸 사람 (일반 알림이면 알림 제목, 내 메시지면 내 이름)
+  // 내가 보낸 메시지 (#91: 알림에서 바로 답장 등). DB v7 전 빌드에는 없음 → 없으면 상대가 보낸 것으로 봄
+  fromMe?: boolean;
   text: string;
   isGroupConversation: boolean;
   messageTime: number; // epoch ms

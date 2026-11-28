@@ -192,6 +192,7 @@ class NotificationStoreModule(
         putString("contentType", contentType)
         putString("senderId", senderId)
         putBoolean("isPlaceholder", isPlaceholder)
+        putBoolean("fromMe", fromMe)
         putString("sender", sender)
         putString("text", text)
         putBoolean("isGroupConversation", isGroupConversation)
