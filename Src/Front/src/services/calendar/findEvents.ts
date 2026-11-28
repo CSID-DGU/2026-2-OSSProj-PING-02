@@ -70,7 +70,8 @@ const findDay = (text: string, received: Date): Date | null => {
 const DAY_MINUTES = 24 * 60;
 
 // 그 날 0시부터의 분 (없으면 null). 다음 날로 넘어가면 1440 이상 → 부르는 쪽이 날짜를 넘김
-// "밤 12시"·"저녁 12시"는 자정(다음 날 0시), "오후 12시"·"낮 12시"는 정오
+// "밤 12시"·"저녁 12시"는 자정(다음 날 0시), "오후 12시"는 정오
+// "밤 1시"~"밤 5시"는 다음 날 새벽 1~5시, "밤 6시"~"밤 11시"는 그날 저녁 18~23시 (팀 확정)
 const findMinutes = (text: string): number | null => {
   const ko = text.match(/(오전|오후|아침|저녁|밤)\s*(\d{1,2})\s*시(?:\s*(\d{1,2})\s*분|\s*반)?/);
   if (ko) {
@@ -79,6 +80,7 @@ const findMinutes = (text: string): number | null => {
     let hour = raw % 12;
     if (period === "오후" || period === "저녁" || period === "밤") hour += 12;
     if ((period === "밤" || period === "저녁") && raw === 12) hour = 24;
+    if (period === "밤" && raw >= 1 && raw <= 5) hour = 24 + raw;
     const minute = ko[3] ? Number(ko[3]) : /반/.test(ko[0]) ? 30 : 0;
     return hour * 60 + minute;
   }
