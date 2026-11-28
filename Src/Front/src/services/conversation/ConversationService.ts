@@ -59,17 +59,17 @@ export interface ConversationService {
   listEvents(): Promise<ContactEvent[]>;
 }
 
-// 메신저 연결. 복사·앱 열기는 Kotlin Messenger 모듈(#69, deviceMessengerService), 바로 답장은 아직 없음
+// 메신저 연결. Kotlin Messenger 모듈(deviceMessengerService): 복사·앱 열기(#69), 클립보드 읽기·바로 답장(#91)
 export interface MessengerService {
   copyText(text: string): Promise<void>;
   // 05 연락 D04 "붙여넣기": 클립보드 글자 (비어 있으면 "")
   readClipboard(): Promise<string>;
   // 메신저 앱 열기. conversationId(기기 대화방)를 주면 가능할 때 그 대화방을 바로 염. 못 열면 appNotInstalled
   openApp(app: MessengerApp, conversationId?: string): Promise<void>;
-  // 알림의 바로 답장(RemoteInput)을 쓸 수 있는지 (알림이 남아 있을 때만 가능)
-  // TODO(네이티브): NotificationListenerService가 가진 알림의 RemoteInput 여부로 교체
+  // 알림의 바로 답장(RemoteInput)을 쓸 수 있는지 (그 대화방 알림이 남아 있을 때만 가능)
   canReplyDirectly(conversationId: string): Promise<boolean>;
   // 알림의 바로 답장으로 보냄. 화면에서 확인 팝업을 거친 뒤에만 호출
+  // 알림이 사라졌으면 replyUnavailable, 그 밖의 실패는 sendFailed
   sendReply(conversationId: string, text: string): Promise<void>;
 }
 
@@ -80,6 +80,7 @@ export const CONVERSATION_ERROR_CODE = {
   appNotInstalled: "APP_NOT_INSTALLED", // 메신저 앱이 없거나 열 수 없음
   copyFailed: "COPY_FAILED",
   pasteFailed: "PASTE_FAILED", // 클립보드를 읽지 못함 (비어 있는 건 오류 아님)
+  sendFailed: "SEND_FAILED", // 바로 답장을 메신저에 넘기지 못함 (알림은 남아 있음)
   // 고른 답장 화면 갈래(입장 먼저 / 말투 바로)와 AI의 결정 판단이 다름 → 화면이 맞는 갈래로 바꿔 감
   replyStepMismatch: "REPLY_STEP_MISMATCH",
 } as const;
