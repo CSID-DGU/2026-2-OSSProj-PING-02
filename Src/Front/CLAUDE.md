@@ -84,6 +84,7 @@
   - 기기에 데이터를 쌓으려면 개발용 `NotificationDebug` 화면에서 알림 접근 허용 + 수집 앱 선택
   - 알림 DB는 SQLCipher로 암호화돼 있음 (암호는 Android Keystore로 감싸 보관, 예전 평문 DB는 처음 열 때 옮김). DB는 다시 열 수 없는 게 확실할 때(키 없음·영구 무효·AEADBadTag, SQLITE_NOTADB·CORRUPT)만 지우고, 일시적인 실패는 지우지 않고 다시 시도. 메시지는 보관 기간(기본 30일)이 지나면 지움 → `NotificationStore.get/setRetentionDays`. 자세한 내용은 README "알림 수집"
 - 연락 mock (`services/conversation`): 목록 `{ empty: true }` / `{ failList: true }`, 메신저 `createMockMessengerService({ directReplyIds, failSend })`. 바로 답장 가능한 대화는 `mockConversationData.ts`의 `DIRECT_REPLY_IDS` (하늘·대학교 친구들은 불가)
+- **바로 답장 (#91)**: 알림 리스너가 대화방별로 알림의 답장 동작(자유 입력 RemoteInput, "답장" 의미 표시 우선, 없으면 워치용 동작)을 메모리에 보관(`ReplyActions`, `ConversationIntents`와 같은 키). 알림이 사라지면(`onNotificationRemoved`)·새 알림에 답장 동작이 없으면 지움 → `canReplyDirectly`는 그 대화방 알림이 남아 있을 때만 true. `sendReply`는 확인 팝업에서 누를 때만, 실패는 `REPLY_UNAVAILABLE`(알림 사라짐)/`SEND_FAILED`. 보낸 글자는 로그에 남기지 않음
 - mock 저장소는 메모리라 앱을 완전히 끄면 진행 상황·mock 회원이 초기화됨 (자동 로그인은 테스트 계정만 복구, 새로 가입한 mock 계정은 로그인 화면으로)
 - 서버·외부 AI로 보내는 대화는 반드시 `maskPii`를 거친 `text`만 보냄. `mapping`(자리표시↔원래 값)은 기기 밖으로 보내지 않고, 답장은 `unmaskPii`로 되돌림
 - AI 답장은 화면에서 `requestAiReply`(src/services/ai)만 부르면 됨: 관계·결정 여부 규칙 판별 → 마스킹 → `services.ai` 호출 → 되돌리기 → `services.aiReplies`에 로컬 저장. 지금 `services.ai`는 mock
@@ -129,8 +130,9 @@
 - 09 연락처 검색창
 
 네이티브·API 연결
-- 권한·연락처·클립보드·메신저 열기·바로 답장: Kotlin 모듈로 교체
-- 연락: `MessengerService`(복사·앱 열기·`canReplyDirectly`·`sendReply`), 11 다시 볼 때 로컬 알림 예약, 잘린 메시지 클립보드 읽기·공유 인텐트
+- 권한·연락처: Kotlin 모듈로 교체 (클립보드 읽기·바로 답장은 #91 완료)
+- 연락: 나중에 답하기 로컬 알림 예약, 카카오톡 잘린 메시지 판별(#91, 실제 알림 extras 확인 후), 공유 인텐트
+- 바로 답장으로 보낸 내 메시지가 메신저 알림에 다시 들어오면 보낸 사람이 "나"로 저장됨 → 목록 구분은 `deviceConversationService`의 from_me TODO
 - 친구: `services.friends`(`FriendService`)를 기기 안 암호화 DB의 person·account로 교체, 15 첫마디 후보는 가린 메모로 외부 AI
 - 저장소: 온보딩 진행 상황·AI 답장 결과는 AsyncStorage/암호화 저장소(지금 메모리 `services.storage`), 친구 목록은 기기 안 암호화 DB (로그인 토큰은 keychain 완료)
 

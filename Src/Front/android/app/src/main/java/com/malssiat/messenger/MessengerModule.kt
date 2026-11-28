@@ -14,6 +14,7 @@ import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReactContextBaseJavaModule
 import com.facebook.react.bridge.ReactMethod
 import com.malssiat.notification.ConversationIntents
+import com.malssiat.notification.ReplyActions
 
 /**
  * 답장 화면의 "복사하고 메신저 열기"에 쓰는 네이티브 모듈 (#69).
@@ -92,6 +93,40 @@ class MessengerModule(
         }
     }
 
+    /** 그 대화방 알림에 바로 답장 동작이 남아 있는지 (#91). 확인 팝업 종류를 정할 때만 쓴다 */
+    @ReactMethod
+    fun canReply(packageName: String, conversationId: String, promise: Promise) {
+        promise.resolve(ReplyActions.get(packageName, conversationId) != null)
+    }
+
+    /**
+     * 알림의 답장 동작으로 글자를 보낸다 (#91).
+     * 자동 전송 없음: JS는 사용자가 확인 팝업에서 "바로 보내기"를 누른 뒤에만 부른다.
+     * 동작이 없거나 메신저가 취소했으면 E_REPLY_UNAVAILABLE (JS가 복사하고 메신저 열기로 안내).
+     * 보낸 글자는 로그에 남기지 않는다.
+     */
+    @ReactMethod
+    fun sendReply(packageName: String, conversationId: String, text: String, promise: Promise) {
+        val action = ReplyActions.get(packageName, conversationId)
+        if (action == null) {
+            promise.reject(E_REPLY_UNAVAILABLE, "바로 답장할 수 있는 알림이 없습니다.")
+            return
+        }
+        if (text.isBlank()) {
+            promise.reject(E_SEND_FAILED, "보낼 내용이 없습니다.")
+            return
+        }
+        try {
+            sendFromForeground(action.actionIntent, ReplyActions.buildReplyIntent(action, text))
+            promise.resolve(null)
+        } catch (e: PendingIntent.CanceledException) {
+            ReplyActions.remove(packageName, conversationId)
+            promise.reject(E_REPLY_UNAVAILABLE, "알림이 사라져 보낼 수 없습니다.")
+        } catch (e: RuntimeException) {
+            promise.reject(E_SEND_FAILED, "보내지 못했습니다.")
+        }
+    }
+
     /** 기기의 기본 문자 앱 패키지 (없으면 null) */
     @ReactMethod
     fun getDefaultSmsPackage(promise: Promise) {
@@ -111,7 +146,7 @@ class MessengerModule(
      * 다른 앱이 만든 PendingIntent로 화면을 열 때, Android 14(API 34)부터는 보내는 쪽(지금 화면에 보이는 말씨앗)이
      * 화면 열기를 허락한다고 옵션으로 밝혀야 한다. 사용자가 버튼을 누른 순간에만 부른다.
      */
-    private fun sendFromForeground(pending: PendingIntent) {
+    private fun sendFromForeground(pending: PendingIntent, fillIn: Intent? = null) {
         val options: Bundle? = when {
             Build.VERSION.SDK_INT >= 36 -> ActivityOptions.makeBasic()
                 .setPendingIntentBackgroundActivityStartMode(
@@ -125,7 +160,7 @@ class MessengerModule(
                 .toBundle()
             else -> null
         }
-        pending.send(reactContext, 0, null, null, null, null, options)
+        pending.send(reactContext, 0, fillIn, null, null, null, options)
     }
 
     companion object {
@@ -133,6 +168,8 @@ class MessengerModule(
         private const val CLIP_LABEL = "말씨앗 답장"
         private const val E_COPY_FAILED = "COPY_FAILED"
         private const val E_READ_FAILED = "READ_FAILED"
+        private const val E_REPLY_UNAVAILABLE = "REPLY_UNAVAILABLE"
+        private const val E_SEND_FAILED = "SEND_FAILED"
 
         /**
          * 클립보드 내용을 글자로 바꾼다. 항목이 여러 개면 줄바꿈으로 잇는다.
