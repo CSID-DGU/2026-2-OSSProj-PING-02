@@ -146,6 +146,7 @@
 
 ## 다음 작업
 
+- **대기: #91 실기기 네이티브 기능** `feat/#91-native` (worktree `C:devping-native`, #77 위, push 완료 560632c). 끝난 것: 클립보드 읽기·바로 답장·나중에 답하기 알림·카톡 잘린 메시지 판별·인스타 from_me(알림 DB v7). PR 본문은 써 둠 → **#85 머지 후** main 기준으로 올리기. 올리기 전에 #95(`fix/#95-storage-cache`)와 `deviceConversationService.updateState` 충돌 확인 필요. 남은 것: 실기기 확인(PR 본문 목록), 카톡 기준 길이 99·100·101·150자 샘플로 다시 맞추기
 - **#77 origin/main merge 완료, PR 대기**: #81 갈래 엇갈림은 `useReplyFlow`로 옮김(연락 테스트 "갈래 엇갈림" 2개), #72 openApp에 대화 id 넘김, #74 목록 스크롤 위치 유지, autoRefresh 테스트는 새 D01 머리말을 기다리게 바꿈. 남은 것: 실기기 APK로 시안 비교·스크린샷(에뮬레이터는 메모리 부족)
 
 - 진행: **05 연락 최종 시안 반영** `feat/#77-contact` (시안 `docs/figma/contact`). 끝난 것: D01 목록·D02 분석 대화방 관리·D03 상세(최근 연락·관계·관련 일정 빈 상태)·답장 단계·D05 단체방, 아이콘 교체. D01·D02·D03 에뮬레이터 비교 완료. 연락 본문 바탕 흰색(`TabScreen`·`FooterLayout` `background="surface"`), 나중에 답하기 시트(`DeferSheet`, ReplyDefer 삭제)·보내기 팝업 완료, D04 긴 메시지 보완 완료 (시트·팝업·D04 에뮬레이터 비교는 06 작업이 끝난 뒤, 사용자가 알려 줌). "친구 정보 보기"·"미뤄두기 그만하기"는 삭제(팀 확정)
