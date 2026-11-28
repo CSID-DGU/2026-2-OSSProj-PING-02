@@ -60,7 +60,7 @@ const setup = (rows: StoredNotification[], storage: KeyValueStorage = createMemo
     storage,
     ai: createMockAiReplyService(),
     aiReplies: createKeyValueAiReplyStore(storage),
-    getPersonLookup: () => friends.getPersonLookup(),
+    friendLinks: () => friends.getLinks(),
   });
   friends = createDeviceFriendService({ storage, conversation });
   return { friends, conversation, rows, storage };
@@ -240,7 +240,7 @@ describe("AI 마스킹: 친구 이름·별명·대화방 이름·보낸 사람·
       aiReplies: createKeyValueAiReplyStore(storage),
       // 사용자 본인(김선빈) + 친구 이름
       getMaskNames: async () => ["김선빈", "선빈", ...(await friends.getMaskNames())],
-      getPersonLookup: () => friends.getPersonLookup(),
+      friendLinks: () => friends.getLinks(),
     });
     friends = createDeviceFriendService({ storage, conversation });
     return { friends, conversation, sent };
@@ -339,14 +339,14 @@ describe("친구 분석 끄기 (C8)", () => {
       ai,
       aiReplies: createKeyValueAiReplyStore(storage),
       getMaskNames: async () => friends.getMaskNames(),
-      getPersonLookup: () => friends.getPersonLookup(),
-      getAnalysisOffLookup: () => friends.getAnalysisOffLookup(),
+      friendLinks: () => friends.getLinks(),
     });
     friends = createDeviceFriendService({ storage, conversation });
     return { friends, conversation, sent };
   };
 
-  test("끈 친구의 1:1 대화: 메시지는 보이지만 답장 필요·빨간 점이 없고, AI를 부르지 않는다", async () => {
+  // #79 #86 리뷰(팀 결정): 계정 분석을 끄면 그 1:1은 연락 목록에서 빠짐 (D02 분석 대화방 관리에서는 보임)
+  test("끈 친구의 1:1 대화: 목록에서 빠지고(D02에서는 보임) 답장 필요·빨간 점이 없고, AI를 부르지 않는다", async () => {
     const { friends, conversation, sent } = setupOff([
       row({ conversationId: "room-1", sender: "민지", text: "이번 주말에 만날 수 있어?" }),
     ]);
@@ -357,7 +357,8 @@ describe("친구 분석 끄기 (C8)", () => {
 
     await friends.setAnalysis(minji.person.id, minji.accounts.map(a => a.id), false);
 
-    const [item] = await conversation.list();
+    expect(await conversation.list()).toHaveLength(0);
+    const [item] = await conversation.list({ includeAnalysisOff: true });
     expect(item.lastMessage.text).toBe("이번 주말에 만날 수 있어?");
     expect(item.analysis).toMatchObject({ needsReply: false, tags: [] });
     expect((await friends.list())[0].attention).toBe(false);

@@ -24,7 +24,7 @@ export interface Person {
   favorite?: boolean;
 }
 
-// 06 친구 관계 (05 연락 #77의 ContactRelation과 같은 값, 합칠 때 하나로)
+// 관계 (06 친구 칩·필터, 05 연락 D01 관계 필터·D03 관계 탭). #86 리뷰: 연락의 관계 타입(예전 ContactRelation)과 합쳐 하나로
 export type FriendRelation = "friend" | "family" | "work" | "etc";
 
 // account: 메신저별 계정 (알림의 발신자 이름으로 구분)
@@ -48,6 +48,12 @@ export interface Conversation {
   title: string; // 1:1이면 상대 이름, 단톡이면 방 이름
   personId: string | null;
   lastMessageAt: string; // ISO
+  // 관계·별/하트·관계 설명 (#86 리뷰: 기준은 친구 정보 하나)
+  // - 친구(person)와 연결된 1:1: 서비스가 person의 relation·favorite·memo를 그대로 채움 (저장은 FriendService)
+  // - 연결이 없는 대화(단톡·기관·아직 친구와 연결 안 된 기기 대화): 대화방 단위로 저장한 값 (saveRelation)
+  relation?: FriendRelation;
+  favorite?: boolean;
+  relationNote?: string;
 }
 
 // message: 알림으로 받은 메시지 (원문은 기기에만)
@@ -124,6 +130,14 @@ export interface ConversationSummary {
   analysis: Analysis;
   deferred?: DeferredReply;
   replied: boolean;
+  // 06 E03에서 상대 계정의 분석을 꺼서 빠진 1:1 (D02에서 체크 해제 + 누를 수 없게, #86 리뷰)
+  accountAnalysisOff?: boolean;
+}
+
+// 05 연락 D04 긴 메시지 보완: 알림에서 잘린 메시지 하나
+export interface TruncatedItem {
+  conversation: Conversation;
+  message: Message;
 }
 
 export interface ConversationDetail extends ConversationSummary {

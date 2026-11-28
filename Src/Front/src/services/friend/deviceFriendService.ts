@@ -536,6 +536,17 @@ export const createDeviceFriendService = ({
       const off = new Set((await read()).analysisOff);
       return (app: MessengerApp, senderId: string) => off.has(accountIdOf(app, senderId));
     },
+
+    // 05 연락이 쓰는 친구 정보 (#79 #86 리뷰): 계정 id는 "앱:보낸 사람 id" 그대로
+    // (연락 서비스가 메시지의 보낸 사람 id를 accountIdOf로 바꿔 맞춤)
+    async getLinks() {
+      const store = await read();
+      return {
+        persons: store.persons.map(p => ({ ...p })),
+        accounts: store.accounts.map(({ id, personId }) => ({ id, personId })),
+        analysisOff: [...store.analysisOff],
+      };
+    },
   };
   return service;
 };

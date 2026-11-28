@@ -21,6 +21,7 @@ import {
 import { createMockFriendService } from "./friend/mockFriendService";
 import { createDeviceFriendService } from "./friend/deviceFriendService";
 import type { FriendService } from "./friend/FriendService";
+import { setFriendLinksSource } from "./friend/friendLinks";
 import { createMockNetworkService } from "./network/NetworkService";
 import {
   createMockPermissionService,
@@ -143,10 +144,7 @@ const conversation =
           ...maskNames.get(),
           ...(await friends.getMaskNames().catch(() => [])),
         ],
-        // 1:1 대화의 보낸 사람 → 친구 (연락 상세 "친구 정보 보기")
-        getPersonLookup: () => friends.getPersonLookup(),
-        // 친구 화면에서 연락 분석을 끈 사람의 메시지는 분석·AI 요청에서 뺌 (#88)
-        getAnalysisOffLookup: () => friends.getAnalysisOffLookup(),
+        // 친구 연결·관계·별/하트·분석 끈 계정은 friendLinks(services.friends.getLinks, #79 #86 리뷰)로 읽음
       })
     : // 빈 상태·오류 확인: createMockConversationService({ empty: true }) / ({ failList: true })
       createMockConversationService();
@@ -195,6 +193,10 @@ export const services = {
 };
 
 export type Services = typeof services;
+
+// 연락이 읽는 친구 정보(관계·별/하트·분석 끈 계정)는 지금의 services.friends에서 (#86 리뷰)
+// (테스트가 services.friends를 바꿔 끼워도 따라가게 함수로 연결)
+setFriendLinksSource(() => services.friends.getLinks());
 
 // 개발 빌드 + mock일 때만 화면에 보여 주는 안내 (실제 API에서는 보이지 않음)
 // verificationCode: 비밀번호 재설정 코드(그리고 숨겨 둔 가입 이메일 인증 코드)
