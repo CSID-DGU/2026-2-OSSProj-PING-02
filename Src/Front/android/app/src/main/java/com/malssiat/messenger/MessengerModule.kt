@@ -4,6 +4,7 @@ import android.app.ActivityOptions
 import android.app.PendingIntent
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
@@ -35,6 +36,22 @@ class MessengerModule(
         }
             .onSuccess { promise.resolve(null) }
             .onFailure { promise.reject(E_COPY_FAILED, "복사하지 못했습니다.") }
+    }
+
+    /**
+     * 클립보드 글자를 읽는다 (05 연락 D04 "붙여넣기"). 비어 있거나 글자가 아니면 "".
+     * Android 10부터 화면에 보이는 앱만 읽을 수 있어서 사용자가 버튼을 누른 순간에만 부른다.
+     * Android 12부터는 시스템이 "붙여넣음" 안내를 직접 띄운다.
+     */
+    @ReactMethod
+    fun readText(promise: Promise) {
+        runCatching {
+            val clipboard = reactContext.getSystemService(ClipboardManager::class.java)
+                ?: error("clipboard unavailable")
+            clipText(clipboard.primaryClip, reactContext)
+        }
+            .onSuccess { promise.resolve(it) }
+            .onFailure { promise.reject(E_READ_FAILED, "붙여넣지 못했습니다.") }
     }
 
     /**
@@ -115,6 +132,22 @@ class MessengerModule(
         const val NAME = "Messenger"
         private const val CLIP_LABEL = "말씨앗 답장"
         private const val E_COPY_FAILED = "COPY_FAILED"
+        private const val E_READ_FAILED = "READ_FAILED"
+
+        /**
+         * 클립보드 내용을 글자로 바꾼다. 항목이 여러 개면 줄바꿈으로 잇는다.
+         * 글자 항목만 쓴다: 사진(URI)·인텐트 항목은 coerceToText가 "content://…" 같은 주소를 돌려주므로 뺀다.
+         * 서식이 있는 글자(HTML)는 coerceToText로 보이는 글자만 남긴다.
+         */
+        internal fun clipText(clip: ClipData?, context: Context): String {
+            if (clip == null) return ""
+            return (0 until clip.itemCount)
+                .map { clip.getItemAt(it) }
+                .filter { it.text != null || it.htmlText != null }
+                .mapNotNull { it.coerceToText(context)?.toString() }
+                .filter { it.isNotBlank() }
+                .joinToString("\n")
+        }
         private const val E_APP_NOT_INSTALLED = "APP_NOT_INSTALLED"
     }
 }

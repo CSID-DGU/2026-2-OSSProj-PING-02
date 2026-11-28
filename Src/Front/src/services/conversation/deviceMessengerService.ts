@@ -8,7 +8,7 @@ import {
 import { parseConversationKey } from "./deviceConversationService";
 import type { MessengerApp } from "./types";
 
-// 복사하고 메신저 열기 (#69). Kotlin Messenger 모듈로 클립보드·앱 열기
+// 복사하고 메신저 열기 (#69). Kotlin Messenger 모듈로 클립보드(복사, 읽기는 #91)·앱 열기
 // 앱 여는 순서
 // 1. 대화방에서 왔으면 그 알림을 보낸 앱으로, 알림에 담긴 동작이 남아 있으면 그 대화방을 바로 염
 // 2. 대화방 동작이 없으면 그 앱의 첫 화면
@@ -77,10 +77,16 @@ export const createDeviceMessengerService = (
       await launch(await defaultPackage(app));
     },
 
-    // 05 연락 D04 "붙여넣기". TODO(네이티브): MessengerModule에 클립보드 읽기(readText) 추가
-    // 지금은 빈 값 → 화면이 "복사한 내용이 없어요" 안내 (상자에 직접 붙여넣기는 됨)
+    // 05 연락 D04 "붙여넣기". 비어 있으면 "" → 화면이 "복사한 내용이 없어요" 안내
     async readClipboard() {
-      return "";
+      try {
+        return (await native.readText()) ?? "";
+      } catch {
+        throw new ServiceError(
+          CONVERSATION_ERROR_CODE.pasteFailed,
+          "붙여넣지 못했습니다."
+        );
+      }
     },
 
     async canReplyDirectly() {

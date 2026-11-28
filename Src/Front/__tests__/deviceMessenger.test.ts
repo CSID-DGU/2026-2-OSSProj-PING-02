@@ -27,12 +27,17 @@ const fakeNative = ({
   rooms = [] as string[],
   defaultSms = null as string | null,
   failCopy = false,
+  clipboard = "" as string | Error,
 } = {}) => {
   const calls: string[] = [];
   const native: MessengerNative = {
     async copyText(text) {
       if (failCopy) throw Object.assign(new Error("x"), { code: "COPY_FAILED" });
       calls.push(`copy:${text}`);
+    },
+    async readText() {
+      if (clipboard instanceof Error) throw clipboard;
+      return clipboard;
     },
     async openApp(pkg) {
       if (!installed.includes(pkg)) {
@@ -63,6 +68,30 @@ describe("복사", () => {
     const { native } = fakeNative({ failCopy: true });
     const error = await createDeviceMessengerService(native).copyText("x").catch(e => e);
     expect(getErrorCode(error)).toBe(CONVERSATION_ERROR_CODE.copyFailed);
+  });
+});
+
+describe("붙여넣기 (#91 클립보드 읽기)", () => {
+  test("네이티브 클립보드 글자를 그대로 돌려준다", async () => {
+    const { native } = fakeNative({ clipboard: "긴 메시지 전체 내용" });
+    expect(await createDeviceMessengerService(native).readClipboard()).toBe(
+      "긴 메시지 전체 내용"
+    );
+  });
+
+  test("클립보드가 비어 있으면 빈 글자 (오류 아님)", async () => {
+    const { native } = fakeNative({ clipboard: "" });
+    expect(await createDeviceMessengerService(native).readClipboard()).toBe("");
+  });
+
+  test("읽기가 실패하면 PASTE_FAILED", async () => {
+    const { native } = fakeNative({
+      clipboard: Object.assign(new Error("x"), { code: "READ_FAILED" }),
+    });
+    const error = await createDeviceMessengerService(native)
+      .readClipboard()
+      .catch(e => e);
+    expect(getErrorCode(error)).toBe(CONVERSATION_ERROR_CODE.pasteFailed);
   });
 });
 

@@ -6,6 +6,8 @@ import { NativeModules } from "react-native";
 export interface MessengerNative {
   /** 클립보드에 복사. 실패하면 code "COPY_FAILED" */
   copyText(text: string): Promise<void>;
+  /** 클립보드 글자 읽기 (비어 있거나 글자가 아니면 ""). 실패하면 code "READ_FAILED" */
+  readText(): Promise<string>;
   /** 앱 첫 화면 열기. 설치되지 않았으면 code "APP_NOT_INSTALLED" */
   openApp(packageName: string): Promise<void>;
   /**
@@ -33,6 +35,7 @@ const getNative = (): MessengerNative => {
 
 const Messenger: MessengerNative = {
   copyText: text => getNative().copyText(text),
+  readText: () => getNative().readText(),
   openApp: packageName => getNative().openApp(packageName),
   openConversation: (packageName, conversationId) =>
     getNative().openConversation(packageName, conversationId),
