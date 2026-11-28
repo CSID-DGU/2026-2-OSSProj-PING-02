@@ -1,4 +1,5 @@
 import type { ConversationSummary } from "../src/services";
+import { accountLabelOf } from "../src/constants/contact";
 import {
   mustCheckNames,
   selectDeferredToday,
@@ -109,4 +110,16 @@ test("다가오는 일정: 지난 일정은 빼고 가장 가까운 것", () => 
   expect(
     selectUpcomingEvent([ev("past", -2), ev("far", 10), ev("near", 1)])?.id
   ).toBe("near");
+});
+
+// 05 연락 D03 메시지 카드 계정 이름 (Figma Frame 68: "선비니" · "@alshrd" · "정통24 홍선빈")
+describe("accountLabelOf", () => {
+  test("인스타그램은 사용자 이름 모양의 id면 @아이디, 숫자 id·다른 앱은 보낸 사람 이름", () => {
+    expect(accountLabelOf("INSTAGRAM", { accountId: "ig:alshrd", senderName: "선빈" })).toBe("@alshrd");
+    expect(accountLabelOf("INSTAGRAM", { accountId: "ig:seon.bin_05", senderName: "선빈" })).toBe("@seon.bin_05");
+    expect(accountLabelOf("INSTAGRAM", { accountId: "ig:17841400000000000", senderName: "선빈" })).toBe("선빈");
+    expect(accountLabelOf("INSTAGRAM", { accountId: "name:선빈", senderName: "선빈" })).toBe("선빈");
+    expect(accountLabelOf("KAKAOTALK", { accountId: "name:선비니", senderName: "선비니" })).toBe("선비니");
+    expect(accountLabelOf("SMS", { accountId: "tel:01012345678", senderName: "정통24 홍선빈" })).toBe("정통24 홍선빈");
+  });
 });

@@ -31,6 +31,23 @@ export const APP_LOGO_SMALL: Record<MessengerApp, ImageSourcePropType> = {
   SMS: require("@assets/img/contact/logo-sms.png"),
 };
 
+// 05 연락 D03 메시지 카드의 계정 이름 (Figma Frame 68: "선비니" · "@alshrd" · "정통24 홍선빈")
+// - 카카오톡·문자: 알림의 보낸 사람 이름 (문자는 연락처 이름)
+// - 인스타그램: 보낸 사람 id(ig:...)가 사용자 이름 모양이면 "@아이디", 숫자 id면 표시 이름
+//   (알림의 sender_person.key가 어느 쪽인지 기기마다 확인 필요. 숫자만이면 아이디가 아님)
+const INSTAGRAM_USERNAME = /^(?=.*[a-z_.])[a-z0-9_.]{1,30}$/i;
+
+export const accountLabelOf = (
+  app: MessengerApp,
+  message: { accountId: string | null; senderName: string }
+) => {
+  if (app === "INSTAGRAM" && message.accountId?.startsWith("ig:")) {
+    const id = message.accountId.slice(3);
+    if (INSTAGRAM_USERNAME.test(id)) return `@${id}`;
+  }
+  return message.senderName;
+};
+
 // 05 연락 D01 관계 필터 (시안 메뉴 순서: 친구·가족·직장·기타·전체)
 export type RelationFilter = ContactRelation | "all";
 

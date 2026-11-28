@@ -1,5 +1,5 @@
 /* eslint-env jest */
-import { DeviceEventEmitter } from "react-native";
+import { AppState, DeviceEventEmitter } from "react-native";
 import ReactTestRenderer from "react-test-renderer";
 import App from "../src/App";
 
@@ -98,6 +98,18 @@ export const renderApp = async () => {
   });
   mounted.push(renderer);
   return renderer.root;
+};
+
+// 앱이 백그라운드에 갔다가 다시 앞으로 온 것처럼 (AppState는 jest preset의 mock)
+// 메신저를 열고 돌아온 경우 등. 등록된 "change" 구독을 모두 부름 (mock이라 내린 화면의 구독도 불리지만 화면이 없어 영향 없음)
+export const comeBackToApp = async () => {
+  const handlers = (AppState.addEventListener as jest.Mock).mock.calls
+    .filter(([event]) => event === "change")
+    .map(([, handler]) => handler as (state: string) => void);
+  await ReactTestRenderer.act(async () => {
+    handlers.forEach(h => h("background"));
+    handlers.forEach(h => h("active"));
+  });
 };
 
 // 조건이 맞을 때까지 기다림 (서비스 mock의 지연 때문)
