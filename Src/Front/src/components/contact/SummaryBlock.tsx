@@ -6,12 +6,14 @@ import type { Message, MessengerApp } from "@services";
 
 // 05 연락 D03 "요약" / D05 "전체 대화"·"나를 언급한 내용"·"답장 필요" 구역 (시안 ÷2)
 // 제목 줄 오른쪽 "원문 확인하기 ∨": 누르면 카드 위에 원문 말풍선(연한 파랑 영역)을 펼침
-// 요약 카드: 좌우 16 · 모서리 16 · 테두리 borderDefault · 바탕 backgroundBase
-//   메신저 로고 35 → 14 → (카드 제목) + 요약(captionRegular 12/17) / 오른쪽 위 받은 시각
+// 메시지 카드 (Figma "05 연락 최종" Frame 68, 2026-11-28 수정): 328×78 · 모서리 16 · 테두리 borderDefault · 바탕 backgroundBase
+//   앱 아이콘 37 (왼쪽 23) → 15 → 계정 이름(titleSection 14/20) + 내용(captionRegular 12/17 두 줄)
+//   / 오른쪽 위 받은 시각(captionHero 11/17, 위 14 · 오른쪽 27)
 interface SummaryBlockProps {
   title: string;
   // "section": D03 "요약"(16/22 Bold) / "sub": D05 소제목 "전체 대화" 등
   titleSize: "section" | "sub";
+  // 카드 맨 위 이름 줄: D03은 계정 이름(accountLabelOf), D05는 방 이름·보낸 사람, D04는 보낸 사람
   cardTitle?: string;
   body: string;
   app: MessengerApp;
@@ -95,7 +97,7 @@ const SummaryBlock = ({
       >
         <Logo source={APP_ICON[app]} accessible={false} />
         <Texts>
-          {cardTitle && <CardTitle>{cardTitle}</CardTitle>}
+          {cardTitle && <CardTitle numberOfLines={1}>{cardTitle}</CardTitle>}
           {message ? (
             <MessageBody numberOfLines={2}>{body}</MessageBody>
           ) : (
@@ -185,11 +187,11 @@ const BubbleText = styled.Text`
 const Card = styled.View<{ $titled: boolean }>`
   flex-direction: row;
   align-items: center;
-  gap: 14px;
+  gap: 15px;
   min-height: 77px;
   margin: 0px 16px;
   padding: ${({ $titled }) => ($titled ? 11 : 21)}px 27px
-    ${({ $titled }) => ($titled ? 11 : 21)}px 24px;
+    ${({ $titled }) => ($titled ? 11 : 21)}px 22px;
   border-radius: 16px;
   border-width: 1px;
   border-color: ${({ theme }) => theme.colors.borderDefault};
@@ -197,8 +199,8 @@ const Card = styled.View<{ $titled: boolean }>`
 `;
 
 const Logo = styled.Image`
-  width: 35px;
-  height: 35px;
+  width: 37px;
+  height: 37px;
   border-radius: 8px;
 `;
 
@@ -206,7 +208,9 @@ const Texts = styled.View`
   flex: 1;
 `;
 
+// 긴 이름이 오른쪽 위 시각("3시간 전"·"11월 25일")과 겹치지 않게 그 폭만큼 비움
 const CardTitle = styled.Text`
+  padding-right: 44px;
   ${({ theme }) => theme.fonts.titleSection};
   color: ${({ theme }) => theme.colors.textPrimary};
 `;

@@ -461,3 +461,17 @@ export const CopyIcon = ({
     />
   </Svg>
 );
+
+// #77 X (05 연락 "답장을 보내셨나요?" 팝업 닫기) · 원본 close.svg (12×12)
+// #79(06 친구)·#80(07 캘린더)과 같은 정의 (머지할 때 한쪽만 남기면 됨)
+export const CloseIcon = ({ size = 12, color = colors.iconDefault }: IconProps) => (
+  <Svg width={size} height={size} viewBox="0 0 12 12" fill="none">
+    <Path
+      d="M10.666 10.6667L5.66602 5.66666M5.66602 5.66666L0.666016 0.666664M5.66602 5.66666L10.666 0.666664M5.66602 5.66666L0.666016 10.6667"
+      stroke={color}
+      strokeWidth={1.33333}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+  </Svg>
+);
