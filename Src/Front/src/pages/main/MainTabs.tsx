@@ -7,6 +7,7 @@ import {
 import TabBar from "@components/main/TabBar";
 import { DEFAULT_TAB, MAIN_TABS, type MainTabKey } from "@constants/tabs";
 import { useAuthNavigation } from "@hooks/useAuthNavigation";
+import { useReminderLaunch } from "@hooks/useReminderLaunch";
 import { createTabStack } from "@routes/tabStacks";
 import type { MainTabParamList } from "@routes/types";
 import HomeTab from "./HomeTab";
@@ -42,7 +43,13 @@ const Tab = createBottomTabNavigator<MainTabParamList>();
 
 const renderTabBar = (props: BottomTabBarProps) => <MainTabBar {...props} />;
 
-const MainTabs = () => (
+const MainTabs = () => {
+  // 나중에 답하기 알림을 눌러 열었으면 그 대화 상세로 (#91)
+  useReminderLaunch();
+  return <MainTabNavigator />;
+};
+
+const MainTabNavigator = () => (
   <Tab.Navigator
     initialRouteName={DEFAULT_TAB}
     backBehavior="initialRoute"

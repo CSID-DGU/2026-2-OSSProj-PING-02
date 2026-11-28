@@ -10,6 +10,7 @@ import type { AiReplyStore, SavedAiReply } from "../ai/AiReplyStore";
 import { classifyNeedsDecision, looksLikeInstitution } from "../ai/classifyMessage";
 import { requestAiReply, type ConversationMessage } from "../ai/requestAiReply";
 import type { NetworkService } from "../network/NetworkService";
+import type { ReminderService } from "../reminder/ReminderService";
 import type { KeyValueStorage } from "../storage/KeyValueStorage";
 import {
   CONVERSATION_ERROR_CODE,
@@ -96,6 +97,11 @@ export interface DeviceConversationDeps {
   network?: NetworkService;
   /** 가릴 이름 (사용자 본인·친구 이름·별명). 보낸 사람 이름은 requestAiReply가 자동으로 더함 */
   getMaskNames?: () => Promise<string[]>;
+  /**
+   * 나중에 답하기 알림 예약 (#91). 미루면 예약, 답장함·확인함·미룬 것 취소면 지움.
+   * 예약이 실패해도 미루기 저장은 그대로 둠 (목록의 "나중에 답하기" 표시는 남음)
+   */
+  reminders?: ReminderService;
 }
 
 interface StoredState {
@@ -224,7 +230,12 @@ export const createDeviceConversationService = ({
   aiReplies,
   network,
   getMaskNames = async () => [],
+  reminders,
 }: DeviceConversationDeps): ConversationService => {
+  // 알림 예약은 덤: 실패해도 상태 저장·화면 흐름은 그대로
+  const cancelReminder = (key: string) =>
+    reminders?.cancel(key).catch(() => {}) ?? Promise.resolve();
+
   const readState = async (): Promise<StoredState> => {
     const raw = await storage.getItem(STATE_KEY);
     if (!raw) return emptyState();
@@ -469,6 +480,7 @@ export const createDeviceConversationService = ({
         s.checked[key] = Date.now();
         delete s.deferred[key];
       });
+      await cancelReminder(key);
     },
 
     async markReplied(key) {
@@ -476,6 +488,7 @@ export const createDeviceConversationService = ({
         s.replied[key] = Date.now();
         delete s.deferred[key];
       });
+      await cancelReminder(key);
     },
 
     async deferReply(key, remindAt) {
@@ -492,6 +505,12 @@ export const createDeviceConversationService = ({
       await updateState(s => {
         s.deferred[key] = item;
       });
+      // 날짜 없이 보관하면 예약하지 않고, 예전 예약이 있으면 지움
+      if (remindAt) {
+        await reminders?.schedule(key, remindAt).catch(() => {});
+      } else {
+        await cancelReminder(key);
+      }
       return item;
     },
 
@@ -499,6 +518,7 @@ export const createDeviceConversationService = ({
       await updateState(s => {
         delete s.deferred[key];
       });
+      await cancelReminder(key);
     },
 
     async getSmallAction() {
