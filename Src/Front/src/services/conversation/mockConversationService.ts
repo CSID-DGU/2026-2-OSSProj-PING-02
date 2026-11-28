@@ -67,6 +67,10 @@ export const createMockConversationService = ({
   return {
     // mock은 새 메시지가 오지 않음
     onChange: () => () => {},
+    // mock 대화는 처음부터 분석이 끝나 있어 보낼 것이 없음
+    async summarizePending() {
+      return { sent: 0, failed: 0, remaining: 0 };
+    },
     async list() {
       await delay(latency);
       if (failList) {
