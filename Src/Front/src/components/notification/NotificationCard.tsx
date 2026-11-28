@@ -88,10 +88,11 @@ const Time = styled.Text`
   color: ${({ theme }) => theme.colors.textTertiary};
 `;
 
-// 시안 Unread dot: 8 · #F7D876(brandSeed)
+// 시안 Unread dot: 8 · #F7D876(brandSeed) · 카드 오른쪽에서 12 (안쪽 여백 14보다 2 바깥)
 const UnreadDot = styled.View`
   width: 8px;
   height: 8px;
+  margin-right: -2px;
   border-radius: 4px;
   background-color: ${({ theme }) => theme.colors.brandSeed};
 `;
