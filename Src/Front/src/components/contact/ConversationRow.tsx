@@ -20,6 +20,8 @@ interface ConversationRowProps {
   meta?: string;
   // D02: 왼쪽 체크 박스. 있으면 줄 전체가 체크 박스처럼 동작
   checked?: boolean;
+  // D02: 바꿀 수 없는 줄의 이유 (친구 설정에서 분석을 끈 1:1). 있으면 누를 수 없고 요약 아래에 작게 보여 줌
+  lockedNote?: string;
 }
 
 const ConversationRow = ({
@@ -27,6 +29,7 @@ const ConversationRow = ({
   onPress,
   meta,
   checked,
+  lockedNote,
 }: ConversationRowProps) => {
   const { conversation, lastMessage, analysis } = item;
   const selectable = checked !== undefined;
@@ -47,6 +50,7 @@ const ConversationRow = ({
     time,
     body,
     APP_LABEL[conversation.app],
+    lockedNote,
   ]
     .filter(Boolean)
     .join(", ");
@@ -54,8 +58,12 @@ const ConversationRow = ({
   return (
     <Row
       onPress={onPress}
+      disabled={!!lockedNote}
+      $locked={!!lockedNote}
       accessibilityRole={selectable ? "checkbox" : "button"}
-      accessibilityState={selectable ? { checked } : undefined}
+      accessibilityState={
+        selectable ? { checked, disabled: !!lockedNote } : undefined
+      }
       accessibilityLabel={label}
       accessibilityHint={selectable ? undefined : "눌러서 자세히 봐요"}
     >
@@ -65,7 +73,12 @@ const ConversationRow = ({
           pointerEvents="none"
           importantForAccessibility="no-hide-descendants"
         >
-          <Checkbox checked={!!checked} onChange={() => {}} label="" />
+          <Checkbox
+            checked={!!checked}
+            onChange={() => {}}
+            label=""
+            disabled={!!lockedNote}
+          />
         </CheckSlot>
       )}
       <Avatar>
@@ -76,7 +89,8 @@ const ConversationRow = ({
           {mustCare && <WarningBadgeIcon size={16} />}
           <Name numberOfLines={1}>{conversation.title}</Name>
         </NameRow>
-        <Summary numberOfLines={2}>{body}</Summary>
+        <Summary numberOfLines={lockedNote ? 1 : 2}>{body}</Summary>
+        {lockedNote && <LockedNote numberOfLines={1}>{lockedNote}</LockedNote>}
       </Texts>
       <Side>
         <Time numberOfLines={1}>{time}</Time>
@@ -88,11 +102,13 @@ const ConversationRow = ({
   );
 };
 
-const Row = styled.Pressable`
+// 바꿀 수 없는 줄(lockedNote)은 이유 한 줄이 더 들어가 높이를 72 이상으로 둠
+const Row = styled.Pressable<{ $locked?: boolean }>`
   flex-direction: row;
   align-items: center;
-  height: 72px;
-  padding: 0px 30px 0px 28px;
+  ${({ $locked }) => ($locked ? "min-height: 72px; padding-top: 8px; padding-bottom: 8px;" : "height: 72px;")}
+  padding-left: 28px;
+  padding-right: 30px;
   gap: 12px;
 `;
 
@@ -129,6 +145,12 @@ const Name = styled.Text`
 
 const Summary = styled.Text`
   ${({ theme }) => theme.fonts.captionDense};
+  color: ${({ theme }) => theme.colors.textSecondary};
+`;
+
+// TODO(Figma 문구 확인): D02 시안에 없는 안내. 글자는 작은 설명 captionQuick 10/15
+const LockedNote = styled.Text`
+  ${({ theme }) => theme.fonts.captionQuick};
   color: ${({ theme }) => theme.colors.textSecondary};
 `;
 

@@ -707,6 +707,38 @@ describe("05 연락 D01 목록·D02 분석 대화방 관리", () => {
     expect(rowNames(root)).toContain("하늘");
     expect(await services.conversation.getAnalysisOffIds()).toEqual([]);
   });
+
+  test("D02: 친구 설정에서 분석을 끈 1:1은 체크 해제·누를 수 없음, 전체 선택·저장도 건드리지 않음", async () => {
+    await services.friends.setAnalysis("p-haneul", ["haneul-하늘"], false);
+    const root = await openContacts();
+    await pressByRole(root, "button", "분석 대화방 관리");
+    await waitForText(root, "변경 사항 저장하기");
+    await waitForText(root, "친구 설정에서 분석을 껐어요");
+
+    const haneul = () =>
+      root
+        .findAll(
+          n =>
+            typeof n.type === "string" &&
+            n.props.accessibilityRole === "checkbox" &&
+            String(n.props.accessibilityLabel).startsWith("하늘, ")
+        )
+        .at(-1)!;
+    expect(haneul().props.accessibilityState).toEqual({ checked: false, disabled: true });
+    expect(haneul().props.accessibilityLabel).toContain("친구 설정에서 분석을 껐어요");
+
+    // 나머지는 모두 켜져 있어 "전체 해제" (하늘은 세지 않음)
+    expect(findText(root, "전체 해제").length).toBe(1);
+    await press(root, "전체 해제");
+    await press(root, "전체 선택");
+    expect(haneul().props.accessibilityState.checked).toBe(false);
+
+    const save = jest.spyOn(services.conversation, "setAnalysisOffIds");
+    await press(root, "변경 사항 저장하기");
+    await waitForText(root, "저장했어요");
+    // 하늘 대화방 설정(켜짐)은 그대로 저장 → 친구 설정을 다시 켜면 바로 분석됨
+    expect(save).toHaveBeenCalledWith([]);
+  });
 });
 
 describe("나중에 답하기 시각", () => {
