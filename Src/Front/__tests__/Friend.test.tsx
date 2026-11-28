@@ -583,7 +583,8 @@ describe("06 E03-2 원문 관리", () => {
 
     const { rawStats } = await services.friends.get("p-minji");
     await pressByRole(root, "button", `저장된 원문, 최근 한 달 간 ${rawStats.recentCount}개`);
-    await waitForText(root, "민지와의 연락");
+    // 연락 상세(D03, #77 최종 시안)의 프로필 카드 전화번호
+    await waitForText(root, "010-1234-5678");
   });
 
   test("원문이 없는 친구는 누를 수 없음", async () => {
