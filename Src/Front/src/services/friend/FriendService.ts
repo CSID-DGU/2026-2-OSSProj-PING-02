@@ -60,7 +60,19 @@ export interface MergeCandidate {
   mergesOwner: boolean;
 }
 
+// 05 연락이 쓰는 친구 정보 (#86 리뷰): 관계·별/하트·관계 설명은 person이 기준, 계정 분석을 끈 1:1은 연락 목록에서 빠짐
+// 연락 목록을 불러올 때마다 부르므로 가볍게 (기다림 없이 메모리 값)
+export interface FriendLinks {
+  persons: Person[];
+  // 계정 → 친구 (합치기·연결로 바뀌면 바로 반영)
+  accounts: Pick<Account, "id" | "personId">[];
+  // 06 E03에서 연락 분석을 끈 계정 id
+  analysisOff: string[];
+}
+
 export interface FriendService {
+  // 05 연락에서 쓰는 친구 정보 (관계·별/하트·분석 끈 계정)
+  getLinks(): Promise<FriendLinks>;
   // 06 목록: 친구 + NEW(새로 발견한 발신자), 연락 최신순 (디자이너 댓글)
   list(): Promise<FriendSummary[]>;
   // 06 목록 별/하트 색칠

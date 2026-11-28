@@ -24,7 +24,7 @@ export interface Person {
   favorite?: boolean;
 }
 
-// 06 친구 관계 (05 연락 #77의 ContactRelation과 같은 값, 합칠 때 하나로)
+// 관계 (06 친구 칩·필터, 05 연락 D01 관계 필터·D03 관계 탭). #86 리뷰: 연락의 관계 타입(예전 ContactRelation)과 합쳐 하나로
 export type FriendRelation = "friend" | "family" | "work" | "etc";
 
 // account: 메신저별 계정 (알림의 발신자 이름으로 구분)
@@ -40,9 +40,6 @@ export interface Account {
 
 export type ConversationKind = "direct" | "group";
 
-// 관계 (05 연락 D01 관계 필터: 친구/가족/직장/기타)
-export type ContactRelation = "friend" | "family" | "work" | "etc";
-
 // conversation: 1:1 또는 단톡방
 export interface Conversation {
   id: string;
@@ -51,12 +48,11 @@ export interface Conversation {
   title: string; // 1:1이면 상대 이름, 단톡이면 방 이름
   personId: string | null;
   lastMessageAt: string; // ISO
-  // TODO(06 친구): 친구 정보(person)의 관계·별/하트로 교체. 지금은 mock 데이터에만 있고
-  // 기기 알림 대화는 비어 있음 (관계 필터 "전체"에서만 보임)
-  relation?: ContactRelation;
-  // 친구 탭에서 별/하트를 켠 친구 (꼭 챙길 연락 기준)
+  // 관계·별/하트·관계 설명 (#86 리뷰: 기준은 친구 정보 하나)
+  // - 친구(person)와 연결된 1:1: 서비스가 person의 relation·favorite·memo를 그대로 채움 (저장은 FriendService)
+  // - 연결이 없는 대화(단톡·기관·아직 친구와 연결 안 된 기기 대화): 대화방 단위로 저장한 값 (saveRelation)
+  relation?: FriendRelation;
   favorite?: boolean;
-  // 05 연락 D03 관계 탭 "관계 설명" (TODO(06 친구): 친구 메모와 합치기)
   relationNote?: string;
 }
 

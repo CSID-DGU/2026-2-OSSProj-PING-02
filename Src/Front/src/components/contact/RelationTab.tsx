@@ -5,23 +5,24 @@ import { ChoiceGroup } from "@core/ui/choice";
 import { TextArea } from "@core/ui/field";
 import { useToast } from "@core/ui/toast";
 import { RELATION_OPTIONS } from "@constants/contact";
-import { services, type ContactRelation, type Conversation } from "@services";
+import { services, type FriendRelation, type Conversation } from "@services";
 
 // 05 연락 D03 관계 탭 (시안 ÷2): "관계 종류" pill 칩(친구·가족·직장·기타) → "관계 설명"(300자) → 저장하기
 // 저장하면 토스트 "관계 정보를 저장했어요". D01 관계 필터·꼭 챙길 연락(직장)에도 반영
-// TODO(06 친구): 친구 정보(person)의 관계·메모로 옮기기
+// 저장 위치 (#86 리뷰, 팀 결정): 친구와 연결된 1:1은 친구 정보(FriendService, 06 E03 관계·관계 설명과 같은 값),
+// 연결이 없는 대화(단톡·기관·아직 연결 안 된 기기 대화)는 대화방 단위(services.conversation.saveRelation)
 interface RelationTabProps {
   conversation: Conversation;
   onSaved: () => void;
 }
 
 const OPTIONS = RELATION_OPTIONS.filter(
-  (o): o is { value: ContactRelation; label: string } => o.value !== "all"
+  (o): o is { value: FriendRelation; label: string } => o.value !== "all"
 );
 
 const RelationTab = ({ conversation, onSaved }: RelationTabProps) => {
   const toast = useToast();
-  const [relation, setRelation] = useState<ContactRelation | undefined>(
+  const [relation, setRelation] = useState<FriendRelation | undefined>(
     conversation.relation
   );
   const [note, setNote] = useState(conversation.relationNote ?? "");
@@ -31,10 +32,17 @@ const RelationTab = ({ conversation, onSaved }: RelationTabProps) => {
     if (!relation) return;
     setSaving(true);
     try {
-      await services.conversation.saveRelation(conversation.id, {
-        relation,
-        note: note.trim(),
-      });
+      if (conversation.personId) {
+        await services.friends.updateInfo(conversation.personId, {
+          relation,
+          memo: note.trim(),
+        });
+      } else {
+        await services.conversation.saveRelation(conversation.id, {
+          relation,
+          note: note.trim(),
+        });
+      }
       toast.show("관계 정보를 저장했어요");
       onSaved();
     } catch {

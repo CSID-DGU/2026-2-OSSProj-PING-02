@@ -20,7 +20,6 @@ export {
   StarIcon,
   HeartIcon,
   SproutIcon,
-  AvatarIcon,
   WarningBadgeIcon,
   SettingsSmallIcon,
   FilterIcon,

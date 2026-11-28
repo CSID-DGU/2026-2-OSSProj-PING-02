@@ -1,6 +1,6 @@
 import styled from "styled-components/native";
 import { Checkbox } from "@core/ui/checkbox";
-import { AvatarIcon, WarningBadgeIcon } from "@core/ui/icon";
+import { AvatarDefaultIcon, WarningBadgeIcon } from "@core/ui/icon";
 import {
   APP_LOGO_SMALL,
   APP_LABEL,
@@ -69,7 +69,7 @@ const ConversationRow = ({
         </CheckSlot>
       )}
       <Avatar>
-        <AvatarIcon size={44} />
+        <AvatarDefaultIcon size={44} />
       </Avatar>
       <Texts>
         <NameRow>

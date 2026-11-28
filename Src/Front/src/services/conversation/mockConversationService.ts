@@ -1,4 +1,6 @@
 import { delay, ServiceError } from "../common";
+import type { FriendLinks } from "../friend/FriendService";
+import { loadFriendLinks, type FriendLinksSource } from "../friend/friendLinks";
 import {
   CONVERSATION_ERROR_CODE,
   type ConversationService,
@@ -11,9 +13,9 @@ import {
   REPLY_TEXTS,
   SEEDS,
 } from "./mockConversationData";
+import { linkConversation, type RoomRelation } from "./personLink";
 import type {
   Analysis,
-  Conversation,
   ConversationDetail,
   ConversationSummary,
   DeferredReply,
@@ -28,6 +30,8 @@ interface MockOptions {
   failList?: boolean;
   // true면 연락이 하나도 없음 (빈 상태 확인용)
   empty?: boolean;
+  // 친구 정보(관계·별/하트·분석 끈 계정). 기본은 services.friends (friendLinks)
+  friendLinks?: FriendLinksSource;
 }
 
 const TONES: ReplyTone[] = ["short", "warm", "polite"];
@@ -36,6 +40,7 @@ export const createMockConversationService = ({
   latency = 500,
   failList = false,
   empty = false,
+  friendLinks = loadFriendLinks,
 }: MockOptions = {}): ConversationService => {
   const seeds = empty ? [] : SEEDS;
   const analyses = new Map<string, Analysis>(
@@ -44,10 +49,8 @@ export const createMockConversationService = ({
   const deferred = new Map<string, DeferredReply>();
   const replied = new Set<string>();
   let analysisOff = new Set<string>();
-  const relations = new Map<
-    string,
-    Pick<Conversation, "relation" | "relationNote">
-  >();
+  // 친구와 연결되지 않은 대화의 관계 (D03 관계 탭, 대화방 단위)
+  const relations = new Map<string, RoomRelation>();
 
   const find = (id: string) => {
     const seed = seeds.find(s => s.conversation.id === id);
@@ -67,11 +70,21 @@ export const createMockConversationService = ({
       m.truncated && resolved.has(m.id) ? { ...m, truncated: false } : m
     );
 
-  const summarize = (id: string): ConversationSummary => {
+  // 친구 정보로 관계·별/하트를 채움 (연결된 1:1은 person, 아니면 대화방 단위 관계)
+  const linkOf = (id: string, links: FriendLinks) => {
     const seed = find(id);
+    return linkConversation(
+      seed.conversation,
+      seed.messages.map(m => m.accountId),
+      links,
+      relations.get(id)
+    );
+  };
+
+  const summarize = (id: string, links: FriendLinks): ConversationSummary => {
     const messages = messagesOf(id);
     return {
-      conversation: { ...seed.conversation, ...relations.get(id) },
+      conversation: linkOf(id, links).conversation,
       lastMessage: messages[messages.length - 1],
       analysis: analyses.get(id)!,
       deferred: deferred.get(id),
@@ -87,11 +100,16 @@ export const createMockConversationService = ({
       if (failList) {
         throw new ServiceError("NETWORK_ERROR", "불러오지 못했습니다.");
       }
+      const links = await friendLinks();
+      // 분석: 대화방(D02)과 상대 계정(06 E03)이 모두 켜져 있을 때만
       return seeds
         .filter(
-          s => includeAnalysisOff || !analysisOff.has(s.conversation.id)
+          s =>
+            includeAnalysisOff ||
+            (!analysisOff.has(s.conversation.id) &&
+              !linkOf(s.conversation.id, links).accountAnalysisOff)
         )
-        .map(s => summarize(s.conversation.id))
+        .map(s => summarize(s.conversation.id, links))
         .sort((a, b) =>
           b.conversation.lastMessageAt.localeCompare(
             a.conversation.lastMessageAt
@@ -112,14 +130,14 @@ export const createMockConversationService = ({
     async saveRelation(id, { relation, note }) {
       await delay(300);
       find(id);
-      relations.set(id, { relation, relationNote: note });
+      relations.set(id, { relation, note });
     },
 
     async get(id) {
       await delay(latency);
       const seed = find(id);
       const detail: ConversationDetail = {
-        ...summarize(id),
+        ...summarize(id, await friendLinks()),
         messages: messagesOf(id),
         events: seed.events ?? [],
       };
@@ -159,14 +177,16 @@ export const createMockConversationService = ({
 
     async listTruncated(conversationId) {
       await delay(latency);
+      const links = await friendLinks();
       return seeds
         .filter(s =>
           conversationId
             ? s.conversation.id === conversationId
-            : !analysisOff.has(s.conversation.id)
+            : !analysisOff.has(s.conversation.id) &&
+              !linkOf(s.conversation.id, links).accountAnalysisOff
         )
         .flatMap(s => {
-          const conversation = { ...s.conversation, ...relations.get(s.conversation.id) };
+          const { conversation } = linkOf(s.conversation.id, links);
           return messagesOf(s.conversation.id)
             .filter(m => m.truncated)
             .map(message => ({ conversation, message }));

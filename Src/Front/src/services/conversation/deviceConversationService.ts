@@ -10,15 +10,18 @@ import type { AiReplyStore, SavedAiReply } from "../ai/AiReplyStore";
 import { classifyNeedsDecision, looksLikeInstitution } from "../ai/classifyMessage";
 import { requestAiReply, type ConversationMessage } from "../ai/requestAiReply";
 import type { NetworkService } from "../network/NetworkService";
+import type { FriendLinks } from "../friend/FriendService";
+import { loadFriendLinks, type FriendLinksSource } from "../friend/friendLinks";
 import type { KeyValueStorage } from "../storage/KeyValueStorage";
 import {
   CONVERSATION_ERROR_CODE,
   type ConversationService,
 } from "./ConversationService";
+import { linkConversation } from "./personLink";
 import type {
   Analysis,
   AnalysisTag,
-  ContactRelation,
+  FriendRelation,
   Conversation,
   ConversationDetail,
   ConversationSummary,
@@ -96,6 +99,8 @@ export interface DeviceConversationDeps {
   network?: NetworkService;
   /** 가릴 이름 (사용자 본인·친구 이름·별명). 보낸 사람 이름은 requestAiReply가 자동으로 더함 */
   getMaskNames?: () => Promise<string[]>;
+  /** 친구 정보(관계·별/하트·분석 끈 계정, #86 리뷰). 기본은 services.friends (friendLinks) */
+  friendLinks?: FriendLinksSource;
 }
 
 interface StoredState {
@@ -107,7 +112,7 @@ interface StoredState {
   /** 05 연락 D02에서 분석을 끈 대화방 id. 목록·홈에서 빠짐 */
   analysisOff: string[];
   /** 05 연락 D03 관계 탭에서 저장한 관계 종류·설명 */
-  relations: Record<string, { relation: ContactRelation; note: string }>;
+  relations: Record<string, { relation: FriendRelation; note: string }>;
 }
 
 const emptyState = (): StoredState => ({
@@ -224,6 +229,7 @@ export const createDeviceConversationService = ({
   aiReplies,
   network,
   getMaskNames = async () => [],
+  friendLinks = loadFriendLinks,
 }: DeviceConversationDeps): ConversationService => {
   const readState = async (): Promise<StoredState> => {
     const raw = await storage.getItem(STATE_KEY);
@@ -269,20 +275,23 @@ export const createDeviceConversationService = ({
    *   상세 화면이 analyze를 한 번 부르게 함 (= 대화방을 열 때만 AI 호출).
    *   목록은 항상 "done"이라 목록을 보는 것만으로는 아무것도 보내지 않음.
    */
+  // 친구와 연결된 1:1은 person의 관계·별/하트, 아니면 대화방 단위로 저장한 관계 (#86 리뷰)
+  const linkOf = (key: string, rows: StoredNotification[], state: StoredState, links: FriendLinks) =>
+    linkConversation(
+      toConversation(key, rows),
+      rows.map(r => toMessage(key, r).accountId),
+      links,
+      state.relations[key]
+    );
+
   const summarize = async (
     key: string,
     rows: StoredNotification[],
     state: StoredState,
+    links: FriendLinks,
     forDetail = false
   ): Promise<ConversationSummary> => {
-    const savedRelation = state.relations[key];
-    const conversation: Conversation = {
-      ...toConversation(key, rows),
-      ...(savedRelation && {
-        relation: savedRelation.relation,
-        relationNote: savedRelation.note,
-      }),
-    };
+    const { conversation } = linkOf(key, rows, state, links);
     const last = rows[rows.length - 1];
     const handledAt = Math.max(state.replied[key] ?? 0, state.checked[key] ?? 0);
     const saved = await latestAiReply(key, last.messageTime);
@@ -346,9 +355,10 @@ export const createDeviceConversationService = ({
   const service: ConversationService = {
     onChange: listener => source.onSaved?.(listener) ?? (() => {}),
     async list({ includeAnalysisOff = false } = {}) {
-      const [rows, state] = await Promise.all([
+      const [rows, state, links] = await Promise.all([
         source.getNotifications({ limit: LIST_LIMIT }),
         readState(),
+        friendLinks(),
       ]);
       const groups = new Map<string, StoredNotification[]>();
       for (const row of rows) {
@@ -359,8 +369,14 @@ export const createDeviceConversationService = ({
         list.push(row);
         groups.set(key, list);
       }
+      // 분석: 대화방(D02)과 상대 계정(06 E03)이 모두 켜져 있을 때만
+      const sorted = [...groups.entries()]
+        .map(([key, list]) => [key, [...list].sort(byTimeAsc)] as const)
+        .filter(
+          ([key, list]) => includeAnalysisOff || !linkOf(key, list, state, links).accountAnalysisOff
+        );
       const summaries = await Promise.all(
-        [...groups.entries()].map(([key, list]) => summarize(key, [...list].sort(byTimeAsc), state))
+        sorted.map(([key, list]) => summarize(key, list, state, links))
       );
       return summaries.sort((a, b) =>
         b.conversation.lastMessageAt.localeCompare(a.conversation.lastMessageAt)
@@ -385,9 +401,9 @@ export const createDeviceConversationService = ({
     },
 
     async get(key) {
-      const [rows, state] = await Promise.all([loadRows(key), readState()]);
+      const [rows, state, links] = await Promise.all([loadRows(key), readState(), friendLinks()]);
       const detail: ConversationDetail = {
-        ...(await summarize(key, rows, state, true)),
+        ...(await summarize(key, rows, state, links, true)),
         messages: rows.map(r => toMessage(key, r)),
         // TODO(캘린더): 메시지에서 일정 뽑기
         events: [],
