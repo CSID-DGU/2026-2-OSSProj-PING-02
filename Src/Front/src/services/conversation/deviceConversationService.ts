@@ -143,9 +143,8 @@ const byTimeAsc = (a: StoredNotification, b: StoredNotification) =>
 const toMessage = (key: string, row: StoredNotification): Message => ({
   id: String(row.id),
   conversationId: key,
-  // 보낸 사람 구분용. 나(null)는 알림에 거의 오지 않아 아직 구분하지 않음
-  // TODO(알림 수집): 내가 알림에서 바로 답장한 메시지를 from_me로 저장하면 null로
-  accountId: row.senderId ?? `name:${row.sender}`,
+  // 보낸 사람 구분용. 나는 null (#91 from_me: 알림에서 바로 답장한 메시지 등)
+  accountId: row.fromMe ? null : row.senderId ?? `name:${row.sender}`,
   senderName: row.sender,
   text: row.text,
   receivedAt: iso(row.messageTime),
@@ -156,12 +155,17 @@ const toMessage = (key: string, row: StoredNotification): Message => ({
 const toConversation = (key: string, rows: StoredNotification[]): Conversation => {
   const last = rows[rows.length - 1];
   const group = rows.some(r => r.isGroupConversation);
+  // 1:1 방 이름을 모를 때는 상대 이름으로. 내가 보낸 메시지의 이름(나)은 쓰지 않음 (#91)
+  const lastOther = [...rows].reverse().find(r => !r.fromMe);
+  const titled = [...rows].reverse().find(r => r.conversationTitle);
   return {
     id: key,
     app: PACKAGE_TO_APP[last.packageName],
     kind: group ? "group" : "direct",
     // 이름을 모르는 단톡방은 앱 이름으로 대신 보여 줌
-    title: last.conversationTitle || (group ? `${last.appName} 단체방` : last.sender),
+    title:
+      titled?.conversationTitle ||
+      (group ? `${last.appName} 단체방` : (lastOther ?? last).sender),
     // TODO(친구): senderId로 친구와 연결
     personId: null,
     lastMessageAt: iso(last.messageTime),
@@ -181,12 +185,16 @@ export const analyzeLocally = (
   aiSummary?: string,
   aiNeedsDecision?: boolean
 ): Analysis => {
-  const fresh = rows.filter(r => r.messageTime > handledAt);
+  // 내가 보낸 메시지(#91 from_me)는 답장한 것으로 봄: 그보다 앞선 메시지와 내 메시지는 분석하지 않음
+  // (바로 답장 뒤 메신저가 내 답장을 알림에 다시 담아도 "답장 필요"로 돌아가지 않게)
+  const myLast = rows.reduce((t, r) => (r.fromMe ? Math.max(t, r.messageTime) : t), 0);
+  const handled = Math.max(handledAt, myLast);
+  const fresh = rows.filter(r => !r.fromMe && r.messageTime > handled);
   const recentTexts = fresh
     .filter(r => !r.isPlaceholder)
     .slice(-5)
     .map(r => r.text);
-  const lastSender = rows[rows.length - 1]?.sender ?? "";
+  const lastSender = [...rows].reverse().find(r => !r.fromMe)?.sender ?? "";
 
   const tags: AnalysisTag[] = [];
   const decision =
@@ -333,7 +341,12 @@ export const createDeviceConversationService = ({
     const messages: ConversationMessage[] = rows
       .filter(r => !r.isPlaceholder)
       .slice(-AI_MESSAGE_LIMIT)
-      .map(r => ({ sender: r.sender, text: r.text }));
+      // 내 메시지는 보낸 사람 "나" + fromMe (관계·결정 판단에서 빠짐, 내 인스타 아이디도 보내지 않음, #91)
+      .map(r =>
+        r.fromMe
+          ? { sender: "나", text: r.text, fromMe: true }
+          : { sender: r.sender, text: r.text }
+      );
     if (messages.length === 0) {
       throw new ServiceError(
         CONVERSATION_ERROR_CODE.analysisFailed,

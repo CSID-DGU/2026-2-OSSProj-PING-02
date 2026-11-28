@@ -344,3 +344,63 @@ describe("AI 답장 후보", () => {
     expect(calls).toHaveLength(0);
   });
 });
+
+describe("내가 보낸 메시지 (#91 from_me)", () => {
+  const IG = "com.instagram.android";
+  const igRow = (over: Partial<StoredNotification>) =>
+    row({ packageName: IG, appName: "Instagram", conversationId: "t1", ...over });
+
+  test("내 메시지는 보낸 사람이 나(null)이고, 방 이름은 상대 이름", async () => {
+    const service = setup([
+      igRow({ conversationTitle: "", sender: "친구1", senderId: "ig:111", text: "토요일 어때?", messageTime: 1_000 }),
+      igRow({ conversationTitle: "", sender: "my.insta.id", fromMe: true, text: "좋아!", messageTime: 2_000 }),
+    ]);
+    const detail = await service.get(toConversationKey(IG, "t1"));
+    expect(detail.conversation.title).toBe("친구1"); // 예전에는 "my.insta.id" (내가 나에게)
+    expect(detail.messages.map(m => m.accountId)).toEqual(["ig:111", null]);
+  });
+
+  test("방 이름은 이름이 있는 가장 최근 행에서 (내 메시지 행 이름이 비어도)", async () => {
+    const service = setup([
+      igRow({ conversationTitle: "친구1", sender: "친구1", senderId: "ig:111", messageTime: 1_000 }),
+      igRow({ conversationTitle: "", sender: "my.insta.id", fromMe: true, messageTime: 2_000 }),
+    ]);
+    const [item] = await service.list();
+    expect(item.conversation.title).toBe("친구1");
+  });
+
+  test("마지막이 내 메시지면 답장한 것으로 보고 답장 필요로 표시하지 않는다", async () => {
+    const service = setup([
+      row({ text: "토요일에 볼래?", messageTime: 1_000 }),
+      row({ sender: "나", fromMe: true, text: "좋아!", messageTime: 2_000 }),
+    ]);
+    const [item] = await service.list();
+    expect(item.analysis.needsReply).toBe(false);
+    expect(item.analysis.tags).not.toContain("question");
+  });
+
+  test("내 메시지 뒤에 상대가 다시 보내면 다시 답장 필요", async () => {
+    const service = setup([
+      row({ text: "토요일에 볼래?", messageTime: 1_000 }),
+      row({ sender: "나", fromMe: true, text: "좋아!", messageTime: 2_000 }),
+      row({ text: "몇 시가 좋아?", messageTime: 3_000 }),
+    ]);
+    const [item] = await service.list();
+    expect(item.analysis.needsReply).toBe(true);
+  });
+
+  test("AI에는 내 메시지를 보낸 사람 '나'로 보낸다 (내 아이디를 보내지 않음)", async () => {
+    const { ai, calls } = spyAi();
+    const service = setup(
+      [
+        igRow({ conversationTitle: "친구1", sender: "친구1", senderId: "ig:111", text: "토요일 어때?", messageTime: 1_000 }),
+        igRow({ conversationTitle: "친구1", sender: "my.insta.id", fromMe: true, text: "좋아!", messageTime: 2_000 }),
+        igRow({ conversationTitle: "친구1", sender: "친구1", senderId: "ig:111", text: "몇 시?", messageTime: 3_000 }),
+      ],
+      ai
+    );
+    await service.analyze(toConversationKey(IG, "t1"));
+    expect(calls).toHaveLength(1);
+    expect(calls[0].text).not.toContain("my.insta.id");
+  });
+});

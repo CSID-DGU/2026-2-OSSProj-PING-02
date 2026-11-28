@@ -18,7 +18,7 @@ import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
  */
 @Database(
     entities = [NotificationEntity::class],
-    version = 6,
+    version = 7,
     exportSchema = false,
 )
 abstract class NotificationDatabase : RoomDatabase() {
@@ -125,6 +125,46 @@ abstract class NotificationDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * v7 (#91): 내가 보낸 메시지 여부(from_me) 추가 + 인스타 1:1에서 대화 상대가 내 아이디로 잡힌 행 정리.
+         * 예전 행에는 "내가 보냄" 정보가 없어 추정한다 (팀 결정):
+         * - 인스타 1:1에서 sender_id가 빈 행 = 나 (상대 메시지에는 sender_id "ig:…"가 있고, 내 메시지는 person이 없어 비어 있음).
+         *   미리보기 꺼짐처럼 MessagingStyle이 아닌 인스타 알림(드묾)도 비어 있어 나로 잘못 표시될 수 있다.
+         * - 인스타 1:1 대화방 이름이 비었거나, 내 이름(내가 보낸 행의 sender)과 같거나, "내아이디: 상대" 꼴이면
+         *   그 방에서 나 아닌 보낸 사람 중 가장 최근 이름으로 바꾼다 (없으면 빈 값 → 화면이 보낸 사람으로 대신함).
+         */
+        internal val MIGRATION_6_7_SQL: List<String> by lazy {
+            val latestOther =
+                "SELECT o.`sender` FROM `notification_messages` o " +
+                    "WHERE o.`package_name` = `notification_messages`.`package_name` " +
+                    "AND o.`conversation_id` = `notification_messages`.`conversation_id` " +
+                    "AND o.`from_me` = 0 AND o.`sender` <> '' " +
+                    "ORDER BY o.`message_time` DESC, o.`id` DESC LIMIT 1"
+            listOf(
+                "ALTER TABLE `notification_messages` ADD COLUMN `from_me` INTEGER NOT NULL DEFAULT 0",
+                "UPDATE `notification_messages` SET `from_me` = 1 " +
+                    "WHERE `package_name` = '$INSTAGRAM' AND `is_group` = 0 AND `sender_id` IS NULL",
+                "UPDATE `notification_messages` SET `conversation_title` = COALESCE(($latestOther), '') " +
+                    "WHERE `package_name` = '$INSTAGRAM' AND `is_group` = 0 AND (" +
+                    "`conversation_title` = '' " +
+                    "OR `conversation_title` IN (SELECT m.`sender` FROM `notification_messages` m " +
+                    "WHERE m.`package_name` = '$INSTAGRAM' AND m.`from_me` = 1 AND m.`sender` <> '') " +
+                    "OR EXISTS (SELECT 1 FROM `notification_messages` p " +
+                    "WHERE p.`package_name` = `notification_messages`.`package_name` " +
+                    "AND p.`conversation_id` = `notification_messages`.`conversation_id` " +
+                    "AND p.`from_me` = 0 AND p.`sender` <> '' " +
+                    "AND `notification_messages`.`conversation_title` LIKE '%: ' || p.`sender`))",
+            )
+        }
+
+        private val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                MIGRATION_6_7_SQL.forEach { db.execSQL(it) }
+            }
+        }
+
+        private const val INSTAGRAM = "com.instagram.android"
+
         @Volatile
         private var instance: NotificationDatabase? = null
 
@@ -138,7 +178,7 @@ abstract class NotificationDatabase : RoomDatabase() {
             val passphrase = DatabaseEncryption.prepare(context, DB_NAME, DatabasePassphrase(context))
             return Room.databaseBuilder(context, NotificationDatabase::class.java, DB_NAME)
                 .openHelperFactory(SupportOpenHelperFactory(passphrase))
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
                 .build()
         }
     }
