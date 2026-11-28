@@ -11,14 +11,19 @@ import { classifyNeedsDecision, looksLikeInstitution } from "../ai/classifyMessa
 import { requestAiReply, type ConversationMessage } from "../ai/requestAiReply";
 import { toMaskNames } from "../ai/maskNames";
 import type { NetworkService } from "../network/NetworkService";
+import type { FriendLinks } from "../friend/FriendService";
+import { loadFriendLinks, type FriendLinksSource } from "../friend/friendLinks";
+import { accountIdOf } from "../friend/deviceFriendService";
 import type { KeyValueStorage } from "../storage/KeyValueStorage";
 import {
   CONVERSATION_ERROR_CODE,
   type ConversationService,
 } from "./ConversationService";
+import { linkConversation } from "./personLink";
 import type {
   Analysis,
   AnalysisTag,
+  FriendRelation,
   Conversation,
   ConversationDetail,
   ConversationSummary,
@@ -96,10 +101,8 @@ export interface DeviceConversationDeps {
   network?: NetworkService;
   /** 가릴 이름 (사용자 본인·친구 이름·별명). 보낸 사람 이름은 requestAiReply가 자동으로 더함 */
   getMaskNames?: () => Promise<string[]>;
-  /** 1:1 대화의 보낸 사람(앱 + 보낸 사람 id) → 친구 id (services.friends). 없으면 personId 없음 */
-  getPersonLookup?: () => Promise<PersonLookup>;
-  /** 친구 화면에서 연락 분석을 끈 보낸 사람인지 (services.friends). 끈 사람의 메시지는 분석·AI 요청에서 뺌 */
-  getAnalysisOffLookup?: () => Promise<AnalysisOffLookup>;
+  /** 친구 정보(관계·별/하트·분석 끈 계정, #86 리뷰). 기본은 services.friends (friendLinks) */
+  friendLinks?: FriendLinksSource;
 }
 
 export type AnalysisOffLookup = (app: MessengerApp, senderId: string) => boolean;
@@ -112,9 +115,19 @@ interface StoredState {
   /** 대화방 id → 확인만 한 시각(ms) */
   checked: Record<string, number>;
   deferred: Record<string, DeferredReply>;
+  /** 05 연락 D02에서 분석을 끈 대화방 id. 목록·홈에서 빠짐 */
+  analysisOff: string[];
+  /** 05 연락 D03 관계 탭에서 저장한 관계 종류·설명 */
+  relations: Record<string, { relation: FriendRelation; note: string }>;
 }
 
-const emptyState = (): StoredState => ({ replied: {}, checked: {}, deferred: {} });
+const emptyState = (): StoredState => ({
+  replied: {},
+  checked: {},
+  deferred: {},
+  analysisOff: [],
+  relations: {},
+});
 
 // 화면에서 쓰는 대화방 id: "패키지::대화방ID" (대화방 ID는 앱마다 겹칠 수 있어 앱을 붙임)
 const SEPARATOR = "::";
@@ -146,7 +159,6 @@ const toMessage = (key: string, row: StoredNotification): Message => ({
 });
 
 /** 알림 한 줄의 보낸 사람 id (문자 tel·인스타 ig, 카카오톡은 이름) */
-const senderIdOfRow = (row: StoredNotification) => row.senderId ?? `name:${row.sender}`;
 
 /** 분석을 끈 대화방: 메시지는 그대로 보이고 분석(답장 필요·태그·요약)은 없음 */
 const notAnalyzed = (key: string): Analysis => ({
@@ -159,11 +171,8 @@ const notAnalyzed = (key: string): Analysis => ({
   highlightedMessageIds: [],
 });
 
-const toConversation = (
-  key: string,
-  rows: StoredNotification[],
-  lookup?: PersonLookup
-): Conversation => {
+// personId는 linkConversation이 친구 정보(friendLinks)로 채움 (#79 #86 리뷰)
+const toConversation = (key: string, rows: StoredNotification[]): Conversation => {
   const last = rows[rows.length - 1];
   const group = rows.some(r => r.isGroupConversation);
   const app = PACKAGE_TO_APP[last.packageName];
@@ -173,8 +182,7 @@ const toConversation = (
     kind: group ? "group" : "direct",
     // 이름을 모르는 단톡방은 앱 이름으로 대신 보여 줌
     title: last.conversationTitle || (group ? `${last.appName} 단체방` : last.sender),
-    // 1:1 대화는 보낸 사람으로 친구를 찾음 (단톡은 사람이 여럿이라 없음)
-    personId: !group && lookup ? lookup(app, senderIdOfRow(last)) : null,
+    personId: null,
     lastMessageAt: iso(last.messageTime),
   };
 };
@@ -241,8 +249,7 @@ export const createDeviceConversationService = ({
   aiReplies,
   network,
   getMaskNames = async () => [],
-  getPersonLookup,
-  getAnalysisOffLookup,
+  friendLinks = loadFriendLinks,
 }: DeviceConversationDeps): ConversationService => {
   // AI로 보내기 전에 가릴 이름: 사용자·친구 이름(getMaskNames) + 이 대화방 이름 (1:1이면 상대를 저장한 이름)
   // 기관·번호 발신자 방 이름은 개인정보가 아니고 요약에 필요해서 둠
@@ -252,17 +259,6 @@ export const createDeviceConversationService = ({
     );
     return [...(await getMaskNames().catch(() => [])), ...titles.flatMap(toMaskNames)];
   };
-
-  // 분석을 끈 보낸 사람의 메시지 (친구 화면 "이 친구의 연락을 분석해요"·계정 스위치, #88)
-  const offLookup = async (): Promise<AnalysisOffLookup> =>
-    getAnalysisOffLookup ? getAnalysisOffLookup().catch(() => () => false) : () => false;
-  const isOffRow = (off: AnalysisOffLookup) => (row: StoredNotification) => {
-    const app = PACKAGE_TO_APP[row.packageName];
-    return !!app && off(app, senderIdOfRow(row));
-  };
-
-  const personLookup = async (): Promise<PersonLookup | undefined> =>
-    getPersonLookup ? getPersonLookup().catch(() => undefined) : undefined;
 
   const readState = async (): Promise<StoredState> => {
     const raw = await storage.getItem(STATE_KEY);
@@ -308,19 +304,39 @@ export const createDeviceConversationService = ({
    *   상세 화면이 analyze를 한 번 부르게 함 (= 대화방을 열 때만 AI 호출).
    *   목록은 항상 "done"이라 목록을 보는 것만으로는 아무것도 보내지 않음.
    */
+  // 친구와 연결된 1:1은 person의 관계·별/하트, 아니면 대화방 단위로 저장한 관계 (#86 리뷰)
+  // 계정 id는 두 모양을 함께 봄: 메시지의 보낸 사람 id("name:민지", mock 친구)와
+  // 기기 친구 서비스의 "앱:보낸 사람 id"(accountIdOf, 문자 번호는 0으로 맞춤)
+  const linkOf = (key: string, rows: StoredNotification[], state: StoredState, links: FriendLinks) => {
+    const conversation = toConversation(key, rows);
+    const ids = rows.flatMap(r => {
+      const id = toMessage(key, r).accountId;
+      return id ? [id, accountIdOf(conversation.app, id)] : [];
+    });
+    return linkConversation(conversation, ids, links, state.relations[key]);
+  };
+
+  // 단톡은 목록·분석은 그대로(#79 #86 리뷰), 분석을 끈 친구가 보낸 메시지만 AI 요청에서 뺌 (#88)
+  const isOffSender = (key: string, app: MessengerApp, links: FriendLinks) => {
+    const off = new Set(links.analysisOff);
+    return (r: StoredNotification) => {
+      const id = toMessage(key, r).accountId;
+      return !!id && (off.has(id) || off.has(accountIdOf(app, id)));
+    };
+  };
+
   const summarize = async (
     key: string,
     rows: StoredNotification[],
     state: StoredState,
-    forDetail = false,
-    lookup?: PersonLookup,
-    off: AnalysisOffLookup = () => false
+    links: FriendLinks,
+    forDetail = false
   ): Promise<ConversationSummary> => {
-    const conversation = toConversation(key, rows, lookup);
+    const { conversation, accountAnalysisOff } = linkOf(key, rows, state, links);
     const last = rows[rows.length - 1];
     const handledAt = Math.max(state.replied[key] ?? 0, state.checked[key] ?? 0);
-    // 분석을 끈 사람의 메시지는 분석에서 뺌 (1:1이면 대화방 전체, 단톡이면 그 사람 메시지만)
-    const analyzed = rows.filter(r => !isOffRow(off)(r));
+    // 상대 계정의 분석을 끈 1:1은 분석하지 않음 (#88). 단톡은 그대로 (#79 #86 리뷰)
+    const analyzed = accountAnalysisOff ? [] : rows;
     if (analyzed.length === 0) {
       return {
         conversation,
@@ -340,6 +356,7 @@ export const createDeviceConversationService = ({
     }
     return {
       conversation,
+      accountAnalysisOff,
       lastMessage: toMessage(key, last),
       analysis,
       deferred: state.deferred[key],
@@ -355,13 +372,15 @@ export const createDeviceConversationService = ({
     const running = inFlight.get(key);
     if (running) return running;
 
-    const [rows, off] = await Promise.all([loadRows(key), offLookup()]);
+    const [rows, state, links] = await Promise.all([loadRows(key), readState(), friendLinks()]);
     const last = rows[rows.length - 1];
     const cached = await latestAiReply(key, last.messageTime);
     if (cached) return cached;
-    // 분석을 끈 사람의 메시지는 AI로 보내지 않음 (#88)
-    const sendable = rows.filter(r => !isOffRow(off)(r));
-    if (sendable.length === 0) {
+    // 상대 계정의 분석을 끈 1:1은 AI로 보내지 않음, 단톡은 그 친구 메시지만 뺌 (#88)
+    const linked = linkOf(key, rows, state, links);
+    const offSender = isOffSender(key, linked.conversation.app, links);
+    const sendable = rows.filter(r => !offSender(r));
+    if (linked.accountAnalysisOff || sendable.length === 0) {
       throw new ServiceError(
         CONVERSATION_ERROR_CODE.analysisOff,
         "연락 분석을 꺼 둔 친구라 답장 후보를 만들지 않아요"
@@ -398,40 +417,56 @@ export const createDeviceConversationService = ({
 
   const service: ConversationService = {
     onChange: listener => source.onSaved?.(listener) ?? (() => {}),
-    async list() {
-      const [rows, state, lookup, off] = await Promise.all([
+    async list({ includeAnalysisOff = false } = {}) {
+      const [rows, state, links] = await Promise.all([
         source.getNotifications({ limit: LIST_LIMIT }),
         readState(),
-        personLookup(),
-        offLookup(),
+        friendLinks(),
       ]);
       const groups = new Map<string, StoredNotification[]>();
       for (const row of rows) {
         if (!PACKAGE_TO_APP[row.packageName]) continue;
         const key = toConversationKey(row.packageName, row.conversationId);
+        if (!includeAnalysisOff && state.analysisOff.includes(key)) continue;
         const list = groups.get(key) ?? [];
         list.push(row);
         groups.set(key, list);
       }
+      // 분석: 대화방(D02)과 상대 계정(06 E03)이 모두 켜져 있을 때만
+      const sorted = [...groups.entries()]
+        .map(([key, list]) => [key, [...list].sort(byTimeAsc)] as const)
+        .filter(
+          ([key, list]) => includeAnalysisOff || !linkOf(key, list, state, links).accountAnalysisOff
+        );
       const summaries = await Promise.all(
-        [...groups.entries()].map(([key, list]) =>
-          summarize(key, [...list].sort(byTimeAsc), state, false, lookup, off)
-        )
+        sorted.map(([key, list]) => summarize(key, list, state, links))
       );
       return summaries.sort((a, b) =>
         b.conversation.lastMessageAt.localeCompare(a.conversation.lastMessageAt)
       );
     },
 
+    // TODO(네이티브): 끈 방은 알림 수집(Kotlin)에서도 빼서 메시지를 쌓지 않기. 지금은 화면에서만 숨김
+    async saveRelation(key, relation) {
+      await updateState(s => {
+        s.relations[key] = relation;
+      });
+    },
+
+    async getAnalysisOffIds() {
+      return (await readState()).analysisOff;
+    },
+
+    async setAnalysisOffIds(ids) {
+      await updateState(s => {
+        s.analysisOff = [...ids];
+      });
+    },
+
     async get(key) {
-      const [rows, state, lookup, off] = await Promise.all([
-        loadRows(key),
-        readState(),
-        personLookup(),
-        offLookup(),
-      ]);
+      const [rows, state, links] = await Promise.all([loadRows(key), readState(), friendLinks()]);
       const detail: ConversationDetail = {
-        ...(await summarize(key, rows, state, true, lookup, off)),
+        ...(await summarize(key, rows, state, links, true)),
         messages: rows.map(r => toMessage(key, r)),
         // TODO(캘린더): 메시지에서 일정 뽑기
         events: [],
@@ -484,14 +519,20 @@ export const createDeviceConversationService = ({
         }));
     },
 
+    // 지금은 알림에서 잘린 메시지를 판별하지 않아 항상 없음 (위 truncated: false)
+    // TODO(알림 수집): 판별 규칙이 생기면 잘린 메시지를 돌려주고, summarizePasted에서 보완 표시
+    async listTruncated() {
+      return [];
+    },
+
     async summarizePasted(key, text) {
       const trimmed = text.trim();
       if (!trimmed) {
         throw new ServiceError(CONVERSATION_ERROR_CODE.analysisFailed, "요약할 내용이 없습니다.");
       }
-      const [rows, off] = await Promise.all([loadRows(key), offLookup()]);
+      const [rows, state, links] = await Promise.all([loadRows(key), readState(), friendLinks()]);
       const last = rows[rows.length - 1];
-      if (isOffRow(off)(last) && toConversation(key, rows).kind === "direct") {
+      if (linkOf(key, rows, state, links).accountAnalysisOff) {
         throw new ServiceError(
           CONVERSATION_ERROR_CODE.analysisOff,
           "연락 분석을 꺼 둔 친구라 요약하지 않아요"
