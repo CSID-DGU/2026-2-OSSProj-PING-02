@@ -4,7 +4,7 @@ import { Button } from "@core/ui/button";
 import { CloseIcon } from "@core/ui/icon";
 
 // 05 연락 "답장을 보내셨나요?" (Figma "05 연락 최종" Frame 66 · Card/답장 전송 확인, 2026-11-28 추가, ÷2)
-// 320×270: 오른쪽 위 X(오른쪽 24 · 위 26) → 제목 → 설명 3줄 → 보냈어요(primary) · 아직 보내지 않았어요(secondary), 버튼 사이 4
+// 320×270: 오른쪽 위 X(오른쪽 24 · 위 26) → 제목 → 설명 3줄(bodyCompact 13/15) → 보냈어요(primary) · 아직 보내지 않았어요(secondary), 버튼 사이 4
 // 공통 Dialog는 X와 두 번째 버튼이 없어서 Modal + 공통 Button으로 조합 (06 SameNamePopup과 같은 방식)
 // TODO(#90 머지 후 Dialog로 교체): #90이 공통 Dialog에 showCloseIcon·onDismiss·closeVariant를 추가함
 // 닫기: X · 딤 · 안드로이드 뒤로가기 = 아무것도 바꾸지 않고 닫음
@@ -108,10 +108,9 @@ const Title = styled.Text`
   text-align: center;
 `;
 
-// Dialog 설명과 같은 bodySmall (팀 확정)
-// TODO(Figma 스타일 확인): 시안 줄 간격은 약 15 (bodySmall은 19라 팝업이 약 12 높아짐)
+// Figma: Body/Small 13 · 행간 15 → bodyCompact 13/15 (디자이너 확인)
 const Description = styled.Text`
-  ${({ theme }) => theme.fonts.bodySmall};
+  ${({ theme }) => theme.fonts.bodyCompact};
   color: ${({ theme }) => theme.colors.textSecondary};
   text-align: center;
 `;
