@@ -273,6 +273,8 @@ test("11: 비어 있으면 저장하기도 확인 시트, 쓰고 칩을 고르�
   await chip("건강"); // 다시 누르면 빠짐
   expect(inputs("먼저 꺼내지 않을 이야기 직접 입력")).toHaveLength(0);
   await chip("직접 입력");
+  // 켜면 입력칸이 나타나고 바로 포커스(키보드)
+  expect(input("먼저 꺼내지 않을 이야기 직접 입력").props.autoFocus).toBe(true);
   await ReactTestRenderer.act(async () =>
     input("먼저 꺼내지 않을 이야기 직접 입력").props.onChangeText("이사 이야기")
   );
