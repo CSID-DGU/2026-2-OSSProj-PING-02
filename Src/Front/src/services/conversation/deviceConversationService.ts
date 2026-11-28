@@ -114,6 +114,8 @@ interface StoredState {
   analysisOff: string[];
   /** 05 연락 D03 관계 탭에서 저장한 관계 종류·설명 */
   relations: Record<string, { relation: ContactRelation; note: string }>;
+  /** D04 붙여넣기로 보완한 잘린 메시지 id (알림 DB 행 id, 최근 RESOLVED_LIMIT개) */
+  resolvedTruncated: string[];
 }
 
 const emptyState = (): StoredState => ({
@@ -122,7 +124,31 @@ const emptyState = (): StoredState => ({
   deferred: {},
   analysisOff: [],
   relations: {},
+  resolvedTruncated: [],
 });
+
+const KAKAO = "com.kakao.talk";
+/**
+ * 카카오톡이 알림에서 자르는 긴 메시지의 기준 길이 (#91, 실기기 샘플 2026-11).
+ * 원래 104자보다 긴 메시지가 알림에는 끝 표시(…) 없이 104자로 왔음 → 100자 이상이면 잘린 것으로 봄.
+ * TODO(샘플로 기준 길이 확인): 99·100·101·150자 메시지 샘플로 정확한 기준 길이를 다시 맞추기
+ */
+export const KAKAO_TRUNCATED_MIN_LENGTH = 100;
+const RESOLVED_LIMIT = 500;
+
+/**
+ * 알림에서 잘린 긴 메시지인지 (#91 판별 규칙, 팀 확정)
+ * - 카카오톡: 본문이 기준 길이 이상이면 잘린 것 (알림에 잘림 표시·전용 키가 없어서 길이로만 판단)
+ *   끝이 "…"(말줄임표 한 글자)면 길이와 상관없이 잘린 것으로 봄 (보조). 사용자가 흔히 쓰는 "..."는 보지 않음
+ * - 내 메시지·안내 문구("사진을 보냈습니다." 등)·사진 등 글자가 아닌 메시지는 제외
+ * - 다른 앱은 아직 판별하지 않음 (샘플 없음)
+ */
+export const isTruncatedInNotification = (row: StoredNotification) =>
+  row.packageName === KAKAO &&
+  !row.fromMe &&
+  !row.isPlaceholder &&
+  row.contentType === "text" &&
+  (row.text.length >= KAKAO_TRUNCATED_MIN_LENGTH || row.text.endsWith("…"));
 
 // 화면에서 쓰는 대화방 id: "패키지::대화방ID" (대화방 ID는 앱마다 겹칠 수 있어 앱을 붙임)
 const SEPARATOR = "::";
@@ -140,7 +166,11 @@ const iso = (ms: number) => new Date(ms).toISOString();
 const byTimeAsc = (a: StoredNotification, b: StoredNotification) =>
   a.messageTime - b.messageTime || a.id - b.id;
 
-const toMessage = (key: string, row: StoredNotification): Message => ({
+const toMessage = (
+  key: string,
+  row: StoredNotification,
+  resolved: ReadonlySet<string> = new Set()
+): Message => ({
   id: String(row.id),
   conversationId: key,
   // 보낸 사람 구분용. 나는 null (#91 from_me: 알림에서 바로 답장한 메시지 등)
@@ -148,8 +178,8 @@ const toMessage = (key: string, row: StoredNotification): Message => ({
   senderName: row.sender,
   text: row.text,
   receivedAt: iso(row.messageTime),
-  // TODO(알림 수집): 카카오톡이 알림에서 자른 긴 메시지 판별 규칙
-  truncated: false,
+  // 알림에서 잘린 긴 메시지 (D04 붙여넣기로 보완했으면 더 이상 잘린 것이 아님)
+  truncated: isTruncatedInNotification(row) && !resolved.has(String(row.id)),
 });
 
 const toConversation = (key: string, rows: StoredNotification[]): Conversation => {
@@ -314,7 +344,7 @@ export const createDeviceConversationService = ({
     }
     return {
       conversation,
-      lastMessage: toMessage(key, last),
+      lastMessage: toMessage(key, last, new Set(state.resolvedTruncated)),
       analysis,
       deferred: state.deferred[key],
       replied: (state.replied[key] ?? 0) >= last.messageTime,
@@ -412,7 +442,7 @@ export const createDeviceConversationService = ({
       const [rows, state] = await Promise.all([loadRows(key), readState()]);
       const detail: ConversationDetail = {
         ...(await summarize(key, rows, state, true)),
-        messages: rows.map(r => toMessage(key, r)),
+        messages: rows.map(r => toMessage(key, r, new Set(state.resolvedTruncated))),
         // TODO(캘린더): 메시지에서 일정 뽑기
         events: [],
       };
@@ -464,13 +494,35 @@ export const createDeviceConversationService = ({
         }));
     },
 
-    // 지금은 알림에서 잘린 메시지를 판별하지 않아 항상 없음 (위 truncated: false)
-    // TODO(알림 수집): 판별 규칙이 생기면 잘린 메시지를 돌려주고, summarizePasted에서 보완 표시
-    async listTruncated() {
-      return [];
+    // D04: 알림에서 잘린 메시지 (최근 순). conversationId가 없으면 분석을 끈 방은 빠짐
+    async listTruncated(conversationId) {
+      const state = await readState();
+      const resolved = new Set(state.resolvedTruncated);
+      const groups = new Map<string, StoredNotification[]>();
+      if (conversationId) {
+        groups.set(conversationId, await loadRows(conversationId));
+      } else {
+        const rows = await source.getNotifications({ limit: LIST_LIMIT });
+        for (const row of rows) {
+          if (!PACKAGE_TO_APP[row.packageName]) continue;
+          const key = toConversationKey(row.packageName, row.conversationId);
+          if (state.analysisOff.includes(key)) continue;
+          groups.set(key, [...(groups.get(key) ?? []), row]);
+        }
+      }
+      return [...groups.entries()]
+        .flatMap(([key, list]) => {
+          const sorted = [...list].sort(byTimeAsc);
+          const conversation = toConversation(key, sorted);
+          return sorted
+            .map(r => toMessage(key, r, resolved))
+            .filter(m => m.truncated)
+            .map(message => ({ conversation, message }));
+        })
+        .sort((a, b) => b.message.receivedAt.localeCompare(a.message.receivedAt));
     },
 
-    async summarizePasted(key, text) {
+    async summarizePasted(key, text, messageId) {
       const trimmed = text.trim();
       if (!trimmed) {
         throw new ServiceError(CONVERSATION_ERROR_CODE.analysisFailed, "요약할 내용이 없습니다.");
@@ -485,6 +537,15 @@ export const createDeviceConversationService = ({
         },
         { ai, store: aiReplies, network }
       );
+      // 보완한 잘린 메시지 표시 (messageId가 없으면 그 대화의 잘린 메시지 전부)
+      const done = rows
+        .filter(r => isTruncatedInNotification(r) && (!messageId || String(r.id) === messageId))
+        .map(r => String(r.id));
+      if (done.length > 0) {
+        await updateState(s => {
+          s.resolvedTruncated = [...new Set([...s.resolvedTruncated, ...done])].slice(-RESOLVED_LIMIT);
+        });
+      }
       return saved.summary;
     },
 

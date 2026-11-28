@@ -87,6 +87,7 @@
 - **바로 답장 (#91)**: 알림 리스너가 대화방별로 알림의 답장 동작(자유 입력 RemoteInput, "답장" 의미 표시 우선, 없으면 워치용 동작)을 메모리에 보관(`ReplyActions`, `ConversationIntents`와 같은 키). 알림이 사라지면(`onNotificationRemoved`)·새 알림에 답장 동작이 없으면 지움 → `canReplyDirectly`는 그 대화방 알림이 남아 있을 때만 true. `sendReply`는 확인 팝업에서 누를 때만, 실패는 `REPLY_UNAVAILABLE`(알림 사라짐)/`SEND_FAILED`. 보낸 글자는 로그에 남기지 않음
 - **내가 보낸 메시지 `from_me` (#91, 알림 DB v7)**: MessagingStyle에서 person이 없거나 본인(key·uri 같음)이면 from_me(보낸 사람 내 이름, senderId 없음). 내 이름과 같은 값은 대화방 이름으로 안 씀. 인스타 1:1 이름은 바로가기 이름 → 나 아닌 최근 보낸 사람 (conversationTitle·"내아이디: 상대" 제목은 안 씀). JS: 내 메시지 `accountId: null`, 내 마지막 메시지까지는 답장한 것으로 보고 분석, AI에는 보낸 사람 "나"
   - v7 마이그레이션이 예전 인스타 1:1 행을 추정해서 정리(팀 결정): sender_id 빈 행 = 나, 방 이름이 비었거나 내 아이디거나 "내아이디: 상대"면 나 아닌 최근 보낸 사람으로. MessagingStyle이 아닌 예전 인스타 행은 나로 잘못 표시될 수 있음
+- **카카오톡 잘린 메시지 (#91, 팀 확정)**: 실기기 샘플에서 원래 104자보다 긴 메시지가 알림에 끝 표시·전용 키 없이 104자로 옴 → `isTruncatedInNotification`: 카카오톡 글자 메시지(내 메시지·안내 문구 제외)가 100자 이상이거나 끝이 "…"(한 글자)면 잘림. 기기 서비스가 `truncated`·`listTruncated`를 채우고, D04 붙여넣기로 보완한 메시지 id는 대화 상태 `resolvedTruncated`(최근 500개)에 저장. 판별은 JS에서만(알림 DB 형식 그대로)
 - **나중에 답하기 알림 (#91, 팀 확정)**: `services.reminders`(Kotlin `Reminders` 모듈, Jest는 mock)를 `deviceConversationService`가 부름 — 미루면 예약, 답장함·확인함·미룬 것 취소·날짜 없이 보관이면 지움(실패해도 미루기 저장은 그대로)
   - 예약 목록(`ReminderStore`, SharedPreferences)에는 **대화 키·시각만** (이름 저장 금지). 이름은 알림을 띄울 때 암호화된 알림 DB에서 읽고, 못 읽으면 "다시 보기로 한 대화가 있어요". 잠금 화면은 publicVersion으로 이름 없는 문구
   - 문구: 1:1 "{이름}님에게 답장해 볼까요?" / 단톡 "{방 이름}에 답장해 볼까요?" + "나중에 답하기로 한 대화예요. 오늘도 미뤄도 괜찮아요." (`TODO(Figma 문구 확인)`)
@@ -138,7 +139,7 @@
 
 네이티브·API 연결
 - 권한·연락처: Kotlin 모듈로 교체 (클립보드 읽기·바로 답장·나중에 답하기 알림은 #91 완료)
-- 연락: 카카오톡 잘린 메시지 판별(#91, 실제 알림 extras 확인 후), 공유 인텐트
+- 연락: 공유 인텐트, 카카오톡 잘린 메시지 기준 길이를 99·100·101·150자 샘플로 다시 맞추기 (`KAKAO_TRUNCATED_MIN_LENGTH` TODO), 다른 앱 잘림 판별(샘플 없음)
 - 나중에 답하기 알림 아이콘: 흰색 단색 알림 아이콘 에셋 필요 (지금은 앱 아이콘, `ReminderReceiver` TODO(에셋))
 - 친구: `services.friends`(`FriendService`)를 기기 안 암호화 DB의 person·account로 교체, 15 첫마디 후보는 가린 메모로 외부 AI
 - 저장소: 온보딩 진행 상황·AI 답장 결과는 AsyncStorage/암호화 저장소(지금 메모리 `services.storage`), 친구 목록은 기기 안 암호화 DB (로그인 토큰은 keychain 완료)
