@@ -16,7 +16,7 @@ import { services, type AppNotification } from "@services";
 //   새 연락·미뤄둔 답장 → 그 연락 상세(단톡은 09-C), 새 친구 → 친구 탭
 //   TODO(06 친구 #79 머지 후): 새 친구는 친구 탭의 NEW 탭으로
 // - 화면에 올 때마다 다시 읽음 (연락 상세에서 답장·미루기를 하고 돌아오면 반영)
-// 앱바 제목은 다른 상세 화면처럼 왼쪽 정렬 (시안은 가운데, #44 결정)
+// 앱바: 시안 Appbar_back대로 ← + 가운데 제목 (알림 센터 안에서는 🔔를 숨김)
 const Notifications = () => {
   const theme = useTheme();
   const navigation = useAuthNavigation();
@@ -42,7 +42,7 @@ const Notifications = () => {
 
   if (state.status === "loading") {
     return (
-      <AuthLayout title="알림" centered>
+      <AuthLayout title="알림" titleAlign="center" centered>
         <ActivityIndicator
           color={theme.colors.iconSubtle}
           accessibilityLabel="알림을 불러오는 중"
@@ -54,7 +54,7 @@ const Notifications = () => {
   // TODO(디자이너 공유): 오류 상태 시안 없음 (다른 목록과 같은 안내 상자 + 다시 불러오기)
   if (state.status === "error") {
     return (
-      <AuthLayout title="알림" centered>
+      <AuthLayout title="알림" titleAlign="center" centered>
         <Notice tone="danger" align="center" title="알림을 불러오지 못했어요">
           <Button variant="text" onPress={retry}>
             다시 불러오기
@@ -71,7 +71,7 @@ const Notifications = () => {
   // TODO(디자이너 공유): 빈 상태 시안 없음 (팀 확정: 안내 상자)
   if (items.length === 0) {
     return (
-      <AuthLayout title="알림" centered>
+      <AuthLayout title="알림" titleAlign="center" centered>
         <Notice align="center" title="아직 받은 알림이 없어요">
           새 연락이나 다시 볼 연락이 생기면 여기에 모아 둘게요.
         </Notice>
@@ -89,7 +89,7 @@ const Notifications = () => {
   ].filter(section => section.items.length > 0);
 
   return (
-    <AuthLayout title="알림" scrollable={false}>
+    <AuthLayout title="알림" titleAlign="center" scrollable={false}>
       <List>
         {sections.map(section => [
           <SectionTitle key={section.title} accessibilityRole="header">
