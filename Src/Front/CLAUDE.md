@@ -136,7 +136,16 @@
 
 ## 다음 작업
 
-- **#77 origin/main merge 완료, PR 대기**: #81 갈래 엇갈림은 `useReplyFlow`로 옮김(연락 테스트 "갈래 엇갈림" 2개), #72 openApp에 대화 id 넘김, #74 목록 스크롤 위치 유지, autoRefresh 테스트는 새 D01 머리말을 기다리게 바꿈. 남은 것: Kotlin `MessengerModule`에 클립보드 읽기(readText) 추가(`TODO(네이티브)`, 지금 기기에서는 D04 붙여넣기가 "복사한 내용이 없어요"), 실기기 APK로 시안 비교·스크린샷(에뮬레이터는 메모리 부족)
+- **2026-11-29 상태 (내일 이어서)**
+  - **push 대기 (로컬 커밋만)**: `feat/#77-contact` 2개(33009c4 11-28 시안 수정 · 3a30475 답장 확인 팝업 글자), `feat/real-friends` 17개(492dbd0까지, #79 6ed21fa merge 포함). `feat/#59-onboarding-contacts`는 push 완료(8a601fd, PR #87)
+  - **PR용 스크린샷 완료** (실기기 갤럭시 S24, mock 데이터, gitignore): `docs/figma/screenshots/85-contact`(8) · `86-friends`(5) · `87-onboarding`(3) · `80-calendar`(4). 캘린더 F02는 친구 생일(읽기 전용) 화면, F03은 빈 폼(adb로 한글 입력 불가)
+  - **분석 끄기 팀 확정 (#86 PR 주의사항)**: 계정 분석을 끄면 그 계정의 1:1은 연락 목록에서 빠지고 분석·AI 요청 없음(`ANALYSIS_OFF`). 단톡은 목록·분석 그대로, 분석 끈 친구가 보낸 메시지만 AI 요청에서 뺌
+  - **real-friends ↔ #79 합치는 방법** (real-friends·test/all-in-one에 적용함): 친구 정보는 `friendLinks`(`FriendService.getLinks`) 하나로, `deviceFriendService.getLinks` 추가. 연락은 메시지 id(`name:민지`)와 `accountIdOf` 모양(`KAKAOTALK:name:민지`)을 함께 봐서 연결. `getPersonLookup`·`getAnalysisOffLookup` 연결은 뺌
+  - **`test/all-in-one`** (`C:\dev\ping-apk-latest`, 로컬 전용·push 안 함): #77·real-friends·#80(586e707)·#59-contacts·#91(560632c)·#79(6ed21fa) merge, 테스트 360개 통과. 충돌 정리 기록은 각 merge 커밋 메시지·이 섹션. 폰에는 arm64 debug APK 설치, Metro는 꺼 둠 (다시 볼 때 `ping-apk-latest`에서 `yarn start` + `adb reverse tcp:8081 tcp:8081`)
+  - **기기 저장소 캐시 fix**: 다른 창(B)이 `fix/#번호-storage-cache`로 main에 PR (test/all-in-one에는 34f6458로 먼저 들어가 있음)
+  - **모아 둔 버그 (안 고침)**: 인스타 1:1 상대가 내 아이디(#91에서 수정됨), 보냈다고 표시하기 피드백(→ 11-28 답장 확인 팝업으로 대체), 메신저 열기가 앱 첫 화면(알림이 남아 있을 때 `adb logcat | grep "START u0"`로 확인 필요)
+
+- **#77 origin/main merge 완료, PR 대기**: #81 갈래 엇갈림은 `useReplyFlow`로 옮김(연락 테스트 "갈래 엇갈림" 2개), #72 openApp에 대화 id 넘김, #74 목록 스크롤 위치 유지, autoRefresh 테스트는 새 D01 머리말을 기다리게 바꿈. 남은 것: 클립보드 읽기(readText)는 #91에서 구현됨, 실기기 시안 비교는 스크린샷으로 대신함
 
 - 진행: **05 연락 최종 시안 반영** `feat/#77-contact` (시안 `docs/figma/contact`). 끝난 것: D01 목록·D02 분석 대화방 관리·D03 상세(최근 연락·관계·관련 일정 빈 상태)·답장 단계·D05 단체방, 아이콘 교체. D01·D02·D03 에뮬레이터 비교 완료. 연락 본문 바탕 흰색(`TabScreen`·`FooterLayout` `background="surface"`), 나중에 답하기 시트(`DeferSheet`, ReplyDefer 삭제)·보내기 팝업 완료, D04 긴 메시지 보완 완료 (시트·팝업·D04 에뮬레이터 비교는 06 작업이 끝난 뒤, 사용자가 알려 줌). "친구 정보 보기"·"미뤄두기 그만하기"는 삭제(팀 확정)
   - D04(팀 확정): D01 안내·홈 빠른 기능 → 모든 대화의 잘린 메시지를 시작 화면부터 / D03 안내 → 그 대화만 2단계부터. 씨앗(`SeedProgress`, seed-gray·seed-color, 1x는 2x 복사)은 지금 보완하는 건까지 색, 많으면 줄바꿈. "붙여넣기"는 `services.messenger.readClipboard`(mock, `TODO(네이티브)`), 확인 완료 → `listTruncated`/`summarizePasted(…, messageId)`로 보완 표시 → 다음 건, 끝나면 토스트 + 돌아감. 없으면 안내 상자. "{앱} 열어서 복사하기"는 #72 기능이라 작은 텍스트 버튼으로 유지. 글자: 제목 titleSubsection, 설명 bodyCompact, 카드 이름 titleSection, 본문 captionDense, 시간 captionHero (`SummaryBlock` variant="message")
