@@ -44,6 +44,17 @@ describe("메시지에서 일정 찾기 (기기 안 규칙)", () => {
     expect(tomorrow.title).toBe("박소현 모임");
   });
 
+  test("'밤 12시'·'24시'는 자정이라 다음 날 0시, '오후 12시'는 정오", () => {
+    const at = (text: string) => new Date(findEventsInMessages([message(text)])[0].date);
+    expect(at("내일 밤 12시에 보자")).toEqual(new Date(2026, 10, 24, 0, 0));
+    expect(at("내일 밤 12시 반에 보자")).toEqual(new Date(2026, 10, 24, 0, 30));
+    expect(at("11월 30일 저녁 12시까지 제출")).toEqual(new Date(2026, 11, 1, 0, 0)); // 달이 넘어감
+    expect(at("12월 31일 24시에 모여")).toEqual(new Date(2027, 0, 1, 0, 0)); // 해가 넘어감
+    expect(at("내일 오후 12시에 점심")).toEqual(new Date(2026, 10, 23, 12, 0));
+    expect(at("내일 오전 12시")).toEqual(new Date(2026, 10, 23, 0, 0));
+    expect(at("내일 밤 11시")).toEqual(new Date(2026, 10, 23, 23, 0));
+  });
+
   test("날짜가 없으면 일정이 아니고, 낱말이 없으면 '약속'", () => {
     expect(findEventsInMessages([message("결혼식 축하해!")])).toEqual([]);
     expect(findEventsInMessages([message("12월 5일 13:00 어때?")])[0].title).toBe(
