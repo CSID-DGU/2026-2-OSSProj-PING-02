@@ -67,12 +67,18 @@ const findDay = (text: string, received: Date): Date | null => {
   return null;
 };
 
-// 하루 중 분 (없으면 null)
+const DAY_MINUTES = 24 * 60;
+
+// 그 날 0시부터의 분 (없으면 null). 다음 날로 넘어가면 1440 이상 → 부르는 쪽이 날짜를 넘김
+// "밤 12시"·"저녁 12시"는 자정(다음 날 0시), "오후 12시"·"낮 12시"는 정오
 const findMinutes = (text: string): number | null => {
   const ko = text.match(/(오전|오후|아침|저녁|밤)\s*(\d{1,2})\s*시(?:\s*(\d{1,2})\s*분|\s*반)?/);
   if (ko) {
-    let hour = Number(ko[2]) % 12;
-    if (ko[1] === "오후" || ko[1] === "저녁" || ko[1] === "밤") hour += 12;
+    const period = ko[1];
+    const raw = Number(ko[2]);
+    let hour = raw % 12;
+    if (period === "오후" || period === "저녁" || period === "밤") hour += 12;
+    if ((period === "밤" || period === "저녁") && raw === 12) hour = 24;
     const minute = ko[3] ? Number(ko[3]) : /반/.test(ko[0]) ? 30 : 0;
     return hour * 60 + minute;
   }
@@ -82,7 +88,8 @@ const findMinutes = (text: string): number | null => {
   }
   const plain = text.match(/(\d{1,2})\s*시(?:\s*(\d{1,2})\s*분)?/);
   if (plain && Number(plain[1]) <= 24) {
-    return (Number(plain[1]) % 24) * 60 + (plain[2] ? Number(plain[2]) : 0);
+    // "24시"도 자정(다음 날 0시)
+    return Number(plain[1]) * 60 + (plain[2] ? Number(plain[2]) : 0);
   }
   return null;
 };
@@ -107,7 +114,12 @@ export const findEventsInMessages = (
     const minutes = findMinutes(m.text);
     const rule = KIND_RULES.find(r => r.pattern.test(m.text));
     const date = new Date(day);
-    date.setHours(minutes === null ? 0 : Math.floor(minutes / 60), minutes === null ? 0 : minutes % 60);
+    if (minutes !== null && minutes >= DAY_MINUTES) {
+      // 자정을 넘김 ("내일 밤 12시" = 모레 0시)
+      date.setDate(date.getDate() + Math.floor(minutes / DAY_MINUTES));
+    }
+    const inDay = minutes === null ? 0 : minutes % DAY_MINUTES;
+    date.setHours(Math.floor(inDay / 60), inDay % 60, 0, 0);
     return [
       {
         key: m.id,
