@@ -27,4 +27,5 @@ export {
   PhoneIcon,
   BirthdayIcon,
   CopyIcon,
+  PlusIcon,
 } from "./Icon";

@@ -25,11 +25,14 @@ export type TabStackParamList = {
   // 04 홈: C02 오늘 상태 선택(current: 지금 고른 모드) / C03~C05 모드별 화면
   HomeHelpLevel: { current?: HelpMode } | undefined;
   HomeHelpMode: { mode: Exclude<HelpMode, "rest"> };
+  // 07 캘린더 F02 일정 상세·수정 (#80)
+  CalendarEvent: { eventId: string };
   // 05 연락 D02 분석 대화방 관리 (D01 톱니)
   AnalysisRooms: undefined;
   // 05 연락 D03 연락 상세(1:1) · D05 단체방: 요약·답장 단계·관계·관련 일정이 한 화면
   //   (#77에서 예전 08·09-A·09-B·09-C·10을 합침)
-  ConversationDetail: { conversationId: string };
+  // startReply: 들어오자마자 답장하기 시작 (07 캘린더 F02 "답장 보내기")
+  ConversationDetail: { conversationId: string; startReply?: boolean };
   // 답장 다듬기: 지금은 05 / 15 첫마디(personId)에서만 씀 (친구 이슈에서 정리)
   // conversationId 형태는 #77 전 연락 흐름용으로 남아 있음
   ReplyEdit:
