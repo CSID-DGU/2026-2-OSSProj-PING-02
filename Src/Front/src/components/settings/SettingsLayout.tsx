@@ -14,6 +14,8 @@ interface SettingsLayoutProps {
   gap?: number;
   // 없으면 이전 화면으로
   onBack?: () => void;
+  // 탭 첫 화면(H01)은 화살표 없음 (연락·친구·캘린더 첫 화면과 같게, 안드로이드 뒤로가기는 탭 규칙대로 홈)
+  hideBack?: boolean;
   // 아래 고정 버튼 (시안 Content / Screen: 탭바 위 안쪽 20)
   footer?: ReactNode;
 }
@@ -23,6 +25,7 @@ const SettingsLayout = ({
   children,
   gap = 12,
   onBack,
+  hideBack = false,
   footer,
 }: SettingsLayoutProps) => {
   const insets = useSafeAreaInsets();
@@ -32,7 +35,7 @@ const SettingsLayout = ({
       <Header
         title={title}
         titleAlign="center"
-        onBack={onBack ?? (() => navigation.goBack())}
+        onBack={hideBack ? undefined : onBack ?? (() => navigation.goBack())}
         right={<NotificationBell />}
       />
       {/* handled: 키보드가 열린 채 버튼(팝업·시트 포함, 이 아래에 그려짐)을 누르면 첫 탭이 키보드 닫기로 먹히지 않게 */}

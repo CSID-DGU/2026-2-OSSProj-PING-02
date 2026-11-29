@@ -10,6 +10,7 @@ import type { CalendarEventKind, EventSuggestion } from "./types";
 //   제목은 "{보낸 사람} {이름}", 낱말이 없으면 "{보낸 사람} 약속"
 // - 장소: "충무로역 4번 출구", "신라호텔 영빈관", "~에서" 앞 낱말
 // 날짜가 없으면 일정이 아님
+// - 같은 날짜·시간·장소는 일정 하나 (#100): 종류 낱말이 있는 첫 메시지로 제목·종류를 정하고, 장소가 없는 메시지는 장소가 같은 것으로 보지 않음
 
 export interface MessageForEvents {
   id: string;
@@ -106,31 +107,58 @@ const findPlace = (text: string): string | undefined => {
   return at ? at[1] : undefined;
 };
 
+const findOne = (m: MessageForEvents) => {
+  const received = new Date(m.receivedAt);
+  const day = findDay(m.text, received);
+  if (!day) return null;
+  const minutes = findMinutes(m.text);
+  const rule = KIND_RULES.find(r => r.pattern.test(m.text));
+  const date = new Date(day);
+  if (minutes !== null && minutes >= DAY_MINUTES) {
+    // 자정을 넘김 ("내일 밤 12시" = 모레 0시)
+    date.setDate(date.getDate() + Math.floor(minutes / DAY_MINUTES));
+  }
+  const inDay = minutes === null ? 0 : minutes % DAY_MINUTES;
+  date.setHours(Math.floor(inDay / 60), inDay % 60, 0, 0);
+  const suggestion: EventSuggestion = {
+    key: m.id,
+    messageIds: [m.id],
+    title: `${m.senderName} ${rule?.label ?? "약속"}`,
+    date: date.toISOString(),
+    allDay: minutes === null,
+    place: findPlace(m.text),
+    kind: rule?.kind ?? "other",
+    source: { conversationId: m.conversationId, messageId: m.id },
+  };
+  return { suggestion, hasKind: rule !== undefined };
+};
+
+const sameEventKey = (s: EventSuggestion) =>
+  JSON.stringify([s.date, s.allDay, s.place ?? null]);
+
 export const findEventsInMessages = (
   messages: MessageForEvents[]
-): EventSuggestion[] =>
-  messages.flatMap(m => {
-    const received = new Date(m.receivedAt);
-    const day = findDay(m.text, received);
-    if (!day) return [];
-    const minutes = findMinutes(m.text);
-    const rule = KIND_RULES.find(r => r.pattern.test(m.text));
-    const date = new Date(day);
-    if (minutes !== null && minutes >= DAY_MINUTES) {
-      // 자정을 넘김 ("내일 밤 12시" = 모레 0시)
-      date.setDate(date.getDate() + Math.floor(minutes / DAY_MINUTES));
+): EventSuggestion[] => {
+  const groups = new Map<
+    string,
+    { suggestion: EventSuggestion; hasKind: boolean }
+  >();
+  for (const m of messages) {
+    const found = findOne(m);
+    if (!found) continue;
+    const key = sameEventKey(found.suggestion);
+    const group = groups.get(key);
+    if (!group) {
+      groups.set(key, found);
+      continue;
     }
-    const inDay = minutes === null ? 0 : minutes % DAY_MINUTES;
-    date.setHours(Math.floor(inDay / 60), inDay % 60, 0, 0);
-    return [
-      {
-        key: m.id,
-        title: `${m.senderName} ${rule?.label ?? "약속"}`,
-        date: date.toISOString(),
-        allDay: minutes === null,
-        place: findPlace(m.text),
-        kind: rule?.kind ?? "other",
-        source: { conversationId: m.conversationId, messageId: m.id },
-      },
-    ];
-  });
+    const messageIds = [...group.suggestion.messageIds, m.id];
+    // 앞 메시지에 종류 낱말이 없고 이 메시지에 있으면 이 메시지 내용으로 (key는 처음 것 그대로)
+    group.suggestion =
+      !group.hasKind && found.hasKind
+        ? { ...found.suggestion, key: group.suggestion.key, messageIds }
+        : { ...group.suggestion, messageIds };
+    group.hasKind = group.hasKind || found.hasKind;
+  }
+  return [...groups.values()].map(g => g.suggestion);
+};

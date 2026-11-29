@@ -28,7 +28,7 @@ export interface CalendarService {
     conversationId: string,
     personId?: string
   ): Promise<CalendarEvent[]>;
-  // 05 연락 D03 "새 일정이 발견됐어요": 아직 추가·무시하지 않은 것만
+  // 05 연락 D03 "새 일정이 발견됐어요": 아직 추가·무시하지 않은 것만, 같은 날짜·시간·장소는 하나로
   findSuggestions(conversationId: string): Promise<EventSuggestion[]>;
   dismissSuggestion(key: string): Promise<void>;
 }
@@ -205,8 +205,9 @@ export const createCalendarService = ({
         stored.map(e => e.source?.messageId).filter(Boolean)
       );
       const hidden = new Set(dismissed);
+      // 같은 일정을 말한 메시지 중 하나라도 추가·무시했으면 그 일정은 안 보임 (#100)
       return findEventsInMessages(detail.messages).filter(
-        s => !added.has(s.source.messageId) && !hidden.has(s.key)
+        s => !s.messageIds.some(id => added.has(id) || hidden.has(id))
       );
     },
 
