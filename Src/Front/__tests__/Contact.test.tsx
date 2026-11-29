@@ -1,4 +1,5 @@
 import { MOCK_DEMO_ACCOUNT } from "../src/services/auth/mockAuthService";
+import { createMockFriendService } from "../src/services/friend/mockFriendService";
 import {
   createMockConversationService,
   createMockMessengerService,
@@ -53,6 +54,8 @@ const seed = async () => {
   await services.storage.removeItem(`${STORAGE_KEYS.homeHelp}.${USER_ID}`);
   services.conversation = createMockConversationService({ latency: 50 });
   services.messenger = createMockMessengerService();
+  // 관계·별/하트는 친구 정보 기준이라(#86 리뷰) 친구 mock도 테스트마다 새로
+  services.friends = createMockFriendService({ latency: 50 });
 };
 
 // 자동 로그인(저장 토큰 복구)이 끝나 탭바가 보일 때까지
@@ -550,6 +553,45 @@ describe("05 연락 D03 상세·답장", () => {
     await waitForNoText(root, "최근 연락");
     await pressByRole(root, "tab", "꼭 챙길 연락");
     await waitUntil(() => rowNames(root).includes("하늘"), "하늘이 꼭 챙길 연락에");
+
+    // 친구와 연결된 1:1은 친구 정보에 저장 (06 E03 관계·관계 설명과 같은 값, #86 리뷰)
+    const { person } = await services.friends.get("p-haneul");
+    expect(person.relation).toBe("work");
+    expect(person.memo).toBe("같은 팀 동료예요.");
+  });
+
+  test("관계 탭: 친구와 연결되지 않은 대화(기관)는 대화방 단위로 저장", async () => {
+    const updateInfo = jest.spyOn(services.friends, "updateInfo");
+    const saveRelation = jest.spyOn(services.conversation, "saveRelation");
+    const root = await openDetail("마음숲 상담센터");
+    await pressByRole(root, "tab", "관계");
+    await waitForText(root, "관계 종류");
+    await pressByRole(root, "radio", "직장");
+    await press(root, "저장하기");
+    await waitForText(root, "관계 정보를 저장했어요");
+    expect(saveRelation).toHaveBeenCalledWith("clinic", { relation: "work", note: "" });
+    expect(updateInfo).not.toHaveBeenCalled();
+  });
+
+  test("친구에서 관계·하트를 바꾸면 연락 목록에 바로 반영 (실기기 버그)", async () => {
+    await services.friends.setFavorite("p-haneul", true);
+    await services.friends.updateInfo("p-junho", { relation: "work" });
+    const root = await openContacts();
+    await pressByRole(root, "tab", "꼭 챙길 연락");
+    await waitUntil(
+      () => rowNames(root).includes("하늘") && rowNames(root).includes("준호"),
+      "하트 켠 하늘·직장 준호가 꼭 챙길 연락에"
+    );
+  });
+
+  test("친구 계정 분석을 끄면 그 계정의 1:1만 목록에서 빠지고 단톡은 그대로", async () => {
+    await services.friends.setAnalysis("p-haneul", ["haneul-하늘"], false);
+    const root = await openContacts();
+    expect(rowNames(root)).not.toContain("하늘");
+    expect(rowNames(root)).toContain("대학교 친구들");
+    // D02 분석 대화방 관리처럼 모두 보여 줄 때는 나옴
+    const all = await services.conversation.list({ includeAnalysisOff: true });
+    expect(all.map(i => i.conversation.title)).toContain("하늘");
   });
 
   // 일정 목록·새 일정 발견은 __tests__/Calendar.test.tsx "05 연락 D03 관련 일정"
@@ -681,8 +723,9 @@ describe("05 연락 D01 목록·D02 분석 대화방 관리", () => {
     expect(label("하늘")).not.toContain("꼭 챙길 연락");
     await pressByRole(root, "tab", "꼭 챙길 연락");
     await waitUntil(() => !rowNames(root).includes("하늘"), "꼭 챙길 연락만");
+    // 관계·별/하트는 친구 정보 기준 (#86 리뷰): 민지 친구♥, 예린 직장★ / 김서연 선배는 경조사, 운영진 방은 단톡 관계(직장)
     expect([...rowNames(root)].sort()).toEqual(
-      ["2026 봄학기 오픈소스 프로젝트 PING 운영진 방", "김서연 선배", "민지"].sort()
+      ["2026 봄학기 오픈소스 프로젝트 PING 운영진 방", "김서연 선배", "민지", "예린"].sort()
     );
   });
 
@@ -790,6 +833,38 @@ describe("05 연락 D01 목록·D02 분석 대화방 관리", () => {
     await waitForNoText(root, "변경 사항 저장하기");
     expect(rowNames(root)).toContain("하늘");
     expect(await services.conversation.getAnalysisOffIds()).toEqual([]);
+  });
+
+  test("D02: 친구 설정에서 분석을 끈 1:1은 체크 해제·누를 수 없음, 전체 선택·저장도 건드리지 않음", async () => {
+    await services.friends.setAnalysis("p-haneul", ["haneul-하늘"], false);
+    const root = await openContacts();
+    await pressByRole(root, "button", "분석 대화방 관리");
+    await waitForText(root, "변경 사항 저장하기");
+    await waitForText(root, "친구 설정에서 분석을 껐어요");
+
+    const haneul = () =>
+      root
+        .findAll(
+          n =>
+            typeof n.type === "string" &&
+            n.props.accessibilityRole === "checkbox" &&
+            String(n.props.accessibilityLabel).startsWith("하늘, ")
+        )
+        .at(-1)!;
+    expect(haneul().props.accessibilityState).toEqual({ checked: false, disabled: true });
+    expect(haneul().props.accessibilityLabel).toContain("친구 설정에서 분석을 껐어요");
+
+    // 나머지는 모두 켜져 있어 "전체 해제" (하늘은 세지 않음)
+    expect(findText(root, "전체 해제").length).toBe(1);
+    await press(root, "전체 해제");
+    await press(root, "전체 선택");
+    expect(haneul().props.accessibilityState.checked).toBe(false);
+
+    const save = jest.spyOn(services.conversation, "setAnalysisOffIds");
+    await press(root, "변경 사항 저장하기");
+    await waitForText(root, "저장했어요");
+    // 하늘 대화방 설정(켜짐)은 그대로 저장 → 친구 설정을 다시 켜면 바로 분석됨
+    expect(save).toHaveBeenCalledWith([]);
   });
 });
 
