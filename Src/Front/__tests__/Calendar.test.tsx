@@ -226,7 +226,7 @@ describe("07 캘린더 F02 일정 상세", () => {
     await pressByRole(root, "button", "11월 22일 민지 모임, 일요일 오후 1시");
     await waitForText(root, "답장 보내기");
     await press(root, "원문 연락 확인하러 가기");
-    await waitForText(root, "민지와의 연락");
+    await waitForText(root, "최근 연락");
 
     await pressBack();
     await waitForText(root, "일정 상세");
