@@ -23,13 +23,6 @@ const relationOf = (senderName: string, texts: string[] = []) =>
 const decisionOf = (...texts: string[]) => classifyNeedsDecision(texts).value;
 
 describe("relation 규칙", () => {
-  test("사용자 설정이 규칙보다 먼저다", () => {
-    expect(
-      classifyRelation({ saved: "SUPERIOR", senderName: "민수", texts: [] })
-        .value
-    ).toBe("SUPERIOR");
-  });
-
   test("기관·번호 발신자·광고 문자는 INSTITUTION", () => {
     expect(relationOf("1588-0000")).toBe("INSTITUTION");
     expect(relationOf("국민건강보험공단")).toBe("INSTITUTION");
@@ -48,6 +41,73 @@ describe("relation 규칙", () => {
 
   test("그 밖에는 FRIEND", () => {
     expect(relationOf("민수", ["야 뭐해", "밥 먹었어?"])).toBe("FRIEND");
+  });
+});
+
+// #102 말투 결정 순서: 기관 → 관계 칩 직장 → 내 말투 → 상대 호칭·존댓말 → 반말
+describe("말투 결정 순서 (#102)", () => {
+  const classify = (input: Parameters<typeof classifyRelation>[0]) =>
+    classifyRelation(input);
+
+  test("1. 기관은 직장 칩·내 존댓말보다 먼저 INSTITUTION", () => {
+    expect(
+      classify({ relation: "work", senderName: "1588-0000", texts: [], myTexts: ["네 알겠습니다"] }).value
+    ).toBe("INSTITUTION");
+    expect(
+      classify({ relation: "work", senderName: "민수", texts: ["[Web발신] 인증번호 1234"] }).value
+    ).toBe("INSTITUTION");
+  });
+
+  test("2. 관계 칩이 직장이면 내가 반말을 써도 SUPERIOR", () => {
+    const result = classify({
+      relation: "work",
+      senderName: "민수",
+      texts: ["야 뭐해"],
+      myTexts: ["응 나 집이야", "밥 먹었어?"],
+    });
+    expect(result).toEqual({ value: "SUPERIOR", reason: "관계 칩 직장" });
+  });
+
+  test("직장이 아닌 칩은 말투를 정하지 않는다", () => {
+    expect(classify({ relation: "family", senderName: "엄마", texts: ["밥 먹었니"] }).value).toBe("FRIEND");
+    expect(classify({ relation: "friend", senderName: "지은", texts: ["안녕하세요"] }).value).toBe("SUPERIOR");
+  });
+
+  test("3. 내가 보낸 메시지 말투를 따른다 (존댓말이 절반 넘으면 SUPERIOR)", () => {
+    expect(
+      classify({ senderName: "민수", texts: ["야 뭐해"], myTexts: ["안녕하세요", "내일 뵐게요"] }).value
+    ).toBe("SUPERIOR");
+    // 절반이면 넘지 않으므로 반말
+    expect(
+      classify({ senderName: "민수", texts: [], myTexts: ["네 알겠어요", "그래 내일 봐"] }).value
+    ).toBe("FRIEND");
+  });
+
+  test("3. 내 반말이 상대 호칭·상대 존댓말보다 먼저다", () => {
+    expect(
+      classify({ senderName: "서연 선배", texts: ["내일 시간 괜찮으세요?"], myTexts: ["응 괜찮아"] })
+    ).toEqual({ value: "FRIEND", reason: "내가 반말을 씀" });
+  });
+
+  test("한글 음절이 없는 내 메시지(ㅋㅋ·이모티콘·링크)만 있으면 4·5단계로", () => {
+    const mine = ["ㅋㅋㅋ", "👍", "https://example.com/a"];
+    expect(classify({ senderName: "박팀장님", texts: ["보고서 줘"], myTexts: mine })).toEqual({
+      value: "SUPERIOR",
+      reason: "호칭·직함",
+    });
+    expect(classify({ senderName: "지은", texts: ["안녕하세요"], myTexts: mine })).toEqual({
+      value: "SUPERIOR",
+      reason: "상대가 존댓말을 씀",
+    });
+    expect(classify({ senderName: "민수", texts: ["야 뭐해"], myTexts: mine })).toEqual({
+      value: "FRIEND",
+      reason: "기본값(반말)",
+    });
+  });
+
+  test("4·5. 내 메시지가 없으면 상대 호칭·존댓말, 아니면 반말", () => {
+    expect(classify({ senderName: "박교수", texts: [] }).value).toBe("SUPERIOR");
+    expect(classify({ senderName: "민수", texts: ["밥 먹었어?"] }).value).toBe("FRIEND");
   });
 });
 
@@ -205,6 +265,74 @@ describe("requestAiReply", () => {
     );
     expect(sent[0].relation).toBe("INSTITUTION");
     expect(sent[0].text).toContain("국민건강보험: [Web발신]");
+  });
+
+  test("관계 칩과 내 메시지 말투로 서버에 보낼 relation을 정한다 (#102)", async () => {
+    const { sent, ai, store } = makeDeps();
+    // 상대가 존댓말을 써도 내가 반말로 답해 왔으면 반말
+    const saved = await requestAiReply(
+      {
+        conversationId: "room-6",
+        names: [],
+        messages: [
+          { sender: "지은", text: "내일 시간 괜찮으세요?" },
+          { sender: "나", text: "응 괜찮아", fromMe: true },
+          { sender: "지은", text: "그럼 세 시에 봬요" },
+        ],
+      },
+      { ai, store }
+    );
+    expect(sent[0].relation).toBe("FRIEND");
+    expect(saved.relation).toBe("FRIEND");
+    // 관계 칩이 직장이면 내 반말보다 먼저 존댓말
+    await requestAiReply(
+      {
+        conversationId: "room-6",
+        names: [],
+        relation: "work",
+        messages: [
+          { sender: "지은", text: "내일 시간 괜찮으세요?" },
+          { sender: "나", text: "응 괜찮아", fromMe: true },
+        ],
+      },
+      { ai, store }
+    );
+    expect(sent[1].relation).toBe("SUPERIOR");
+  });
+
+  test("단톡도 그 단톡에서 내가 쓴 말투를 따른다", async () => {
+    const { sent, ai, store } = makeDeps();
+    await requestAiReply(
+      {
+        conversationId: "group-1",
+        names: [],
+        messages: [
+          { sender: "민수", text: "다들 뭐해" },
+          { sender: "나", text: "저는 집이에요", fromMe: true },
+          { sender: "지은", text: "나 학교" },
+        ],
+      },
+      { ai, store }
+    );
+    expect(sent[0].relation).toBe("SUPERIOR");
+  });
+
+  test("relationMessages를 주면 보낸 글이 아니라 그 메시지로 말투를 정한다", async () => {
+    const { sent, ai, store } = makeDeps();
+    await requestAiReply(
+      {
+        conversationId: "room-7",
+        names: [],
+        messages: [{ sender: "민수", text: "안녕하세요 긴 글입니다" }],
+        relationMessages: [
+          { sender: "민수", text: "안녕하세요" },
+          { sender: "나", text: "응 왜", fromMe: true },
+        ],
+      },
+      { ai, store }
+    );
+    expect(sent[0].relation).toBe("FRIEND");
+    expect(sent[0].text).toContain("긴 글");
   });
 
   test("오프라인이면 서버를 부르지 않는다", async () => {
