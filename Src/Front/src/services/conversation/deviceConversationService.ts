@@ -225,10 +225,12 @@ export const createDeviceConversationService = ({
   };
   const writeState = (state: StoredState) =>
     storage.setItem(STATE_KEY, JSON.stringify(state));
+  // 바뀐 게 없으면 쓰지 않음 (쓰기마다 Keystore 작업이 듦)
   const updateState = async (fn: (s: StoredState) => void) => {
     const state = await readState();
+    const before = JSON.stringify(state);
     fn(state);
-    await writeState(state);
+    if (JSON.stringify(state) !== before) await writeState(state);
   };
 
   const loadRows = async (key: string) => {

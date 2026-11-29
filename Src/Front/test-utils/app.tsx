@@ -2,6 +2,7 @@
 import { DeviceEventEmitter } from "react-native";
 import ReactTestRenderer from "react-test-renderer";
 import App from "../src/App";
+import { services } from "../src/services";
 
 // 화면 테스트 공통 도구 (__tests__ 밖에 두어 테스트 파일로 실행되지 않게 함)
 export type Instance = ReactTestRenderer.ReactTestInstance;
@@ -82,13 +83,16 @@ afterEach(async () => {
   });
   // 자동 로그인 토큰(암호화 저장소 mock)도 비워 다음 테스트가 로그아웃 상태로 시작하게
   require("react-native-keychain").__reset();
+  // 저장소 메모리 캐시도 (비운 keychain mock과 어긋나지 않게)
+  services.storage.clearCache();
 });
 
-// 앱을 끄고 다시 켠 것처럼: 화면만 내림 (저장소의 토큰은 남김)
+// 앱을 끄고 다시 켠 것처럼: 화면만 내림 (저장소의 토큰은 남김, 메모리 캐시는 앱이 꺼지면 없어지므로 비움)
 export const closeApp = async () => {
   await ReactTestRenderer.act(async () => {
     mounted.splice(0).forEach(renderer => renderer.unmount());
   });
+  services.storage.clearCache();
 };
 
 export const renderApp = async () => {
