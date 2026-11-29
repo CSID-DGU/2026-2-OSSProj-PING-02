@@ -79,6 +79,29 @@ describe('AnthropicClient', () => {
     expect(body.output_config).toEqual({ effort: 'low', format: { type: 'json_schema', schema: REPLY_JSON_SCHEMA.schema } });
   });
 
+  it('말투 다시 요청(#104)의 assistant·user 이어 붙이기를 순서대로 보낸다 (system 은 최상위)', async () => {
+    fetchSpy.mockResolvedValue(respond(200, message()));
+    const retry: ChatMessage[] = [...messages, { role: 'assistant', content: '첫 응답' }, { role: 'user', content: '고쳐 줘' }];
+    await new AnthropicClient(config()).complete(retry);
+    const body = JSON.parse(fetchSpy.mock.calls[0][1].body);
+    expect(body.system).toBe('지시');
+    expect(body.messages.map((m: { role: string }) => m.role)).toEqual(['user', 'assistant', 'user']);
+    expect(body.messages[1].content).toBe('첫 응답');
+  });
+
+  it('timeoutMs 를 주면 AI_TIMEOUT_MS 대신 그 시간만 기다린다 (말투 다시 요청의 남은 시간)', async () => {
+    fetchSpy.mockImplementation(
+      (_url: unknown, init: RequestInit) =>
+        new Promise((_resolve, reject) => {
+          init.signal?.addEventListener('abort', () =>
+            reject(Object.assign(new Error('aborted'), { name: 'AbortError' })),
+          );
+        }),
+    );
+    const client = new AnthropicClient(config({ 'ai.timeoutMs': 60_000 }));
+    await expect(client.complete(messages, { timeoutMs: 20 })).rejects.toEqual(new UpstreamError('timeout'));
+  });
+
   it('temperature·사용자 식별자·stream 을 보내지 않는다', async () => {
     fetchSpy.mockResolvedValue(respond(200, message()));
     await new AnthropicClient(config()).complete(messages);
