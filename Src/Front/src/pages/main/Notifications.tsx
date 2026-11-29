@@ -34,10 +34,10 @@ const Notifications = () => {
       navigation.navigate("Home", { screen: "friends" });
       return;
     }
-    navigation.navigate(
-      target.kind === "group" ? "ReplyGroup" : "ConversationDetail",
-      { conversationId: target.conversationId }
-    );
+    // 1:1·단체방 모두 상세 한 화면 (#85에서 ReplyGroup 없어짐)
+    navigation.navigate("ConversationDetail", {
+      conversationId: target.conversationId,
+    });
   };
 
   if (state.status === "loading") {

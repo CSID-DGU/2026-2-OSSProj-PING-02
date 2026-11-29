@@ -359,7 +359,7 @@ describe("C09 알림 센터 화면", () => {
     ).length;
 
     await press(root, MINJI);
-    await waitForText(root, "민지와의 연락");
+    await waitForText(root, "최근 연락");
 
     await pressBack();
     await waitForText(root, MINJI);
