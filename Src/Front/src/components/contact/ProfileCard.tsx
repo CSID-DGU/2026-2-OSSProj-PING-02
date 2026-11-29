@@ -1,6 +1,6 @@
 import styled from "styled-components/native";
 import {
-  AvatarIcon,
+  AvatarDefaultIcon,
   BirthdayIcon,
   EditIcon,
   PhoneIcon,
@@ -47,7 +47,7 @@ const ProfileCard = ({
     <SeedGradientBox id="contactProfile" radius={28} style={CARD}>
       <Row accessible accessibilityLabel={label}>
         <Avatar>
-          <AvatarIcon size={44} />
+          <AvatarDefaultIcon size={44} />
         </Avatar>
         <Info>
           <NameRow>
