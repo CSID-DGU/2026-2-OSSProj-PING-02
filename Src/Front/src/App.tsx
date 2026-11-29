@@ -1,4 +1,6 @@
-import { StatusBar } from "react-native";
+import { useEffect } from "react";
+import { Linking, StatusBar } from "react-native";
+import { startReminderLaunchCapture } from "@services";
 import { NavigationContainer } from "@react-navigation/native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { MalssiatProvider } from "@core";
@@ -9,6 +11,9 @@ import { OnboardingProvider } from "@stores/OnboardingProvider";
 import { ReplyConfirmProvider } from "@stores/ReplyConfirmProvider";
 
 function App() {
+  // 나중에 답하기 알림을 누른 주소를 앱 시작 때부터 받아 둠 (#91). 메인 탭이 열리면 그 대화로 이동
+  useEffect(() => startReminderLaunchCapture(Linking), []);
+
   return (
     <SafeAreaProvider>
       <MalssiatProvider>
