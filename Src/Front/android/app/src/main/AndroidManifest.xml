@@ -5,7 +5,7 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- 온보딩 08·09 연락처로 친구 고르기 (#70). 이름·전화번호만 읽고 기기 밖으로 보내지 않음 -->
     <uses-permission android:name="android.permission.READ_CONTACTS" />
-    <!-- 나중에 답하기 알림 (#91). Android 13+는 처음 미룰 때 시스템 팝업으로 물어봄 -->
+    <!-- 06 앱 알림(#88) · 나중에 답하기 알림(#91). Android 13+는 시스템 팝업으로 물음 (온보딩 06-1, 거절했으면 처음 미룰 때 한 번 더) -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- 폰을 다시 켜면 나중에 답하기 알림 예약을 다시 걸기 위함 (#91) -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />

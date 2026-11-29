@@ -24,6 +24,8 @@ import {
   createMockMessengerService,
 } from "./conversation/mockConversationService";
 import { createMockFriendService } from "./friend/mockFriendService";
+import { createDeviceFriendService } from "./friend/deviceFriendService";
+import type { FriendService } from "./friend/FriendService";
 import { setFriendLinksSource } from "./friend/friendLinks";
 import { createNotificationService } from "./notification/NotificationService";
 import { createMockNetworkService } from "./network/NetworkService";
@@ -71,8 +73,8 @@ import { parseConversationKey } from "./conversation/deviceConversationService";
 // 개발 옵션: 권한 거부 → 다시 묻지 않음 → 설정 열기 흐름을 보려면 "deny"
 const DEV_PERMISSION_SCENARIO: MockPermissionScenario = "allow";
 
-// 권한: 연락처는 실제(PermissionsAndroid, #70), 알림 접근은 실제(NotificationStore 설정 화면, #83),
-// 앱 알림은 아직 mock. 네이티브 모듈이 없으면(Jest) 모두 mock
+// 권한: 연락처·앱 알림은 실제(PermissionsAndroid, #70·#88), 알림 접근은 실제(NotificationStore 설정 화면, #83).
+// 네이티브 모듈이 없으면(Jest) 모두 mock
 const mockPermission = createMockPermissionService(DEV_PERMISSION_SCENARIO);
 const permission = isContactsAvailable()
   ? createDevicePermissionService(
@@ -87,7 +89,8 @@ const permission = isContactsAvailable()
             isGranted: () => NotificationStore.isPermissionGranted(),
             openSettings: () => NotificationStore.openPermissionSettings(),
           }
-        : undefined
+        : undefined,
+      typeof Platform.Version === "number" ? Platform.Version : Number(Platform.Version)
     )
   : mockPermission;
 
@@ -155,11 +158,8 @@ const isDeviceConversationKey = (id: string) => {
 const reminders = isRemindersAvailable()
   ? createDeviceReminderService(
       Reminders,
-      {
-        needsRuntimePermission: Platform.OS === "android" && Number(Platform.Version) >= 33,
-        check: p => PermissionsAndroid.check(p as Permission),
-        request: p => PermissionsAndroid.request(p as Permission),
-      },
+      // 앱 알림 권한은 온보딩 06-1과 같은 permission 서비스로 (#88·#91)
+      permission,
       isDeviceConversationKey
     )
   : createMockReminderService();
@@ -172,15 +172,28 @@ const conversation =
         ai,
         aiReplies,
         network,
-        // TODO(친구): 친구 이름·별명도 넘겨 마스킹 (연락처 연동 #70 이후)
-        getMaskNames: async () => maskNames.get(),
+        // AI로 보내기 전에 가릴 이름: 사용자 본인 + 친구 이름·별명·계정 이름 (대화방·보낸 사람 이름은 서비스가 더함)
+        getMaskNames: async () => [
+          ...maskNames.get(),
+          ...(await friends.getMaskNames().catch(() => [])),
+        ],
+        // 친구 연결·관계·별/하트·분석 끈 계정은 friendLinks(services.friends.getLinks, #79 #86 리뷰)로 읽음
         reminders,
       })
     : // 빈 상태·오류 확인: createMockConversationService({ empty: true }) / ({ failList: true })
       createMockConversationService();
 
+// 친구: 기기 알림의 보낸 사람 + 온보딩 09에서 고른 연락처, 사용자별 기기 저장소 (실기기)
+// 네이티브 알림 모듈이 없으면(Jest) 예시 친구 mock
 // 빈 상태·오류 확인: createMockFriendService({ empty: true }) / ({ failList: true })
-const friends = createMockFriendService();
+const friends: FriendService =
+  USE_DEVICE_CONVERSATIONS && isNotificationStoreAvailable()
+    ? createDeviceFriendService({
+        storage: userStorage,
+        conversation,
+        getRetentionDays: () => NotificationStore.getRetentionDays(),
+      })
+    : createMockFriendService();
 
 const createAuthService = () =>
   httpClient
