@@ -1,37 +1,31 @@
 import type { RemindersNative } from "@native/Reminders";
+import type { PermissionService } from "../permission/PermissionService";
 
 // "나중에 답하기" 알림 예약 (#91, 팀 확정)
 // - 대화 키·시각만 Kotlin에 넘김 (이름은 알림을 띄울 때 암호화된 알림 DB에서 읽고, 못 읽으면 이름 없는 문구)
 // - 대략 그 시각에 울림 (정확한 시각 알람 권한은 쓰지 않음, 몇 분 늦을 수 있음). 폰을 다시 켜도 다시 예약됨
-// - Android 13+ 앱 알림 권한이 없으면 처음 미룰 때 시스템 팝업. 거절해도 미루기 저장은 그대로(알림만 안 뜸)
-// - 온보딩 06-1(앱 알림)은 아직 mock이라 여기서 따로 물어봄
+// - 앱 알림 권한은 services.permission(#88)으로 묻기 (온보딩 06-1과 같은 곳에서 "다시 묻지 않음" 상태를 기억)
+//   팀 결정 "다시 묻기": 처음 미룰 때 꺼져 있으면(denied, 온보딩에서 거절 포함) 한 번 더 시스템 팝업,
+//   blocked(다시 묻지 않음)·granted면 묻지 않음. Android 12 이하는 permission 서비스가 granted로 봄.
+//   거절해도 미루기 저장은 그대로(알림만 안 뜸)
 export interface ReminderService {
   schedule(conversationId: string, remindAt: string): Promise<void>;
   cancel(conversationId: string): Promise<void>;
 }
 
-export const POST_NOTIFICATIONS = "android.permission.POST_NOTIFICATIONS";
-
-/** PermissionsAndroid에서 쓰는 부분만 (테스트에서 가짜로 바꿀 수 있게) */
-export interface NotificationPermissionApi {
-  /** Android 13(API 33) 미만은 권한이 없어 묻지 않음 */
-  needsRuntimePermission: boolean;
-  check(permission: string): Promise<boolean>;
-  request(permission: string): Promise<string>;
-}
+/** 알림 예약에서 쓰는 권한 서비스 부분 (services.permission) */
+export type ReminderPermission = Pick<PermissionService, "checkAll" | "request">;
 
 export const createDeviceReminderService = (
   native: RemindersNative,
-  permission: NotificationPermissionApi,
+  permission: ReminderPermission,
   // 기기 대화방 키만 예약 (mock 대화 id 등은 무시)
   isDeviceConversation: (conversationId: string) => boolean
 ): ReminderService => {
   const ensurePermission = async () => {
-    if (!permission.needsRuntimePermission) return;
     try {
-      if (await permission.check(POST_NOTIFICATIONS)) return;
-      // "다시 묻지 않음"이면 시스템이 팝업 없이 바로 거절을 돌려줌
-      await permission.request(POST_NOTIFICATIONS);
+      if ((await permission.checkAll()).postNotifications !== "denied") return;
+      await permission.request("postNotifications");
     } catch {
       // 권한을 못 물어도 예약은 함 (나중에 설정에서 켜면 그때부터 뜸)
     }

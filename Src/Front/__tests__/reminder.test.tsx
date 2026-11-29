@@ -9,9 +9,14 @@ import {
 import {
   createDeviceReminderService,
   createMockReminderService,
-  POST_NOTIFICATIONS,
-  type NotificationPermissionApi,
+  type ReminderPermission,
 } from "../src/services/reminder/ReminderService";
+import {
+  createDevicePermissionService,
+  POST_NOTIFICATIONS,
+} from "../src/services/permission/devicePermissionService";
+import { createMockPermissionService } from "../src/services/permission/mockPermissionService";
+import type { PermissionStatus } from "../src/services/permission/PermissionService";
 import {
   createReminderLaunchQueue,
   parseReminderUrl,
@@ -50,17 +55,14 @@ const fakeNative = (fail = false) => {
   return { native, calls };
 };
 
-const fakePermission = ({
-  granted = false,
-  needsRuntimePermission = true,
-} = {}) => {
+// services.permission 대신 (앱 알림 상태만 정해 둠)
+const fakePermission = (status: PermissionStatus = "denied") => {
   const requests: string[] = [];
-  const api: NotificationPermissionApi = {
-    needsRuntimePermission,
-    check: async () => granted,
-    request: async p => {
-      requests.push(p);
-      return "denied";
+  const api: ReminderPermission = {
+    checkAll: async () => ({ notificationListener: "granted", contacts: "granted", postNotifications: status }),
+    request: async key => {
+      requests.push(key);
+      return { status: "denied", openedSettings: false };
     },
   };
   return { api, requests };
@@ -71,25 +73,77 @@ const isDevice = (id: string) => id.includes("::");
 describe("알림 예약 서비스", () => {
   test("대화 키와 시각(ms)만 네이티브에 넘긴다", async () => {
     const { native, calls } = fakeNative();
-    const service = createDeviceReminderService(native, fakePermission({ granted: true }).api, isDevice);
+    const service = createDeviceReminderService(native, fakePermission("granted").api, isDevice);
     await service.schedule(ROOM, AT);
     expect(calls).toEqual([`schedule:${ROOM}@${Date.parse(AT)}`]);
   });
 
-  test("Android 13+에서 앱 알림 권한이 없으면 처음 미룰 때 시스템 팝업을 띄우고, 거절해도 예약은 한다", async () => {
+  test("앱 알림 권한이 꺼져 있으면(denied) 처음 미룰 때 시스템 팝업을 띄우고, 거절해도 예약은 한다", async () => {
     const { native, calls } = fakeNative();
-    const permission = fakePermission({ granted: false });
+    const permission = fakePermission("denied");
     await createDeviceReminderService(native, permission.api, isDevice).schedule(ROOM, AT);
-    expect(permission.requests).toEqual([POST_NOTIFICATIONS]);
+    expect(permission.requests).toEqual(["postNotifications"]);
     expect(calls).toHaveLength(1);
   });
 
-  test("권한이 이미 있거나 Android 12 이하면 묻지 않는다", async () => {
-    for (const option of [{ granted: true }, { needsRuntimePermission: false }]) {
-      const permission = fakePermission(option);
-      await createDeviceReminderService(fakeNative().native, permission.api, isDevice).schedule(ROOM, AT);
+  test("권한이 이미 있거나(granted) 다시 묻지 않음(blocked)이면 묻지 않는다", async () => {
+    for (const status of ["granted", "blocked"] as const) {
+      const permission = fakePermission(status);
+      const { native, calls } = fakeNative();
+      await createDeviceReminderService(native, permission.api, isDevice).schedule(ROOM, AT);
       expect(permission.requests).toEqual([]);
+      expect(calls).toHaveLength(1);
     }
+  });
+
+  // 팀 결정 "다시 묻기": 온보딩 06-1과 같은 permission 서비스라 "다시 묻지 않음"을 한 곳에서 기억
+  describe("온보딩 06-1과 같은 권한 서비스 (#88·#91)", () => {
+    const androidPermission = (results: string[]) => {
+      const calls: string[] = [];
+      let granted = false;
+      return {
+        calls,
+        api: {
+          check: async () => granted,
+          request: async (p: string) => {
+            calls.push(`request:${p}`);
+            const result = results.shift() ?? "never_ask_again";
+            granted = result === "granted";
+            return result;
+          },
+          openSettings: async () => {},
+        },
+      };
+    };
+
+    test("온보딩에서 거절했으면 처음 미룰 때 한 번 더 묻고, 다시 묻지 않음이 되면 그 뒤로는 묻지 않는다", async () => {
+      const android = androidPermission(["denied", "never_ask_again"]);
+      const permission = createDevicePermissionService(android.api, createMockPermissionService("allow"));
+      const reminders = createDeviceReminderService(fakeNative().native, permission, isDevice);
+
+      // 온보딩 06-1에서 거절
+      expect((await permission.request("postNotifications")).status).toBe("denied");
+      // 처음 미룰 때 한 번 더 → 다시 묻지 않음
+      await reminders.schedule(ROOM, AT);
+      expect(android.calls).toEqual([`request:${POST_NOTIFICATIONS}`, `request:${POST_NOTIFICATIONS}`]);
+      expect((await permission.checkAll()).postNotifications).toBe("blocked");
+      // 그 뒤로는 팝업 없음
+      await reminders.schedule(ROOM, AT);
+      expect(android.calls).toHaveLength(2);
+    });
+
+    test("온보딩에서 허용했거나 Android 12 이하면 미룰 때 묻지 않는다", async () => {
+      const allowed = androidPermission(["granted"]);
+      const permission = createDevicePermissionService(allowed.api, createMockPermissionService("allow"));
+      await permission.request("postNotifications");
+      await createDeviceReminderService(fakeNative().native, permission, isDevice).schedule(ROOM, AT);
+      expect(allowed.calls).toHaveLength(1);
+
+      const old = androidPermission([]);
+      const oldPermission = createDevicePermissionService(old.api, createMockPermissionService("allow"), undefined, 32);
+      await createDeviceReminderService(fakeNative().native, oldPermission, isDevice).schedule(ROOM, AT);
+      expect(old.calls).toEqual([]);
+    });
   });
 
   test("기기 대화방이 아니면(mock 대화 등) 예약·취소하지 않는다", async () => {

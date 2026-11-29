@@ -10,10 +10,12 @@ import {
 import type { AiReplyStore, SavedAiReply } from "../ai/AiReplyStore";
 import { classifyNeedsDecision, looksLikeInstitution } from "../ai/classifyMessage";
 import { requestAiReply, type ConversationMessage } from "../ai/requestAiReply";
+import { toMaskNames } from "../ai/maskNames";
 import type { NetworkService } from "../network/NetworkService";
 import type { ReminderService } from "../reminder/ReminderService";
 import type { FriendLinks } from "../friend/FriendService";
 import { loadFriendLinks, type FriendLinksSource } from "../friend/friendLinks";
+import { accountIdOf } from "../friend/deviceFriendService";
 import type { KeyValueStorage } from "../storage/KeyValueStorage";
 import {
   CONVERSATION_ERROR_CODE,
@@ -117,6 +119,10 @@ export interface DeviceConversationDeps {
   friendLinks?: FriendLinksSource;
 }
 
+export type AnalysisOffLookup = (app: MessengerApp, senderId: string) => boolean;
+
+export type PersonLookup = (app: MessengerApp, senderId: string) => string | null;
+
 interface StoredState {
   /** 대화방 id → 답장한 시각(ms). 그 뒤에 온 메시지가 있으면 다시 답장 필요 */
   replied: Record<string, number>;
@@ -195,21 +201,35 @@ const toMessage = (
   truncated: isTruncatedInNotification(row) && !resolved.has(String(row.id)),
 });
 
+/** 알림 한 줄의 보낸 사람 id (문자 tel·인스타 ig, 카카오톡은 이름) */
+
+/** 분석을 끈 대화방: 메시지는 그대로 보이고 분석(답장 필요·태그·요약)은 없음 */
+const notAnalyzed = (key: string): Analysis => ({
+  conversationId: key,
+  status: "done",
+  needsReply: false,
+  mentionsMe: false,
+  tags: [],
+  priority: "low",
+  highlightedMessageIds: [],
+});
+
+// personId는 linkConversation이 친구 정보(friendLinks)로 채움 (#79 #86 리뷰)
 const toConversation = (key: string, rows: StoredNotification[]): Conversation => {
   const last = rows[rows.length - 1];
   const group = rows.some(r => r.isGroupConversation);
+  const app = PACKAGE_TO_APP[last.packageName];
   // 1:1 방 이름을 모를 때는 상대 이름으로. 내가 보낸 메시지의 이름(나)은 쓰지 않음 (#91)
   const lastOther = [...rows].reverse().find(r => !r.fromMe);
   const titled = [...rows].reverse().find(r => r.conversationTitle);
   return {
     id: key,
-    app: PACKAGE_TO_APP[last.packageName],
+    app,
     kind: group ? "group" : "direct",
     // 이름을 모르는 단톡방은 앱 이름으로 대신 보여 줌
     title:
       titled?.conversationTitle ||
       (group ? `${last.appName} 단체방` : (lastOther ?? last).sender),
-    // TODO(친구): senderId로 친구와 연결
     personId: null,
     lastMessageAt: iso(last.messageTime),
   };
@@ -284,6 +304,14 @@ export const createDeviceConversationService = ({
   reminders,
   friendLinks = loadFriendLinks,
 }: DeviceConversationDeps): ConversationService => {
+  // AI로 보내기 전에 가릴 이름: 사용자·친구 이름(getMaskNames) + 이 대화방 이름 (1:1이면 상대를 저장한 이름)
+  // 기관·번호 발신자 방 이름은 개인정보가 아니고 요약에 필요해서 둠
+  const namesFor = async (rows: StoredNotification[]) => {
+    const titles = [...new Set(rows.map(r => r.conversationTitle).filter(Boolean))].filter(
+      t => !looksLikeInstitution(t)
+    );
+    return [...(await getMaskNames().catch(() => [])), ...titles.flatMap(toMaskNames)];
+  };
   // 알림 예약은 덤: 실패해도 상태 저장·화면 흐름은 그대로
   const cancelReminder = (key: string) =>
     reminders?.cancel(key).catch(() => {}) ?? Promise.resolve();
@@ -335,13 +363,25 @@ export const createDeviceConversationService = ({
    *   목록은 항상 "done"이라 목록을 보는 것만으로는 아무것도 보내지 않음.
    */
   // 친구와 연결된 1:1은 person의 관계·별/하트, 아니면 대화방 단위로 저장한 관계 (#86 리뷰)
-  const linkOf = (key: string, rows: StoredNotification[], state: StoredState, links: FriendLinks) =>
-    linkConversation(
-      toConversation(key, rows),
-      rows.map(r => toMessage(key, r).accountId),
-      links,
-      state.relations[key]
-    );
+  // 계정 id는 두 모양을 함께 봄: 메시지의 보낸 사람 id("name:민지", mock 친구)와
+  // 기기 친구 서비스의 "앱:보낸 사람 id"(accountIdOf, 문자 번호는 0으로 맞춤)
+  const linkOf = (key: string, rows: StoredNotification[], state: StoredState, links: FriendLinks) => {
+    const conversation = toConversation(key, rows);
+    const ids = rows.flatMap(r => {
+      const id = toMessage(key, r).accountId;
+      return id ? [id, accountIdOf(conversation.app, id)] : [];
+    });
+    return linkConversation(conversation, ids, links, state.relations[key]);
+  };
+
+  // 단톡은 목록·분석은 그대로(#79 #86 리뷰), 분석을 끈 친구가 보낸 메시지만 AI 요청에서 뺌 (#88)
+  const isOffSender = (key: string, app: MessengerApp, links: FriendLinks) => {
+    const off = new Set(links.analysisOff);
+    return (r: StoredNotification) => {
+      const id = toMessage(key, r).accountId;
+      return !!id && (off.has(id) || off.has(accountIdOf(app, id)));
+    };
+  };
 
   const summarize = async (
     key: string,
@@ -353,12 +393,24 @@ export const createDeviceConversationService = ({
     const { conversation, accountAnalysisOff } = linkOf(key, rows, state, links);
     const last = rows[rows.length - 1];
     const handledAt = Math.max(state.replied[key] ?? 0, state.checked[key] ?? 0);
+    // 상대 계정의 분석을 끈 1:1은 분석하지 않음 (#88). 단톡은 그대로 (#79 #86 리뷰)
+    const analyzed = accountAnalysisOff ? [] : rows;
+    if (analyzed.length === 0) {
+      return {
+        conversation,
+        accountAnalysisOff,
+        lastMessage: toMessage(key, last, new Set(state.resolvedTruncated)),
+        analysis: notAnalyzed(key),
+        deferred: state.deferred[key],
+        replied: (state.replied[key] ?? 0) >= last.messageTime,
+      };
+    }
     const saved = await latestAiReply(key, last.messageTime);
     const analysis: Analysis = {
-      ...analyzeLocally(conversation.kind, rows, handledAt, saved?.summary, saved?.needsDecision),
+      ...analyzeLocally(conversation.kind, analyzed, handledAt, saved?.summary, saved?.needsDecision),
       conversationId: key,
     };
-    if (forDetail && !saved && canAskAi(rows, analysis)) {
+    if (forDetail && !saved && canAskAi(analyzed, analysis)) {
       analysis.status = "pending";
     }
     return {
@@ -379,16 +431,26 @@ export const createDeviceConversationService = ({
     const running = inFlight.get(key);
     if (running) return running;
 
-    const rows = await loadRows(key);
+    const [rows, state, links] = await Promise.all([loadRows(key), readState(), friendLinks()]);
     const last = rows[rows.length - 1];
     const cached = await latestAiReply(key, last.messageTime);
     if (cached) return cached;
+    // 상대 계정의 분석을 끈 1:1은 AI로 보내지 않음, 단톡은 그 친구 메시지만 뺌 (#88)
+    const linked = linkOf(key, rows, state, links);
+    const offSender = isOffSender(key, linked.conversation.app, links);
+    const sendable = rows.filter(r => !offSender(r));
+    if (linked.accountAnalysisOff || sendable.length === 0) {
+      throw new ServiceError(
+        CONVERSATION_ERROR_CODE.analysisOff,
+        "연락 분석을 꺼 둔 친구라 답장 후보를 만들지 않아요"
+      );
+    }
     // 기다리는 사이 다른 호출이 먼저 보냈을 수 있음
     const started = inFlight.get(key);
     if (started) return started;
 
     // 안내 문구("사진을 보냈습니다." 등)는 대화 내용이 아니라서 AI에 보내지 않음
-    const messages: ConversationMessage[] = rows
+    const messages: ConversationMessage[] = sendable
       .filter(r => !r.isPlaceholder)
       .slice(-AI_MESSAGE_LIMIT)
       // 내 메시지는 보낸 사람 "나" + fromMe (관계·결정 판단에서 빠짐, 내 인스타 아이디도 보내지 않음, #91)
@@ -406,7 +468,7 @@ export const createDeviceConversationService = ({
 
     const request = (async () =>
       requestAiReply(
-        { conversationId: key, messages, names: await getMaskNames() },
+        { conversationId: key, messages, names: await namesFor(rows) },
         { ai, store: aiReplies, network }
       ))();
     inFlight.set(key, request);
@@ -443,7 +505,11 @@ export const createDeviceConversationService = ({
     for (const [key, rows] of groups) {
       // 분석을 끈 대화방(05 연락 D02)과 분석을 끈 친구 계정의 1:1(06 E03)은 보내지 않음
       if (state.analysisOff.includes(key)) continue;
-      if (linkOf(key, rows, state, links).accountAnalysisOff) continue;
+      const linked = linkOf(key, rows, state, links);
+      if (linked.accountAnalysisOff) continue;
+      // 단톡에서 분석을 끈 친구의 메시지만 있으면 보낼 내용이 없음 (#88)
+      const offSender = isOffSender(key, linked.conversation.app, links);
+      if (!rows.some(r => !r.isPlaceholder && !offSender(r))) continue;
       const last = rows[rows.length - 1];
       if (last.messageTime < since) continue;
       // 마지막 메시지 뒤에 답장했거나 확인만 한 대화, 마지막이 내 메시지(#91 from_me)인 대화는 보내지 않음
@@ -620,13 +686,19 @@ export const createDeviceConversationService = ({
       if (!trimmed) {
         throw new ServiceError(CONVERSATION_ERROR_CODE.analysisFailed, "요약할 내용이 없습니다.");
       }
-      const rows = await loadRows(key);
+      const [rows, state, links] = await Promise.all([loadRows(key), readState(), friendLinks()]);
       const last = rows[rows.length - 1];
+      if (linkOf(key, rows, state, links).accountAnalysisOff) {
+        throw new ServiceError(
+          CONVERSATION_ERROR_CODE.analysisOff,
+          "연락 분석을 꺼 둔 친구라 요약하지 않아요"
+        );
+      }
       const saved = await requestAiReply(
         {
           conversationId: key,
           messages: [{ sender: last.sender || toConversation(key, rows).title, text: trimmed }],
-          names: await getMaskNames(),
+          names: await namesFor(rows),
         },
         { ai, store: aiReplies, network }
       );

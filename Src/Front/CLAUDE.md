@@ -100,6 +100,11 @@
   - **자동 갱신 (#71)**: 알림 리스너가 새 메시지를 저장하면 `NotificationEvents` → `NotificationStoreModule`이 JS 이벤트(`malssiat.notificationsSaved`, 내용 없음)를 보냄 → `ConversationService.onChange` → `useConversations`가 화면이 보이는 동안 0.5초 안의 이벤트를 묶어 다시 읽음. 앱이 앞으로 올 때도 다시 읽음. 로딩 표시 없이 내용만 바뀌고 AI는 부르지 않음. 연락 탭 목록은 `maintainVisibleContentPosition`으로 보던 자리 유지. 당겨서 새로고침은 없음
   - **알림 수집 켜기 (#83)**: 알림 리스너는 알림 접근 허용 + 수집 앱 목록(`services.collection`, 네이티브 `MonitoredAppsStore`)에 있는 앱만 저장. 온보딩 04가 알림 접근 설정을 실제로 열고(`devicePermissionService`의 `notificationListener`), 05 연동 앱이 수집 목록이 됨(`collectPackagesFor`, 문자는 삼성·Google 메시지 둘 다). `OnboardingProvider`가 진행 상황을 읽을 때·연동 앱을 바꿀 때 맞추고(연동 앱이 비면 그대로), 로그인하지 않은 상태면 비움(쌓인 알림은 그대로). 개발용 `NotificationDebug` 화면에서 직접 바꿀 수도 있음(다음 로그인 때 연동 앱 기준으로 다시 맞춰짐)
   - 알림 DB는 SQLCipher로 암호화돼 있음 (암호는 Android Keystore로 감싸 보관, 예전 평문 DB는 처음 열 때 옮김). DB는 다시 열 수 없는 게 확실할 때(키 없음·영구 무효·AEADBadTag, SQLITE_NOTADB·CORRUPT)만 지우고, 일시적인 실패는 지우지 않고 다시 시도. 메시지는 보관 기간(기본 30일)이 지나면 지움 → `NotificationStore.get/setRetentionDays`. 자세한 내용은 README "알림 수집"
+- **복사하고 메신저 열기 (#69)**: `services.messenger`는 Kotlin `Messenger` 모듈(`android/.../messenger/MessengerModule.kt`, JS `src/native/Messenger.ts`) 위의 `deviceMessengerService`. 네이티브 모듈이 없으면(Jest) mock
+  - 복사는 `ClipboardManager`(라이브러리 없음). 앱 열기 순서: 알림에 담긴 동작으로 그 대화방(`ConversationIntents`, 메모리에만, 앱 재시작하면 남은 알림으로 다시 채움) → 알림 보낸 앱 첫 화면 → (첫마디) 문자는 기본 문자 앱, 나머지는 `LINKED_APP_OPTIONS` 패키지. 못 열면 `APP_NOT_INSTALLED`
+  - 복사가 되면 앱이 안 열려도 "복사했어요" 안내를 보여 줌. 바로 답장(RemoteInput)은 아직 없음 → `canReplyDirectly`는 `false`
+- AI 마스킹 이름 (#88): 사용자 본인(`services.maskNames`) + 친구 이름(`services.friends.getMaskNames`: 친구·NEW 이름, 계정 이름, 인스타 아이디, 성 뺀 이름) + 그 대화방 이름 + 보낸 사람 이름(성 뺀 이름 포함). 기관·번호 발신자 이름은 요약에 필요해 가리지 않음. 전화번호는 마스킹 모듈이 가림. 모든 AI 요청은 `requestAiReply`를 거침
+- **친구 (실제, feat/real-friends)**: 실기기에서 `services.friends`는 `deviceFriendService` (예시 친구 mock은 Jest·네이티브 모듈이 없을 때만). 1:1 대화를 보낸 사람(단톡·기관·번호 발신자 제외)은 NEW로, 온보딩 09에서 고른 연락처는 친구 + 문자 계정(전화번호)으로 만들어 `userStorage`의 `malssiat.friends` 한 칸에 저장. 계정 id = "앱:보낸 사람 id"(문자 `tel:번호`(+82 → 0), 인스타 `ig:id`, 카카오톡은 사람 id가 없어 `name:이름`). 한 번 가져온 연락처는 다시 가져오지 않고, 지운 NEW는 그 뒤에 새 메시지가 와야 다시 생김. 기기 대화의 1:1 `personId`는 친구 서비스로 채움(연락 상세 "친구 정보 보기"). 친구 화면에서 연락 분석을 끈 계정(#88 C8)은 1:1이면 대화방 분석(답장 필요·태그·요약)과 AI 요청(답장 후보·긴 메시지 요약 → `ANALYSIS_OFF` 오류)을 하지 않고, 단톡이면 그 사람 메시지만 분석·AI 본문에서 뺌. 메시지는 그대로 보임 연락처 가져오기는 `OnboardingProvider`가 `friends`를 저장·불러올 때(`syncFriends`)
 - 연락 mock (`services/conversation`): 목록 `{ empty: true }` / `{ failList: true }`, 메신저 `createMockMessengerService({ directReplyIds, failSend })`. 바로 답장 가능한 대화는 `mockConversationData.ts`의 `DIRECT_REPLY_IDS` (하늘·대학교 친구들은 불가)
 - **바로 답장 (#91)**: 알림 리스너가 대화방별로 알림의 답장 동작(자유 입력 RemoteInput, "답장" 의미 표시 우선, 없으면 워치용 동작)을 메모리에 보관(`ReplyActions`, `ConversationIntents`와 같은 키). 알림이 사라지면(`onNotificationRemoved`)·새 알림에 답장 동작이 없으면 지움 → `canReplyDirectly`는 그 대화방 알림이 남아 있을 때만 true. `sendReply`는 확인 팝업에서 누를 때만, 실패는 `REPLY_UNAVAILABLE`(알림 사라짐)/`SEND_FAILED`. 보낸 글자는 로그에 남기지 않음
 - **내가 보낸 메시지 `from_me` (#91, 알림 DB v7)**: MessagingStyle에서 person이 없거나 본인(key·uri 같음)이면 from_me(보낸 사람 내 이름, senderId 없음). 내 이름과 같은 값은 대화방 이름으로 안 씀. 인스타 1:1 이름은 바로가기 이름 → 나 아닌 최근 보낸 사람 (conversationTitle·"내아이디: 상대" 제목은 안 씀). JS: 내 메시지 `accountId: null`, 내 마지막 메시지까지는 답장한 것으로 보고 분석, AI에는 보낸 사람 "나"
@@ -108,7 +113,7 @@
 - **나중에 답하기 알림 (#91, 팀 확정)**: `services.reminders`(Kotlin `Reminders` 모듈, Jest는 mock)를 `deviceConversationService`가 부름 — 미루면 예약, 답장함·확인함·미룬 것 취소·날짜 없이 보관이면 지움(실패해도 미루기 저장은 그대로)
   - 예약 목록(`ReminderStore`, SharedPreferences)에는 **대화 키·시각만** (이름 저장 금지). 이름은 알림을 띄울 때 암호화된 알림 DB에서 읽고, 못 읽으면 "다시 보기로 한 대화가 있어요". 잠금 화면은 publicVersion으로 이름 없는 문구
   - 문구: 1:1 "{이름}님에게 답장해 볼까요?" / 단톡 "{방 이름}에 답장해 볼까요?" + "나중에 답하기로 한 대화예요. 오늘도 미뤄도 괜찮아요." (`TODO(Figma 문구 확인)`)
-  - `setAndAllowWhileIdle`(정확한 시각 권한 안 씀, 몇 분 늦을 수 있음), 재부팅·앱 업데이트 뒤 다시 예약. Android 13+ 앱 알림 권한은 처음 미룰 때 시스템 팝업(거절해도 저장)
+  - `setAndAllowWhileIdle`(정확한 시각 권한 안 씀, 몇 분 늦을 수 있음), 재부팅·앱 업데이트 뒤 다시 예약. Android 13+ 앱 알림 권한은 `services.permission`으로: 꺼져 있으면(denied) 처음 미룰 때 시스템 팝업, 다시 묻지 않음(blocked)이면 안 물음(거절해도 저장)
   - 알림을 누르면 `malssiat://reminder?conversationId=…` → `reminderLaunch`(App에서 받아 둠) → 메인 탭이 열리면 `useReminderLaunch`가 연락 탭 안 D03으로, 대화가 없으면 연락 목록
 - **기기 저장소 (앱을 껐다 켜도 남음)**: `services.storage`는 keychain 암호화 저장소(`storage/secureKeyValueStorage.ts`, 키마다 한 칸, 모드별 `malssiat.kv.mock|http.<키>`). 새 패키지·네이티브 빌드 없음
   - 온보딩 진행 상황·선택 값(연동 앱·받을 알림·친구·AI 메모리): `services.storage`에 사용자 id를 붙인 키 (`OnboardingProvider`)
@@ -119,6 +124,12 @@
   - 온보딩 진행 상황을 못 읽으면 다시 시도(0.5·1.5·3초), 그래도 못 읽으면 저장하지 않음 (저장된 완료 상태를 덮어쓰지 않게)
 - mock 회원·친구 편집 등 mock 서비스 안의 데이터는 여전히 메모리라 앱을 완전히 끄면 초기화됨 (자동 로그인은 테스트 계정만 복구, 새로 가입한 mock 계정은 로그인 화면으로)
 - 서버·외부 AI로 보내는 대화는 반드시 `maskPii`를 거친 `text`만 보냄. `mapping`(자리표시↔원래 값)은 기기 밖으로 보내지 않고, 답장은 `unmaskPii`로 되돌림
+- **기기 연락처 (#70)**: `services.contacts`는 Kotlin `Contacts` 모듈(`android/.../contacts/ContactsModule.kt`, JS `src/native/Contacts.ts`)로 `ContactsContract`에서 id·이름·전화번호만 읽음(대표 번호 하나, 가나다순). 네이티브 모듈이 없으면(Jest) mock 42명. 연락처와 고른 친구는 기기에만 두고 서버로 보내지 않음
+  - 권한: `services.permission`은 연락처(`READ_CONTACTS`)·앱 알림(`POST_NOTIFICATIONS`, #88, Android 12 이하는 묻지 않고 granted, Manifest에 선언)이 실제(`devicePermissionService`, RN `PermissionsAndroid` + `Linking.openSettings`), 알림 접근은 #83에서 실제(`NotificationStore` 설정 화면). "다시 묻지 않음"은 요청 결과로만 알 수 있어 켜질 때까지 `blocked`로 기억
+- AI 답장은 화면에서 `requestAiReply`(src/services/ai)만 부르면 됨: 관계 규칙 판별 → 마스킹 → `services.ai` 호출 → 되돌리기 → `services.aiReplies`에 로컬 저장. `services.ai`는 API 모드가 `http`면 실서버(`createHttpAiReplyService`, 인증과 같은 `httpClient`로 토큰 갱신), 아니면 mock
+  - **결정 여부는 AI가 판단**: 응답의 `needsDecision`이 true면 답장 9개(입장 `ACCEPT/HOLD/DECLINE` × 말투 `SHORT/WARM/POLITE`), false면 말투 3개. AI 결과가 있으면 그 판단으로 `question` 태그를 정해 답장 화면 갈래(09-A 입장 먼저 / 09-B 말투 바로)가 AI를 따름. 목록처럼 AI 결과가 없을 때만 기기 규칙(`classifyNeedsDecision`)
+  - **갈래가 엇갈리면 (#81)**: AI 분석 전에 기기 규칙으로 들어간 화면과 AI 판단이 다르면 `getReplyCandidates`가 `REPLY_STEP_MISMATCH`를 던지고, `ReplyStance`/`ReplyTone`이 `navigation.replace`로 반대쪽 화면으로 감(뒤로가기는 이전 화면). 단톡(`ReplyGroup`)은 분석 전에도 "답장 만들기"를 누를 수 있어 이 경로로 처리
+  - **응답 형식 검사 (#81)**: `parseAiReplyResponse`가 9개(입장×말투 빠짐·겹침 없이)/3개(입장 없음)와 빈 문장을 확인. 서버 응답이 JSON이 아니거나 틀리면 저장하지 않고 `AI_RESPONSE_INVALID`. 예전 형식(`label`)으로 저장된 결과는 없는 것으로 보고 다시 받음. AI 요청의 401 갱신은 `httpClient.refreshAfterUnauthorized`(이미 갱신됐으면 다시 갱신하지 않음)
 - AI 답장은 화면에서 `requestAiReply`(src/services/ai)만 부르면 됨: 관계·결정 여부 규칙 판별 → 마스킹 → `services.ai` 호출 → 되돌리기 → `services.aiReplies`에 로컬 저장. 지금 `services.ai`는 mock
 
 ## 팀 Git 규칙
@@ -172,7 +183,9 @@
 
 ## 다음 작업
 
-- 진행: **07 캘린더** `feat/#80-calendar` (PR #92, worktree `C:\dev\ping-calendar`, 시안 `docs/figma/calendar`). F01 월 화면·F02 일정 상세(수정·삭제)·F03 새 일정 추가·인원 설정 시트, 홈 다가오는 일정, **05 연락 D03 관련 일정 탭**(`ConversationSchedule`: 새 일정 발견 카드 → 채운 새 일정 추가 시트/무시, 다가오는·지난(연도별) 일정 + 연결된 친구 생일, 카드는 탭 안 일정 상세, "+ 일정 추가"는 그 사람을 인원으로·인원은 한 줄 요약) 완료. 남은 것: 머지
+- 진행: **실기기에서 실제로 동작 (#88)** `feat/real-friends` (worktree `C:\dev\ping-real`, `feat/#79-friends` 기준, `node_modules`는 ping-friends 것을 junction으로 연결). 끝난 것: 실제 친구 서비스(A1)·연락 1:1 ↔ 친구 연결(C2)·AI 마스킹에 친구 이름(C3)·앱 알림 권한 POST_NOTIFICATIONS(A3)·친구 분석 끄기(C8). 내일: ① C8 분석을 끈 친구의 답장 화면 안내 — Notice "이 친구는 연락 분석을 꺼 두었어요" + 직접 쓰기 안내 (지금은 공통 오류 "답장 후보를 준비하지 못했어요", 오류 코드 `ANALYSIS_OFF`) ② #77 머지 뒤: C5 연락 상세 프로필 ✏️ → 친구 상세, C1 연락 관계·별/하트·관계 설명을 친구 정보로 합치기, C4 같은 사람의 여러 메신저 대화를 한 줄로. 네이티브 필요(만들지 않음): 친구 빨간 점 "안 읽음"(알림 DB 읽음 표시), 원문 "최근 자동 삭제 날짜"(삭제 기록), 카카오톡 같은 이름 구분. 11-29 #86 머지 후 origin/main merge(merge로, rebase 아님): 분석 끈 1:1 AI 막기(`ANALYSIS_OFF`)·단톡 AI 요청에서 분석 끈 친구 메시지 빼기 들어 있음, 자동 요약(#96)도 끈 친구 메시지만 있는 단톡은 보내지 않음. 11-29 #91·#92 머지 후 origin/main merge: 앱 알림 권한을 permission 서비스 하나로 합침 (아래)
+  - **앱 알림 권한(`POST_NOTIFICATIONS`) 합침 (#88·#91, 팀 결정 "다시 묻기")**: manifest는 한 줄. 온보딩 06-1과 나중에 답하기(`ReminderService`)가 모두 `services.permission`(`devicePermissionService`)으로 물음 → "다시 묻지 않음"(blocked)을 한 곳에서 기억. 처음 미룰 때 `denied`(온보딩에서 거절 포함)면 한 번 더 팝업, `blocked`·`granted`면 묻지 않음, Android 12 이하는 granted. 상수 `POST_NOTIFICATIONS`는 `devicePermissionService.ts`에만
+- 머지됨: **07 캘린더** `feat/#80-calendar` (PR #92, worktree `C:\dev\ping-calendar`, 시안 `docs/figma/calendar`). F01 월 화면·F02 일정 상세(수정·삭제)·F03 새 일정 추가·인원 설정 시트, 홈 다가오는 일정, **05 연락 D03 관련 일정 탭**(`ConversationSchedule`: 새 일정 발견 카드 → 채운 새 일정 추가 시트/무시, 다가오는·지난(연도별) 일정 + 연결된 친구 생일, 카드는 탭 안 일정 상세, "+ 일정 추가"는 그 사람을 인원으로·인원은 한 줄 요약) 완료. 남은 것: 머지
   - 데이터(팀 확정): 백엔드에 일정 API가 없어 `services.calendar`가 사용자별 암호화 저장소(`userStorage`)에 저장. 친구 생일은 `services.friends`의 생일로 만든 읽기 전용 일정(연도가 없어 "생일"만, #79가 실제 데이터가 되면 따라감). 새 일정 발견은 `findEventsInMessages`(기기 안 규칙, `TODO(AI 일정)`: AI 응답에 일정이 생기면 이 함수만 교체)
   - 점 색 토큰 `eventOccasion` #295CB8 · `eventBirthday` #E2425C · `eventOther` = brandSprout (팀 확정). 직접 추가한 일정 종류는 제목 낱말로(`eventKindOf`)
   - core 변경(PR에 적기): `Calendar` size="month"·marks, 아이콘 `PlusIcon` (`AvatarDefaultIcon`·`SearchIcon`·`CloseIcon`은 #86에 같은 정의가 들어가 main 것을 씀), 색 토큰 3개
@@ -184,7 +197,7 @@
 - 머지됨: **온보딩 07~09 연락처** (PR #87) `feat/#59-onboarding-contacts` (worktree `C:\dev\ping-59`). 07 연락처 책 그림·08 불러오는 중(막대가 천천히 차다가 다 받으면 꽉 채우고 09, 실패하면 이 화면에 Notice + 다시 불러오기, 실패 때만 화살표)·09 친구 선택(검색은 목록만 거름, 전체 선택은 전체 기준, 0명이면 저장 비활성 + 아래 건너뛰기, 연락처가 없으면 예전 안내 유지). 아이콘(`SearchIcon`·`AvatarDefaultIcon` 등 6개)·`FriendAvatar`는 #79와 같은 코드. 남은 것: 실기기 APK로 시안 비교
 - 머지됨: **온보딩 최종 시안 반영 + AI 모델·배터리 단계 제거** `feat/#59-onboarding` (PR #76, squash). 03·04·05·06·06-1·10·11·11-1·12. 11은 공통 `TextArea`(core/ui/field) 사용, 칩은 여러 개 선택 + "직접 입력"을 고르면 입력칸, 비어 있으면 저장하기도 11-1 시트
 - **2026-11-29 상태 (내일 이어서)**
-  - **push 대기 (로컬 커밋만)**: `feat/#77-contact`는 #85로 머지됨, `feat/real-friends` 17개(492dbd0까지, #79 6ed21fa merge 포함). `feat/#59-onboarding-contacts`는 push 완료(8a601fd, PR #87)
+  - **push 대기 (로컬 커밋만)**: `feat/#77-contact`는 #85로 머지됨, `feat/real-friends`는 origin/main merge 후 push함. `feat/#59-onboarding-contacts`는 push 완료(8a601fd, PR #87)
   - **PR용 스크린샷 완료** (실기기 갤럭시 S24, mock 데이터, gitignore): `docs/figma/screenshots/85-contact`(8) · `86-friends`(5) · `87-onboarding`(3) · `80-calendar`(4). 캘린더 F02는 친구 생일(읽기 전용) 화면, F03은 빈 폼(adb로 한글 입력 불가)
   - **분석 끄기 팀 확정 (#86 PR 주의사항)**: 계정 분석을 끄면 그 계정의 1:1은 연락 목록에서 빠지고 분석·AI 요청 없음(`ANALYSIS_OFF`). 단톡은 목록·분석 그대로, 분석 끈 친구가 보낸 메시지만 AI 요청에서 뺌
   - **real-friends ↔ #79 합치는 방법** (real-friends·test/all-in-one에 적용함): 친구 정보는 `friendLinks`(`FriendService.getLinks`) 하나로, `deviceFriendService.getLinks` 추가. 연락은 메시지 id(`name:민지`)와 `accountIdOf` 모양(`KAKAOTALK:name:민지`)을 함께 봐서 연결. `getPersonLookup`·`getAnalysisOffLookup` 연결은 뺌
