@@ -2,7 +2,6 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { BackHandler, ScrollView, StyleSheet } from "react-native";
 import { useFocusEffect, useRoute, type RouteProp } from "@react-navigation/native";
 import styled from "styled-components/native";
-import { Button } from "@core/ui/button";
 import { Dialog } from "@core/ui/dialog";
 import { UnderlineTabs } from "@core/ui/tabs";
 import { useToast } from "@core/ui/toast";
@@ -15,9 +14,10 @@ import ReplySection, {
   type ReplySendKind,
 } from "@components/contact/ReplySection";
 import ScheduleEmpty from "@components/contact/ScheduleEmpty";
+import SendMessengerDialog from "@components/contact/SendMessengerDialog";
 import SummaryBlock from "@components/contact/SummaryBlock";
 import TabScreen from "@components/main/TabScreen";
-import { RELATION_OPTIONS } from "@constants/contact";
+import { accountLabelOf, RELATION_OPTIONS } from "@constants/contact";
 import { useAuthNavigation } from "@hooks/useAuthNavigation";
 import { useConversationDetail } from "@hooks/useConversationDetail";
 import { useHomeHelp } from "@hooks/useHomeHelp";
@@ -31,6 +31,7 @@ import {
   type MessengerApp,
 } from "@services";
 import type { AppParamList } from "@routes/types";
+import { useReplyConfirm } from "@stores/ReplyConfirmProvider";
 
 // 05 연락 D03 연락 상세 (1:1) · D05 단체방 (Figma "05 연락 최종")
 // 앱바: ← 가운데 "연락" + 🔔 / 프로필 카드 / 탭(최근 연락·관계·관련 일정)
@@ -62,24 +63,17 @@ const SEND_WORD: Record<ReplySendKind, string> = {
   written: "작성한",
 };
 
-// 시안 문구 그대로. "선택한 + 메신저 열기"만 설명 없음
-const sendDialogText = ({ mode, kind }: SendDialogState) => {
-  const word = SEND_WORD[kind];
-  return mode === "direct"
-    ? {
-        title: `${word} 답장을 지금 바로 보내볼까요?`,
-        description: "아래 버튼만 누르면 자동으로 답장이 보내져요.",
-        confirmLabel: "바로 보내기",
-      }
-    : {
-        title: `${word} 답장을 지금 보내볼까요?`,
-        description:
-          kind === "selected"
-            ? undefined
-            : `${word} 답장이 복사가 됐어요.\n메신저에 붙여넣어 답장을 보낼 수 있어요.`,
-        confirmLabel: "메신저 열기",
-      };
-};
+// 시안 문구 그대로
+// - 바로 보내기: Figma "Dialog_선택한 답장 복사하기 이후 바로 보내기 팝업창" (그대로 둠, 팀 확정)
+// - 메신저 열기: 2026-11-28 수정 시안 — 선택한·수정한·작성한 모두 설명 없이 제목 + 메신저 고르기
+const directDialogText = (kind: ReplySendKind) => ({
+  title: `${SEND_WORD[kind]} 답장을 지금 바로 보내볼까요?`,
+  description: "아래 버튼만 누르면 자동으로 답장이 보내져요.",
+  confirmLabel: "바로 보내기",
+});
+
+const messengerDialogTitle = (kind: ReplySendKind) =>
+  `${SEND_WORD[kind]} 답장을 지금 보내볼까요?`;
 
 const ConversationDetail = () => {
   const navigation = useAuthNavigation();
@@ -121,11 +115,11 @@ interface DetailBodyProps {
 const DetailBody = ({ detail, onReload, onLeave }: DetailBodyProps) => {
   const navigation = useAuthNavigation();
   const toast = useToast();
+  const replyConfirm = useReplyConfirm();
   const { mode } = useHomeHelp();
   const { conversation, messages, analysis, lastMessage } = detail;
   const group = conversation.kind === "group";
   const [tab, setTab] = useState<DetailTab>("recent");
-  const [copied, setCopied] = useState(false);
   const [contact, setContact] = useState<ContactInfo | null>(null);
   // null = 아직 확인 중
   const [direct, setDirect] = useState<boolean | null>(null);
@@ -192,7 +186,6 @@ const DetailBody = ({ detail, onReload, onLeave }: DetailBodyProps) => {
     try {
       await services.messenger.copyText(text.trim());
       toast.show("답장을 복사했어요");
-      setCopied(true);
     } catch {
       toast.show("복사하지 못했어요. 다시 시도해 주세요");
     }
@@ -221,13 +214,14 @@ const DetailBody = ({ detail, onReload, onLeave }: DetailBodyProps) => {
   };
 
   // 팝업 버튼을 누른 뒤 (시안 없음, 팀 확정) TODO(Figma 문구 확인): 토스트 문구
-  // 메신저 열기 → 앱을 열고, 돌아오면 "보냈다고 표시하기"
-  // 가능하면 그 대화방을 바로 엶 (#69). 앱을 못 열어도 복사는 됐으니 그대로 둠
-  const openMessenger = async () => {
+  // 메신저 열기 → 고른 앱을 열고, 앱에 돌아오면 "답장을 보내셨나요?" (ReplyConfirmProvider, Figma Frame 66)
+  // - 그 대화의 앱이면 그 대화방을 바로 엶 (#69), 다른 앱이면 그 앱 첫 화면
+  // - 앱을 못 열어도 복사는 됐으니 그대로 둠
+  const openMessenger = async (app: MessengerApp) => {
     setSendDialog(null);
-    setCopied(true);
+    await replyConfirm.remember(conversation.id);
     await services.messenger
-      .openApp(conversation.app, conversation.id)
+      .openApp(app, app === conversation.app ? conversation.id : undefined)
       .catch(() => {});
   };
 
@@ -272,17 +266,6 @@ const DetailBody = ({ detail, onReload, onLeave }: DetailBodyProps) => {
     }
   };
 
-  // 메신저에서 보낸 뒤 사용자가 직접 표시 (앱은 실제로 보냈는지 알 수 없음)
-  // "Figma와 다르게 간 부분"(팀 확정): 시안에 없지만 기존 텍스트 버튼으로 작게 남김
-  const markSent = async () => {
-    try {
-      await services.conversation.markReplied(conversation.id);
-      navigation.popToTop();
-    } catch {
-      toast.show("잠시 문제가 생겼어요. 조금 뒤에 다시 해 주세요");
-    }
-  };
-
   const relationLabel = RELATION_OPTIONS.find(
     o => o.value === conversation.relation
   )?.label;
@@ -300,6 +283,14 @@ const DetailBody = ({ detail, onReload, onLeave }: DetailBodyProps) => {
   );
   const mentionBody = mentions.map(m => `${m.senderName}: ${m.text}`).join("\n");
   const replyNeeded = group && analysis.needsReply && mentions.length > 0;
+
+  // D03 메시지 카드의 계정 이름 (Figma Frame 68): 상대가 보낸 마지막 메시지의 계정
+  // TODO(06 친구): "최근 대화"를 계정별로 나누기 (같은 사람의 인스타 계정이 2개면 대화창 2개).
+  //   친구 데이터(person·account)를 연락과 합친 뒤에 함
+  const counterpart =
+    [...messages].reverse().find(m => m.accountId !== null) ?? lastMessage;
+  const accountLabel = accountLabelOf(conversation.app, counterpart) || conversation.title;
+  const lastMention = mentions.at(-1);
 
   return (
     <TabScreen title="연락" onBack={back} divider={false} background="surface">
@@ -350,6 +341,7 @@ const DetailBody = ({ detail, onReload, onLeave }: DetailBodyProps) => {
                   <SummaryBlock
                     title="전체 대화"
                     titleSize="sub"
+                    cardTitle={conversation.title}
                     body={summaryBody}
                     app={conversation.app}
                     receivedAt={conversation.lastMessageAt}
@@ -360,10 +352,15 @@ const DetailBody = ({ detail, onReload, onLeave }: DetailBodyProps) => {
                   <SummaryBlock
                     title="나를 언급한 내용"
                     titleSize="sub"
+                    cardTitle={
+                      lastMention
+                        ? accountLabelOf(conversation.app, lastMention)
+                        : undefined
+                    }
                     body={mentionBody || "나를 언급한 질문은 없어요"}
                     app={conversation.app}
                     receivedAt={
-                      mentions.at(-1)?.receivedAt ?? conversation.lastMessageAt
+                      lastMention?.receivedAt ?? conversation.lastMessageAt
                     }
                     messages={mentions}
                   />
@@ -392,6 +389,7 @@ const DetailBody = ({ detail, onReload, onLeave }: DetailBodyProps) => {
                 <SummaryBlock
                   title="요약"
                   titleSize="section"
+                  cardTitle={accountLabel}
                   body={summaryBody}
                   app={conversation.app}
                   receivedAt={conversation.lastMessageAt}
@@ -410,13 +408,6 @@ const DetailBody = ({ detail, onReload, onLeave }: DetailBodyProps) => {
                 onSend={send}
               />
             </Block>
-            {copied && (
-              <Block $top={4}>
-                <Button variant="text" onPress={markSent}>
-                  보냈다고 표시하기
-                </Button>
-              </Block>
-            )}
           </>
         )}
       </ScrollView>
@@ -427,14 +418,21 @@ const DetailBody = ({ detail, onReload, onLeave }: DetailBodyProps) => {
         onConfirm={defer}
         saving={deferSaving}
       />
-      {sendDialog && (
+      {sendDialog?.mode === "direct" && (
         <Dialog
           visible
-          {...sendDialogText(sendDialog)}
-          onConfirm={sendDialog.mode === "direct" ? sendDirectly : openMessenger}
+          {...directDialogText(sendDialog.kind)}
+          onConfirm={sendDirectly}
           onClose={() => setSendDialog(null)}
         />
       )}
+      <SendMessengerDialog
+        visible={sendDialog?.mode === "messenger"}
+        title={messengerDialogTitle(sendDialog?.kind ?? "selected")}
+        defaultApp={conversation.app}
+        onOpen={openMessenger}
+        onClose={() => setSendDialog(null)}
+      />
     </TabScreen>
   );
 };

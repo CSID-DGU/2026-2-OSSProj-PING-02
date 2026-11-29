@@ -178,12 +178,12 @@ describe("홈·연락", () => {
     await waitForText(root, "최근 연락");
     expect(selectedTab(root)).toEqual(["연락"]);
 
-    // 앱바 🔔 → 알림 센터(자리만), 뒤로가기로 상세에 돌아옴
+    // 앱바 🔔 → 알림 센터(C09, #61), 뒤로가기로 상세에 돌아옴
     await pressByRole(root, "button", "알림");
-    await waitForText(root, "알림 센터를 준비하고 있어요");
+    await waitForText(root, "새 연락이 도착했어요");
     expect(selectedTab(root)).toEqual(["연락"]);
     await pressBack();
-    await waitForNoText(root, "알림 센터를 준비하고 있어요");
+    await waitForNoText(root, "새 연락이 도착했어요");
     expect(findText(root, "최근 연락").length).toBe(1);
 
     // 선택된 탭을 다시 누르면 그 탭 첫 화면(목록)으로

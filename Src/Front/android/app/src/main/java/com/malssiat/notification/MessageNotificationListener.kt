@@ -32,6 +32,8 @@ class MessageNotificationListener : NotificationListenerService() {
 
     override fun onListenerConnected() {
         super.onListenerConnected()
+        // 프로세스가 다시 시작됐으면 진행 중이던 자동 요약 1시간 묶음을 이어 간다 (#93)
+        AutoSummaryScheduler.resume(this)
         // 권한을 켜기 전부터 알림창에 남아 있던 알림도 한 번 저장해 둔다 (이미 저장된 메시지는 중복으로 걸러짐).
         val active = runCatching { activeNotifications }.getOrNull() ?: return
         active.forEach(::handle)
@@ -83,6 +85,8 @@ class MessageNotificationListener : NotificationListenerService() {
                         Log.d(TAG, "${sbn.packageName}: ${saved}건 저장")
                         // 목록 화면이 열려 있으면 다시 읽게 알림 (#71). 이미 저장된 메시지(중복)만이면 보내지 않음
                         NotificationEvents.notifySaved()
+                        // 새 연락 자동 요약 1시간 묶음 시작 (#93)
+                        AutoSummaryScheduler.onMessagesSaved(this@MessageNotificationListener)
                     }
                 }
                 .onFailure { Log.e(TAG, "알림 저장 실패", it) }

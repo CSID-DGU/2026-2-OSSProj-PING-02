@@ -9,12 +9,14 @@ import type {
 import styled, { css } from "styled-components/native";
 import { useNavigation } from "@react-navigation/native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { Header } from "@core/ui/header";
+import { Header, type TitleAlign } from "@core/ui/header";
 
 // 01-2 ~ 01-5, 온보딩 공통 틀: (헤더) + 스크롤 영역(키보드가 올라오면 함께 밀림) + 하단 버튼
 interface AuthLayoutProps {
   // 있으면 제목 + 뒤로가기 헤더 (인증 화면)
   title?: string;
+  // 앱바 제목 정렬 (기본 왼쪽 = 인증 화면). 최종 시안의 탭 안 상세 화면은 "center" (Appbar_back, #61 C09)
+  titleAlign?: TitleAlign;
   // 제목 없이 왼쪽 위 뒤로가기 화살표만 (온보딩 02-1 제외 단계)
   // TODO(디자이너 공유): Figma 온보딩에는 헤더가 없음. 실기기 확인 후 뒤로가기를 보이게 추가
   backOnly?: boolean;
@@ -36,6 +38,7 @@ interface AuthLayoutProps {
 
 const AuthLayout = ({
   title,
+  titleAlign,
   backOnly = false,
   gap = 16,
   paddingBottom = 20,
@@ -66,6 +69,7 @@ const AuthLayout = ({
       {(title !== undefined || backOnly) && (
         <Header
           title={title}
+          titleAlign={titleAlign}
           onBack={handleBack ?? undefined}
           right={inTabs && title !== undefined ? <NotificationBell /> : undefined}
         />
