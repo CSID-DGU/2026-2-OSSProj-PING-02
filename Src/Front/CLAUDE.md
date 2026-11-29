@@ -174,6 +174,11 @@
 ## 다음 작업
 
 - 진행: **실기기에서 실제로 동작 (#88)** `feat/real-friends` (worktree `C:\dev\ping-real`, `feat/#79-friends` 기준, `node_modules`는 ping-friends 것을 junction으로 연결). 끝난 것: 실제 친구 서비스(A1)·연락 1:1 ↔ 친구 연결(C2)·AI 마스킹에 친구 이름(C3)·앱 알림 권한 POST_NOTIFICATIONS(A3)·친구 분석 끄기(C8). 내일: ① C8 분석을 끈 친구의 답장 화면 안내 — Notice "이 친구는 연락 분석을 꺼 두었어요" + 직접 쓰기 안내 (지금은 공통 오류 "답장 후보를 준비하지 못했어요", 오류 코드 `ANALYSIS_OFF`) ② #77 머지 뒤: C5 연락 상세 프로필 ✏️ → 친구 상세, C1 연락 관계·별/하트·관계 설명을 친구 정보로 합치기, C4 같은 사람의 여러 메신저 대화를 한 줄로. 네이티브 필요(만들지 않음): 친구 빨간 점 "안 읽음"(알림 DB 읽음 표시), 원문 "최근 자동 삭제 날짜"(삭제 기록), 카카오톡 같은 이름 구분. 11-29 #86 머지 후 origin/main merge(merge로, rebase 아님): 분석 끈 1:1 AI 막기(`ANALYSIS_OFF`)·단톡 AI 요청에서 분석 끈 친구 메시지 빼기 들어 있음, 자동 요약(#96)도 끈 친구 메시지만 있는 단톡은 보내지 않음
+  - **#91 머지 후 main merge 때 할 일: 앱 알림 권한(`POST_NOTIFICATIONS`) 합치기** (11-29 확인, #91은 처음 미룰 때 `ReminderService.ensurePermission`이 `PermissionsAndroid`로 직접, #88은 온보딩 06-1에서 `devicePermissionService`로 물음)
+    1. manifest: `POST_NOTIFICATIONS` 한 줄만 (두 쪽이 같은 자리에 주석만 달라 충돌남, 주석 합침 "06 앱 알림(#88) · 나중에 답하기 알림(#91)"). #91의 `RECEIVE_BOOT_COMPLETED`·`ReminderReceiver`는 그대로
+    2. 권한 묻기는 `services.permission`(#88 `devicePermissionService`) 하나로: `createDeviceReminderService`에 `PermissionsAndroid` 대신 permission 서비스를 넘기고, `ensurePermission`은 `postNotifications`가 `"denied"`일 때만 `request`, `"blocked"`·`"granted"`면 묻지 않음. SDK 33 미만은 #88 `sdkVersion` 처리를 써서 `needsRuntimePermission` 삭제 ("다시 묻지 않음" 상태를 한 곳에서만 기억)
+    3. 상수 `POST_NOTIFICATIONS`는 `devicePermissionService.ts` 하나만 (#91 `ReminderService.ts`·`reminder.test` import 바꾸기), `ReminderService`의 "온보딩 06-1은 아직 mock이라 여기서 따로 물어봄" 주석 고치기
+    - 팀 결정 "다시 묻기": 온보딩 06-1에서 거절(`denied`)했으면 처음 미룰 때 한 번 더 물음, `blocked`(다시 묻지 않음)면 묻지 않음
 - 머지됨: **06 친구 최종 시안 반영** `feat/#79-friends` → PR #86
 - **2026-11-29 상태 (내일 이어서)**
   - **push 대기 (로컬 커밋만)**: `feat/#77-contact`는 #85로 머지됨, `feat/real-friends`는 origin/main merge 후 push함. `feat/#59-onboarding-contacts`는 push 완료(8a601fd, PR #87)
