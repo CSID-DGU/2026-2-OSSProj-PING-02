@@ -151,6 +151,21 @@ describe("summarizePending (기기 연락)", () => {
     expect(calls).toHaveLength(0);
   });
 
+  test("마지막이 내 메시지(#91 from_me)인 대화는 보내지 않고, 상대가 다시 보내면 보냄", async () => {
+    const { ai, calls } = spyAi();
+    const rows = [
+      row({ conversationId: "a", messageTime: now - 30 * MIN }),
+      row({ conversationId: "a", sender: "나", fromMe: true, text: "좋아!", messageTime: now - 20 * MIN }),
+    ];
+    const service = setup(rows, ai);
+
+    expect(await service.summarizePending()).toEqual({ sent: 0, failed: 0, remaining: 0 });
+    expect(calls).toHaveLength(0);
+
+    rows.push(row({ conversationId: "a", text: "몇 시가 좋아?", messageTime: now - 10 * MIN }));
+    expect((await service.summarizePending()).sent).toBe(1);
+  });
+
   test("분석을 끈 대화방(D02)과 분석을 끈 친구 계정의 1:1(06 E03)은 보내지 않고, 단톡은 보냄", async () => {
     const { ai, calls } = spyAi();
     const storage = createMemoryStorage();

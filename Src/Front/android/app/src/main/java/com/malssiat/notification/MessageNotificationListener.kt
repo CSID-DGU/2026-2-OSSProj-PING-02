@@ -43,6 +43,11 @@ class MessageNotificationListener : NotificationListenerService() {
         sbn?.let(::handle)
     }
 
+    /** 알림이 사라지면(지움·메신저에서 읽음) 바로 답장도 못 쓰게 한다 (#91) */
+    override fun onNotificationRemoved(sbn: StatusBarNotification?) {
+        sbn?.let { ReplyActions.removeByNotification(it.key) }
+    }
+
     override fun onDestroy() {
         scope.cancel()
         super.onDestroy()
@@ -58,6 +63,15 @@ class MessageNotificationListener : NotificationListenerService() {
         sbn.notification.contentIntent?.let { intent ->
             parsed.map { it.conversationId }.distinct().forEach { id ->
                 ConversationIntents.put(sbn.packageName, id, intent)
+            }
+        }
+        // 확인 팝업의 "바로 보내기"에 쓸 알림 답장 동작 (#91). 새 알림에 없으면 예전 것도 지운다
+        val replyAction = ReplyActions.findReplyAction(sbn.notification)
+        parsed.map { it.conversationId }.distinct().forEach { id ->
+            if (replyAction != null) {
+                ReplyActions.put(sbn.packageName, id, sbn.key, replyAction)
+            } else {
+                ReplyActions.remove(sbn.packageName, id)
             }
         }
         // 보관 기간보다 오래된 메시지(알림창에 오래 남아 있던 알림 등)는 저장하지 않는다.

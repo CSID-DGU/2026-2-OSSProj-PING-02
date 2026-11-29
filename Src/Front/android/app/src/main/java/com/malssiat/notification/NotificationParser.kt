@@ -43,7 +43,11 @@ import com.malssiat.notification.data.NotificationEntity
  * - 단체 문자는 isGroupConversation true, 방 이름은 "참여자1, 참여자2(인원수)".
  * - 메시지 고유 ID가 없다 → (대화방, 보낸 사람, 본문, 시각)으로 중복을 막는다.
  * - 이미지가 붙은 MMS도 본문에 실제 내용이 있을 수 있다 (type "image/" + 긴 본문).
- * - messagingUser.uri에 내 번호가 있다 → 저장하지 않는다.
+ * - messagingUser.uri에 내 번호가 있다 → 내 번호는 senderId로 저장하지 않는다 (내 메시지는 from_me, #91).
+ *
+ * [내가 보낸 메시지 (#91)]
+ * - MessagingStyle에서 person이 없거나 사용자 본인(key·uri가 같음)이면 from_me. 보낸 사람은 내 이름, senderId는 없음.
+ * - 내 이름과 같은 값은 대화방 이름으로 쓰지 않는다 (인스타 1:1이 "내가 나에게"처럼 보이던 문제).
  */
 object NotificationParser {
 
@@ -142,21 +146,31 @@ object NotificationParser {
     ): List<NotificationEntity> {
         val extras = notification.extras
         val fallbackTitle = clean(extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty())
-        val myName = clean(style.user.name?.toString().orEmpty())
+        val me = style.user
+        val myName = clean(me.name?.toString().orEmpty())
+        val fromMeOf = { message: NotificationCompat.MessagingStyle.Message -> isMe(message.person, me) }
         // 단톡 플래그를 안 넣는 앱도 있어서, 나 말고 보낸 사람이 둘 이상이면 단톡으로 본다.
-        val otherSenders = style.messages.mapNotNull { it.person?.name?.toString() }.toSet()
+        val otherSenders = style.messages
+            .filterNot(fromMeOf)
+            .mapNotNull { it.person?.name?.toString() }
+            .toSet()
         val isGroup = style.isGroupConversation || otherSenders.size > 1
-        val styleTitle = style.conversationTitle?.toString()?.let(::clean)?.takeIf { it.isNotBlank() }
+        // 내 이름과 같은 값은 대화방 이름으로 쓰지 않는다 (인스타 1:1 conversationTitle이 내 아이디인 경우 등, #91)
+        val notMe = { value: String? -> value?.takeIf { it.isNotBlank() && it != myName } }
+        val styleTitle = notMe(style.conversationTitle?.toString()?.let(::clean))
+        // 나 아닌 보낸 사람 중 가장 최근 이름 (1:1 상대)
+        val latestOther = style.messages.lastOrNull { !fromMeOf(it) }?.person?.name?.toString()?.let(::clean)
 
         // 대화방 이름
         // - 단톡: 알림의 대화방 제목 → 바로가기 이름. 둘 다 없으면 비워 둔다
         //   (android.title은 보낸 사람 이름이라 쓰면 같은 사람과의 1:1 방과 이름이 겹친다).
-        // - 1:1: 바로가기 이름(상대 이름) → 알림 제목 순. 인스타는 1:1의 conversationTitle이
-        //   상대가 아니라 인스타 아이디라서 1:1에서는 conversationTitle을 쓰지 않는다.
-        val conversation = if (isGroup) {
-            styleTitle ?: label ?: ""
-        } else {
-            label ?: styleTitle?.takeIf { sbn.packageName != INSTAGRAM } ?: fallbackTitle
+        // - 1:1: 바로가기 이름(상대 이름) → 알림 제목 순.
+        // - 인스타 1:1: conversationTitle은 인스타 아이디(내 것일 수도 있음), android.title은 "내아이디: 상대"라서
+        //   둘 다 쓰지 않고 바로가기 이름 → 나 아닌 보낸 사람 이름 순 (#91).
+        val conversation = when {
+            isGroup -> styleTitle ?: label ?: ""
+            sbn.packageName == INSTAGRAM -> notMe(label) ?: notMe(latestOther) ?: ""
+            else -> notMe(label) ?: styleTitle ?: notMe(fallbackTitle) ?: notMe(latestOther) ?: ""
         }
 
         val lastIndex = style.messages.lastIndex
@@ -169,9 +183,11 @@ object NotificationParser {
             if (rawText.isNullOrEmpty()) return@mapIndexedNotNull null
             val (text, isMention) = splitMention(rawText)
 
-            // person이 없으면 사용자 본인이 보낸 메시지다 (알림에서 바로 답장한 경우 등).
-            val sender = message.person?.name?.toString()?.let(::clean) ?: myName
-            val title = conversation.ifBlank { if (isGroup) "" else sender }
+            // person이 없거나 사용자 본인이면 내가 보낸 메시지다 (알림에서 바로 답장한 경우 등).
+            val fromMe = fromMeOf(message)
+            val sender = if (fromMe) myName else message.person?.name?.toString()?.let(::clean).orEmpty()
+            // 1:1 방 이름을 모를 때 보낸 사람으로 대신하되, 내 메시지면 내 이름이 방 이름이 되지 않게 비워 둔다
+            val title = conversation.ifBlank { if (isGroup || fromMe) "" else sender }
             val isLast = index == lastIndex
             // 인스타 공유는 알림 단위 push_category로 마지막 메시지만 확실히 알 수 있고,
             // 앞선 메시지는 안내 문구로 판별한다.
@@ -183,13 +199,14 @@ object NotificationParser {
                 conversationId = conversationIdOf(sbn, title),
                 conversationTitle = title,
                 sender = sender,
-                senderId = senderIdOf(sbn.packageName, message.person),
+                senderId = if (fromMe) null else senderIdOf(sbn.packageName, message.person),
                 text = text,
                 isGroupConversation = isGroup,
                 messageTime = message.timestamp.takeIf { it > 0 } ?: sbn.postTime,
                 isMention = isMention,
                 contentType = if (isShare) NotificationEntity.CONTENT_SHARE else contentTypeOf(message.dataMimeType),
                 isPlaceholder = isShare || isPlaceholderText(text),
+                fromMe = fromMe,
                 // 메시지 자체 ID가 없으면 알림 단위 ID를 마지막 메시지에만 붙인다.
                 messageId = messageIdOf(message.extras) ?: notificationMessageId?.takeIf { isLast },
                 notificationKey = sbn.key,
@@ -204,7 +221,20 @@ object NotificationParser {
         label: String?,
     ): NotificationEntity? {
         val extras = notification.extras
-        val title = clean(extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()).trim()
+        val rawTitle = clean(extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()).trim()
+        val rawConversationTitle = extras.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE)
+            ?.toString()?.let(::clean)?.trim()?.takeIf { it.isNotEmpty() }
+        val isInstagram = sbn.packageName == INSTAGRAM
+        // 인스타 1:1은 제목이 "내아이디: 상대"로 온다 → 앞의 "아이디: "를 뗀다 (#91)
+        val title = if (isInstagram && rawConversationTitle != null) {
+            rawTitle.removePrefix("$rawConversationTitle: ").trim()
+        } else {
+            rawTitle
+        }
+        // 내 이름(알림이 알려 준 경우)과 같은 값은 대화방 이름·보낸 사람으로 쓰지 않는다
+        val myName = extras.getCharSequence(Notification.EXTRA_SELF_DISPLAY_NAME)
+            ?.toString()?.let(::clean)?.trim()?.takeIf { it.isNotEmpty() }
+        val notMe = { value: String? -> value?.takeIf { it.isNotBlank() && it != myName } }
         // 펼친 알림의 긴 본문이 있으면 그걸 쓴다 (접힌 본문은 잘려 있을 수 있음).
         val text = (
             extras.getCharSequence(Notification.EXTRA_BIG_TEXT)
@@ -214,20 +244,23 @@ object NotificationParser {
         if (text.isNullOrEmpty()) return null
 
         // 일부 메신저는 단톡방 이름을 subText에 넣는다.
-        val explicitConversation = (
-            extras.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE)
-                ?: extras.getCharSequence(Notification.EXTRA_SUB_TEXT)
-            )?.toString()?.let(::clean)?.trim()?.takeIf { it.isNotEmpty() }
+        val subText = extras.getCharSequence(Notification.EXTRA_SUB_TEXT)
+            ?.toString()?.let(::clean)?.trim()?.takeIf { it.isNotEmpty() }
         // 단톡 여부는 알림이 알려 준 값만 믿는다. 바로가기 이름은 1:1 상대 이름일 수도 있어 근거로 쓰지 않는다
         // (카카오톡 미리보기 "표시 안 함"은 제목 없이 바로가기 이름만 상대 이름으로 온다).
+        val explicitForGroup = rawConversationTitle ?: subText
         val isGroup = if (extras.containsKey(Notification.EXTRA_IS_GROUP_CONVERSATION)) {
             extras.getBoolean(Notification.EXTRA_IS_GROUP_CONVERSATION)
         } else {
-            explicitConversation != null && explicitConversation != title
+            !isInstagram && explicitForGroup != null && explicitForGroup != title
         }
-        val conversation = explicitConversation ?: label ?: title
+        // 인스타 1:1의 conversationTitle은 인스타 아이디(내 것일 수도 있음)라 쓰지 않는다 (#91)
+        val explicitConversation = notMe(
+            if (isInstagram && !isGroup) subText else explicitForGroup
+        )
+        val conversation = explicitConversation ?: notMe(label) ?: notMe(title) ?: ""
         // 제목이 없으면 1:1에서는 바로가기 이름(상대)이 보낸 사람이다.
-        val sender = title.ifBlank { if (isGroup) "" else label.orEmpty() }
+        val sender = notMe(title) ?: if (isGroup) "" else notMe(label).orEmpty()
 
         return NotificationEntity(
             packageName = sbn.packageName,
@@ -255,6 +288,19 @@ object NotificationParser {
         val body = text.removePrefix(prefix).trim()
         // 표시만 있고 내용이 비면 원문을 그대로 둔다.
         return (body.ifEmpty { text }) to true
+    }
+
+    /**
+     * 메시지를 보낸 사람이 사용자 본인인지.
+     * MessagingStyle 규칙상 person이 없으면 본인. 본인 Person을 그대로 넣는 앱도 있어 key·uri가 같으면 본인으로 본다
+     * (이름만 같은 친구가 있을 수 있어 이름으로는 판단하지 않음).
+     */
+    private fun isMe(person: androidx.core.app.Person?, me: androidx.core.app.Person): Boolean {
+        if (person == null) return true
+        val key = person.key
+        if (key != null && key == me.key) return true
+        val uri = person.uri
+        return uri != null && uri == me.uri
     }
 
     private fun isPlaceholderText(text: String): Boolean =

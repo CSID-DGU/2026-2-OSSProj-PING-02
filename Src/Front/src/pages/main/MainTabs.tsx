@@ -8,12 +8,14 @@ import TabBar from "@components/main/TabBar";
 import { DEFAULT_TAB, MAIN_TABS, type MainTabKey } from "@constants/tabs";
 import { useAuthNavigation } from "@hooks/useAuthNavigation";
 import { useAutoSummary } from "@hooks/useAutoSummary";
+import { useReminderLaunch } from "@hooks/useReminderLaunch";
 import { createTabStack } from "@routes/tabStacks";
 import type { MainTabParamList } from "@routes/types";
 import HomeTab from "./HomeTab";
 import ContactsTab from "./ContactsTab";
 import FriendsTab from "./FriendsTab";
 import PlaceholderTab from "./PlaceholderTab";
+import CalendarHome from "@pages/calendar/CalendarHome";
 
 // 메인 화면: 하단 탭 5개 (@react-navigation/bottom-tabs + 기존 TabBar 디자인)
 // 탭마다 스택이 있어 상세 화면에서도 탭바가 보임 (Figma 05 연락·06 친구 Screens)
@@ -30,7 +32,7 @@ const HomeRoot = () => {
 };
 const ContactsRoot = () => <ContactsTab title={tabConfig("contacts").title} />;
 const FriendsRoot = () => <FriendsTab title={tabConfig("friends").title} />;
-const CalendarRoot = () => <PlaceholderTab tab={tabConfig("calendar")} />;
+const CalendarRoot = () => <CalendarHome title={tabConfig("calendar").title} />;
 const SettingsRoot = () => <PlaceholderTab tab={tabConfig("settings")} />;
 
 const STACKS: Record<MainTabKey, ReturnType<typeof createTabStack>> = {
@@ -48,19 +50,23 @@ const renderTabBar = (props: BottomTabBarProps) => <MainTabBar {...props} />;
 const MainTabs = () => {
   // #93 앱을 열 때(메인 화면에 들어올 때·다시 앞으로 올 때) 쌓인 새 연락을 바로 자동 요약
   useAutoSummary();
-  return (
-    <Tab.Navigator
-      initialRouteName={DEFAULT_TAB}
-      backBehavior="initialRoute"
-      screenOptions={{ headerShown: false }}
-      tabBar={renderTabBar}
-    >
-      {MAIN_TABS.map((tab) => (
-        <Tab.Screen key={tab.key} name={tab.key} component={STACKS[tab.key]} />
-      ))}
-    </Tab.Navigator>
-  );
+  // 나중에 답하기 알림을 눌러 열었으면 그 대화 상세로 (#91)
+  useReminderLaunch();
+  return <MainTabNavigator />;
 };
+
+const MainTabNavigator = () => (
+  <Tab.Navigator
+    initialRouteName={DEFAULT_TAB}
+    backBehavior="initialRoute"
+    screenOptions={{ headerShown: false }}
+    tabBar={renderTabBar}
+  >
+    {MAIN_TABS.map(tab => (
+      <Tab.Screen key={tab.key} name={tab.key} component={STACKS[tab.key]} />
+    ))}
+  </Tab.Navigator>
+);
 
 // bottom-tabs의 tabBar 자리에 기존 TabBar를 그대로 씀
 // 키보드가 올라오면 숨김 (답장 입력 등에서 입력창을 가리지 않게)
