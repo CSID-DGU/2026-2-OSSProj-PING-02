@@ -103,6 +103,24 @@ describe('OpenRouterClient', () => {
     expect(await failureKind(new OpenRouterClient(config()))).toBe('unavailable');
   });
 
+  it('말투 다시 요청(#104)의 assistant 메시지를 순서대로 그대로 보낸다', async () => {
+    fetchSpy.mockResolvedValue(json(200, okBody));
+    const retry: ChatMessage[] = [...messages, { role: 'assistant', content: '첫 응답' }, { role: 'user', content: '고쳐 줘' }];
+    await new OpenRouterClient(config()).complete(retry);
+    expect(JSON.parse(fetchSpy.mock.calls[0][1].body).messages).toEqual(retry);
+  });
+
+  it('timeoutMs 를 주면 AI_TIMEOUT_MS 대신 그 시간만 기다린다 (말투 다시 요청의 남은 시간)', async () => {
+    fetchSpy.mockImplementation(
+      (_url: string, init: RequestInit) =>
+        new Promise((_resolve, reject) => {
+          init.signal?.addEventListener('abort', () => reject(new Error('aborted')));
+        }),
+    );
+    const client = new OpenRouterClient(config({ 'ai.timeoutMs': 60_000 }));
+    await expect(client.complete(messages, { timeoutMs: 20 })).rejects.toEqual(new UpstreamError('timeout'));
+  });
+
   it('시간 안에 응답이 없으면 요청을 끊고 timeout', async () => {
     fetchSpy.mockImplementation(
       (_url: string, init: RequestInit) =>

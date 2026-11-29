@@ -1,11 +1,11 @@
 import { Logger } from '@nestjs/common';
-import { Completion, UpstreamError } from './openrouter.client';
+import { Completion, CompletionOptions, UpstreamError } from './openrouter.client';
 import { ChatMessage } from './prompt.builder';
 
 /** AI 통로가 갖춰야 할 모양. OpenRouterClient(주 통로)와 AnthropicClient(보조, 테스트용)가 같은 모양이다. */
 export interface AiCompletionClient {
   isConfigured(): boolean;
-  complete(messages: ChatMessage[]): Promise<Completion>;
+  complete(messages: ChatMessage[], options?: CompletionOptions): Promise<Completion>;
 }
 
 /** AiService 가 받는 AI 통로 (ai.module.ts 에서 AI_PROVIDER 로 고른다). */

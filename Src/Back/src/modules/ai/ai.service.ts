@@ -1,11 +1,13 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { AppException } from '../../common/errors/app.exception';
 import { ErrorCode } from '../../common/errors/error-codes';
+import { AI_DEFAULTS } from '../../config/configuration';
 import { AI_COMPLETION_CLIENT, AiCompletionClient } from './ai-completion.client';
-import { AiReplyDto, Stance, STANCE_ORDER, Tone, TONE_ORDER } from './dto/ai-reply.dto';
+import { AiReplyDto, Relation, Stance, STANCE_ORDER, Tone, TONE_ORDER } from './dto/ai-reply.dto';
 import { UpstreamError } from './openrouter.client';
-import { buildMessages } from './prompt.builder';
+import { buildMessages, ChatMessage, SPEECH } from './prompt.builder';
+import { speechMismatches } from './speech-check';
 import { findUnmaskedKinds } from './unmasked-content.util';
 
 /** 결정이 필요하면 입장 × 말투 9개({stance, tone, text}), 아니면 말투 3개({tone, text}) (#65). */
@@ -23,6 +25,8 @@ export interface AiReplyResult {
 
 const MAX_SUMMARY = 200;
 const MAX_REPLY = 300;
+/** 말투를 다시 요청하려면 시간 제한(AI_TIMEOUT_MS) 안에서 이만큼은 남아 있어야 한다 (#104). */
+export const MIN_RETRY_MS = 5_000;
 
 /**
  * AI 답장 통로. 받은 문장을 검사하고 외부 AI(주: OpenRouter, 보조: Claude API)에 넘긴 뒤 결과를 그대로 돌려준다.
@@ -30,6 +34,8 @@ const MAX_REPLY = 300;
  */
 @Injectable()
 export class AiService {
+  private readonly logger = new Logger('AiService');
+
   constructor(
     @Inject(AI_COMPLETION_CLIENT) private readonly client: AiCompletionClient,
     private readonly config: ConfigService,
@@ -60,15 +66,83 @@ export class AiService {
     // null 은 보내지 않은 것과 같게 본다 (AI 가 판단)
     const needsDecision = dto.needsDecision ?? undefined;
 
+    // 말투를 다시 요청해도 앱 대기 시간을 넘지 않게, 두 호출을 합쳐 AI_TIMEOUT_MS 안에서 끝낸다
+    const deadline = Date.now() + (this.config.get<number>('ai.timeoutMs') ?? AI_DEFAULTS.timeoutMs);
+    const messages = buildMessages({ ...dto, needsDecision });
+
     let content: string;
     try {
-      ({ content } = await this.client.complete(buildMessages({ ...dto, needsDecision })));
+      ({ content } = await this.client.complete(messages));
     } catch (error) {
       throw toAppException(error);
     }
 
-    return restorePlaceholders(parseReply(content, needsDecision), dto.text);
+    // 첫 응답이 형식 오류면 기존처럼 502 (다시 요청하지 않음)
+    const first = restorePlaceholders(parseReply(content, needsDecision), dto.text);
+    return this.fixSpeech(first, content, messages, dto, deadline);
   }
+
+  /**
+   * 말투 검사 + 한 번만 다시 요청 (#104).
+   * 관계가 정한 존댓말·반말·격식체를 지키지 않은 답장이 있으면, 틀린 항목을 알려 주며 한 번만 다시 요청한다.
+   * - 다시 받은 응답이 형식 오류이거나 호출이 실패(시간 초과 포함)하면 첫 응답을 쓴다.
+   * - 다시 받은 응답도 틀리면 그대로 쓴다(실패로 막지 않음, 팀 결정). 첫 응답보다 더 많이 틀리면 첫 응답을 쓴다.
+   * 로그에는 다시 요청한 사실과 틀린 개수만 남긴다(메시지·답장 내용은 남기지 않는다).
+   */
+  private async fixSpeech(
+    first: AiReplyResult,
+    firstContent: string,
+    messages: ChatMessage[],
+    dto: AiReplyDto,
+    deadline: number,
+  ): Promise<AiReplyResult> {
+    const wrong = speechMismatches(first.replies, dto.relation);
+    if (wrong.length === 0) return first;
+
+    const remaining = deadline - Date.now();
+    if (remaining < MIN_RETRY_MS) {
+      this.logger.warn(`답장 말투 불일치 ${wrong.length}개, 남은 시간이 부족해 다시 요청하지 않음`);
+      return first;
+    }
+    this.logger.warn(`답장 말투 불일치 ${wrong.length}개, 한 번 다시 요청`);
+
+    const retryMessages: ChatMessage[] = [
+      ...messages,
+      { role: 'assistant', content: firstContent },
+      { role: 'user', content: speechCorrection(wrong, dto.relation, first.needsDecision) },
+    ];
+
+    let second: AiReplyResult;
+    try {
+      const { content } = await this.client.complete(retryMessages, { timeoutMs: remaining });
+      // 첫 응답의 needsDecision 을 그대로 지키게 한다 (뒤집으면 형식 오류로 보고 첫 응답을 쓴다)
+      second = restorePlaceholders(parseReply(content, first.needsDecision), dto.text);
+    } catch (error) {
+      const reason = error instanceof UpstreamError ? error.kind : 'invalid_format';
+      this.logger.warn(`말투 다시 요청 실패(${reason}), 첫 응답 사용`);
+      return first;
+    }
+
+    const stillWrong = speechMismatches(second.replies, dto.relation).length;
+    if (stillWrong > wrong.length) {
+      this.logger.warn(`말투 다시 요청 뒤 불일치 ${stillWrong}개(첫 응답 ${wrong.length}개), 첫 응답 사용`);
+      return first;
+    }
+    this.logger.log(`말투 다시 요청 뒤 불일치 ${stillWrong}개`);
+    return second;
+  }
+}
+
+/** 말투를 고쳐 달라는 정정 메시지. 틀린 답장의 입장·말투·내용을 알려 준다(모델에게만 보내고 기록하지 않는다). */
+export function speechCorrection(wrong: AiReplyCandidate[], relation: Relation, needsDecision: boolean): string {
+  const speech = SPEECH[relation];
+  const lines = wrong.map((r) => `- stance=${r.stance ?? 'NONE'}, tone=${r.tone}: ${JSON.stringify(r.text)}`);
+  return [
+    `다음 답장이 말투 규칙(${speech.name}: ${speech.rule})을 지키지 않았다.`,
+    ...lines,
+    `틀린 답장을 말투 규칙에 맞게 고쳐서, 처음과 같은 JSON 형식으로 답장 전체(${needsDecision ? 9 : 3}개)를 다시 써라.`,
+    `needsDecision(${needsDecision})과 요약, 입장, 내용은 바꾸지 않는다. tone(POLITE 포함)은 느낌일 뿐이고 존댓말·반말은 말투 규칙을 따른다. 예: ${speech.example}`,
+  ].join('\n');
 }
 
 /** 외부 호출 실패를 앱용 에러로 바꾼다. 외부 오류 내용은 전달하지 않는다. */

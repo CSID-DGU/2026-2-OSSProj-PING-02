@@ -7,6 +7,7 @@ import {
   TIMEOUT_ERROR,
   classifyNeedsDecision,
   classifyRelation,
+  relationFromNote,
   createHttpAiReplyService,
   createKeyValueAiReplyStore,
   maskConversation,
@@ -108,6 +109,46 @@ describe("말투 결정 순서 (#102)", () => {
   test("4·5. 내 메시지가 없으면 상대 호칭·존댓말, 아니면 반말", () => {
     expect(classify({ senderName: "박교수", texts: [] }).value).toBe("SUPERIOR");
     expect(classify({ senderName: "민수", texts: ["밥 먹었어?"] }).value).toBe("FRIEND");
+  });
+});
+
+// #104 관계 설명(친구 memo·대화방 설명)에 적은 "존댓말"/"반말"
+describe("관계 설명 말투 (#104)", () => {
+  test("관계 설명에 존댓말이 있으면 SUPERIOR, 반말이 있으면 FRIEND", () => {
+    expect(
+      classifyRelation({ relation: "family", relationNote: "엄마, 존댓말로", senderName: "엄마", texts: ["밥 먹었니"] })
+    ).toEqual({ value: "SUPERIOR", reason: "관계 설명 존댓말" });
+    expect(
+      classifyRelation({ relationNote: "편하게 반말하는 사이", senderName: "지은", texts: ["안녕하세요"] })
+    ).toEqual({ value: "FRIEND", reason: "관계 설명 반말" });
+  });
+
+  test("둘 다 있으면 나중에 나온 것, 키워드가 없으면 다음 단계로", () => {
+    expect(relationFromNote("예전엔 존댓말, 지금은 반말")).toBe("FRIEND");
+    expect(relationFromNote("반말은 안 되고 존댓말")).toBe("SUPERIOR");
+    expect(relationFromNote("대학교 친구")).toBeUndefined();
+    expect(relationFromNote(undefined)).toBeUndefined();
+    expect(
+      classifyRelation({ relationNote: "대학교 친구", senderName: "민수", texts: ["야 뭐해"] }).value
+    ).toBe("FRIEND");
+  });
+
+  test("순서: 기관 > 관계 설명 > 직장 칩 > 내 말투", () => {
+    // 기관이 관계 설명보다 먼저
+    expect(
+      classifyRelation({ relationNote: "반말", senderName: "1588-0000", texts: [] }).value
+    ).toBe("INSTITUTION");
+    // 관계 설명이 직장 칩보다 먼저
+    expect(
+      classifyRelation({ relation: "work", relationNote: "동기라 반말", senderName: "민수", texts: [] })
+    ).toEqual({ value: "FRIEND", reason: "관계 설명 반말" });
+    // 관계 설명이 내 말투보다 먼저
+    expect(
+      classifyRelation({ relationNote: "존댓말", senderName: "엄마", texts: [], myTexts: ["응 알았어"] }).value
+    ).toBe("SUPERIOR");
+    expect(
+      classifyRelation({ relationNote: "반말", senderName: "민수", texts: [], myTexts: ["네 알겠습니다"] }).value
+    ).toBe("FRIEND");
   });
 });
 
@@ -298,6 +339,24 @@ describe("requestAiReply", () => {
       { ai, store }
     );
     expect(sent[1].relation).toBe("SUPERIOR");
+  });
+
+  test("관계 설명을 넘기면 그 말투를 서버에 보낸다 (#104)", async () => {
+    const { sent, ai, store } = makeDeps();
+    const saved = await requestAiReply(
+      {
+        conversationId: "room-8",
+        names: [],
+        relation: "family",
+        relationNote: "엄마라 존댓말",
+        messages: [{ sender: "엄마", text: "밥 먹었니" }],
+      },
+      { ai, store }
+    );
+    expect(sent[0].relation).toBe("SUPERIOR");
+    expect(saved.relation).toBe("SUPERIOR");
+    // 관계 설명은 서버로 보내지 않음 (말투 값만)
+    expect(JSON.stringify(sent[0])).not.toContain("엄마라");
   });
 
   test("단톡도 그 단톡에서 내가 쓴 말투를 따른다", async () => {

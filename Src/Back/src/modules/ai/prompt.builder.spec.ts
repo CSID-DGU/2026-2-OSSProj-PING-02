@@ -1,5 +1,5 @@
 import { Relation } from './dto/ai-reply.dto';
-import { buildMessages, NO_STANCE, REPLY_JSON_SCHEMA } from './prompt.builder';
+import { buildMessages, NO_STANCE, REPLY_JSON_SCHEMA, SPEECH, speechRuleLine } from './prompt.builder';
 
 describe('prompt.builder (#65)', () => {
   const base = { text: '이번 주 금요일에 저녁 먹을래?', relation: Relation.FRIEND };
@@ -16,6 +16,32 @@ describe('prompt.builder (#65)', () => {
   ])('관계(%s)에 따라 코드가 말투를 정한다: %s', (relation, speech) => {
     const user = buildMessages({ ...base, relation })[1].content;
     expect(user).toContain(speech);
+  });
+
+  it.each([Relation.FRIEND, Relation.SUPERIOR, Relation.INSTITUTION])(
+    '말투 규칙(%s)은 사용자 메시지와 시스템 지시 양쪽에 있고, 모든 9·3개 답장에 적용된다고 적는다 (#104)',
+    (relation) => {
+      const [system, user] = buildMessages({ ...base, relation });
+      const line = speechRuleLine(relation);
+      expect(line).toContain('모든 답장 9개·3개에 똑같이 적용');
+      expect(line).toContain(SPEECH[relation].example);
+      expect(user.content).toContain(line);
+      expect(system.content).toContain(line);
+    },
+  );
+
+  it.each([
+    [Relation.FRIEND, '응, 갈게!'],
+    [Relation.SUPERIOR, '네, 갈게요!'],
+    [Relation.INSTITUTION, '확인했습니다.'],
+  ])('관계(%s)별 짧은 예시가 있다: %s', (relation, example) => {
+    expect(buildMessages({ ...base, relation })[1].content).toContain(example);
+  });
+
+  it('POLITE(공손하게)는 느낌일 뿐이고 존댓말·반말은 말투 규칙을 따른다고 적는다 (#104)', () => {
+    const system = buildMessages(base)[0].content;
+    expect(system).toContain('POLITE(공손하게)도 느낌일 뿐이다');
+    expect(system).toContain('POLITE 답장도 반말로');
   });
 
   it('시스템 지시에 결정 여부 판단 기준이 있다', () => {

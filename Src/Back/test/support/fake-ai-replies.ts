@@ -27,8 +27,11 @@ export function fakeModelOutput(userPrompt: string, decideWhenAsked: boolean): s
     : userPrompt.includes('needsDecision은 false로')
       ? false
       : decideWhenAsked;
+  // 진짜 모델처럼 관계의 말투 규칙을 지킨다: 친구가 아니면 존댓말로 끝낸다 (서버 말투 검사가 다시 요청하지 않게, #104)
+  const honorific = !userPrompt.includes('보낸 사람과의 관계: 친구');
+  const speak = <T extends { text: string }>(r: T): T => (honorific ? { ...r, text: `${r.text}이에요` } : { ...r });
   const replies = needsDecision
-    ? DECISION_REPLIES.map((r) => ({ ...r }))
-    : GENERAL_REPLIES.map((r) => ({ stance: 'NONE', ...r }));
+    ? DECISION_REPLIES.map(speak)
+    : GENERAL_REPLIES.map((r) => ({ stance: 'NONE', ...speak(r) }));
   return JSON.stringify({ summary: FAKE_SUMMARY, needsDecision, replies: replies.reverse() });
 }

@@ -668,6 +668,48 @@ describe("답장 말투 (#102)", () => {
     expect(calls.map(c => c.relation)).toEqual(["FRIEND", "SUPERIOR"]);
   });
 
+  test("친구와 연결된 1:1은 친구 memo의 존댓말로 보낸다 (#104)", async () => {
+    const mom: Person = { ...minji, relation: "family", memo: "엄마, 존댓말" };
+    const { service, calls } = setupSpy([row({ text: "밥 먹었니" })], {
+      persons: [mom],
+      accounts: [{ id: "name:민지", personId: "p-minji" }],
+      analysisOff: [],
+    });
+    await service.analyze(key);
+    expect(calls.map(c => c.relation)).toEqual(["SUPERIOR"]);
+  });
+
+  test("관계 설명을 바꿔 말투가 달라지면 다시 받고, 말투가 같으면 다시 받지 않는다 (#104)", async () => {
+    const { service, calls } = setupSpy([row({ text: "밥 먹었니" })]);
+    await service.analyze(key);
+    expect(calls.map(c => c.relation)).toEqual(["FRIEND"]);
+
+    // 키워드 없는 설명은 말투가 그대로라 다시 받지 않음
+    await service.saveRelation(key, { relation: "family", note: "엄마" });
+    expect((await service.get(key)).analysis.status).toBe("done");
+
+    await service.saveRelation(key, { relation: "family", note: "엄마, 존댓말" });
+    expect((await service.get(key)).analysis.status).toBe("pending");
+    await service.analyze(key);
+    expect(calls.map(c => c.relation)).toEqual(["FRIEND", "SUPERIOR"]);
+    expect((await service.get(key)).analysis.status).toBe("done");
+
+    // 설명이 직장 칩보다 먼저: 직장으로 바꿔도 "반말"이면 반말 (처음 받은 반말 결과를 다시 씀)
+    await service.saveRelation(key, { relation: "work", note: "동기라 반말" });
+    expect((await service.get(key)).analysis.status).toBe("done");
+    await service.analyze(key);
+    expect(calls.map(c => c.relation)).toEqual(["FRIEND", "SUPERIOR"]);
+  });
+
+  test("붙여 넣은 글 요약도 관계 설명 말투로 받는다 (#104)", async () => {
+    const { service, calls } = setupSpy([row({ text: "가".repeat(KAKAO_TRUNCATED_MIN_LENGTH) })]);
+    await service.saveRelation(key, { relation: "family", note: "존댓말" });
+    await service.summarizePasted(key, "전체 공지입니다");
+    expect(calls[0].relation).toBe("SUPERIOR");
+    expect((await service.get(key)).analysis.status).toBe("done");
+    expect(calls).toHaveLength(1);
+  });
+
   test("붙여 넣은 글 요약은 그 대화의 말투로 받아, 대화방을 열 때 다시 받지 않는다", async () => {
     const { service, calls } = setupSpy([
       row({ text: "안녕하세요 공지 확인 부탁" }),

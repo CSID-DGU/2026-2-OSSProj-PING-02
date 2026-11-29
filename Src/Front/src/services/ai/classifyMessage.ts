@@ -3,11 +3,13 @@ import type { Relation } from "./AiReplyService";
 
 // AI 답장 요청의 relation(말투)과 needsDecision(수락/거절 칸)을 기기에서 규칙으로 정함
 // 규칙은 원문(마스킹 전)을 기기 안에서만 보고, 결과(관계·불리언)만 서버로 보냄
-// 말투 결정 순서 (#102, classifyRelation): 기관 → 관계 칩 직장 → 내가 그 대화에서 쓴 말투 → 상대 호칭·존댓말 → 반말
+// 말투 결정 순서 (#102 #104, classifyRelation): 기관 → 관계 설명의 "존댓말"/"반말" → 관계 칩 직장 → 내가 그 대화에서 쓴 말투 → 상대 호칭·존댓말 → 반말
 
 export interface RelationInput {
   /** 대화의 관계 칩 (친구와 연결된 1:1은 친구 정보, 아니면 대화방 단위로 저장한 관계) */
   relation?: FriendRelation;
+  /** 대화의 관계 설명 (친구와 연결된 1:1은 친구 memo, 아니면 대화방 단위로 저장한 설명). "존댓말"/"반말"이 있으면 그 말투 (#104) */
+  relationNote?: string;
   /** 알림의 보낸 사람 표시 이름 (예: "김민수", "박팀장님", "1588-0000", "국민건강보험") */
   senderName: string;
   /** 상대가 쓴 최근 메시지들 (오래된 것 → 최근) */
@@ -69,8 +71,21 @@ const mostlyPolite = (texts: string[], hangulOnly: boolean): boolean | undefined
   return polite * 2 > sentences.length;
 };
 
+/**
+ * 관계 설명에 적힌 말투 (#104). "존댓말"이면 SUPERIOR, "반말"이면 FRIEND.
+ * 둘 다 있으면 나중에 나온 것 (예: "예전엔 존댓말, 지금은 반말" → 반말). 없으면 undefined
+ */
+export const relationFromNote = (note?: string): Relation | undefined => {
+  if (!note) return undefined;
+  const polite = note.lastIndexOf("존댓말");
+  const casual = note.lastIndexOf("반말");
+  if (polite < 0 && casual < 0) return undefined;
+  return polite > casual ? "SUPERIOR" : "FRIEND";
+};
+
 export function classifyRelation({
   relation,
+  relationNote,
   senderName,
   texts,
   myTexts = [],
@@ -86,25 +101,30 @@ export function classifyRelation({
   if (texts.some((t) => INSTITUTION_TEXT_RE.test(t))) {
     return { value: "INSTITUTION", reason: "기관·광고 문자 표현" };
   }
-  // 2. 관계 칩이 직장이면 존댓말
+  // 2. 관계 설명에 사용자가 적은 말투 (#104)
+  const noted = relationFromNote(relationNote);
+  if (noted) {
+    return { value: noted, reason: noted === "SUPERIOR" ? "관계 설명 존댓말" : "관계 설명 반말" };
+  }
+  // 3. 관계 칩이 직장이면 존댓말
   if (relation === "work") {
     return { value: "SUPERIOR", reason: "관계 칩 직장" };
   }
-  // 3. 내가 그 대화에서 쓰던 말투를 따름
+  // 4. 내가 그 대화에서 쓰던 말투를 따름
   const mine = mostlyPolite(myTexts, true);
   if (mine !== undefined) {
     return mine
       ? { value: "SUPERIOR", reason: "내가 존댓말을 씀" }
       : { value: "FRIEND", reason: "내가 반말을 씀" };
   }
-  // 4. 상대 호칭·직함, 또는 상대가 존댓말을 주로 쓰면 아직 반말할 사이가 아닐 가능성이 높아 존댓말
+  // 5. 상대 호칭·직함, 또는 상대가 존댓말을 주로 쓰면 아직 반말할 사이가 아닐 가능성이 높아 존댓말
   if (SUPERIOR_TITLE_RE.test(name)) {
     return { value: "SUPERIOR", reason: "호칭·직함" };
   }
   if (mostlyPolite(texts, false)) {
     return { value: "SUPERIOR", reason: "상대가 존댓말을 씀" };
   }
-  // 5. 기본 반말
+  // 6. 기본 반말
   return { value: "FRIEND", reason: "기본값(반말)" };
 }
 
