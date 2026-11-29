@@ -41,6 +41,16 @@ export const fonts = {
   captionCompact: fontGenerator(11, fontFamily.regular, 15), // 안부 카드 설명
   captionQuick: fontGenerator(10, fontFamily.regular, 15), // 빠른 기능 카드 설명
 
+  //#60 설정
+  titleProfile: fontGenerator(16, fontFamily.bold, 26), // 설정 프로필 카드 이름 · #77 연락 D03 프로필 카드 이름
+  titleSheetCompact: fontGenerator(16, fontFamily.bold, 28), // 회원 탈퇴 시트 제목
+  labelSettingSection: fontGenerator(11, fontFamily.medium, 24), // 설정 메뉴 묶음 이름 ("내 계정")
+  labelToast: fontGenerator(13, fontFamily.medium, 20), // 오류 토스트 문구
+  labelDataRow: fontGenerator(12, fontFamily.medium, 24), // 저장된 데이터 상세 줄 이름 ("수집 원문 개수")
+  labelButtonSmall: fontGenerator(12, fontFamily.medium, 17), // 저장된 데이터 상자 안 작은 버튼 (높이 40)
+  // #90 merge: #77 labelChip(Medium 12/18)과 이름이 겹쳐 나눔 (값은 그대로)
+  labelChipRegular: fontGenerator(12, fontFamily.regular, 22), // 내 정보 "재설정"·비밀번호 "확인" 작은 노란 버튼
+
   //display / heading
   displayAuth: fontGenerator(24, fontFamily.bold, 35),
   headingOnboarding: fontGenerator(22, fontFamily.bold, 31),
@@ -78,7 +88,6 @@ export const fonts = {
   captionChip: fontGenerator(10, fontFamily.regular, 13.5), // #59 공통 칩 글자 (135%)
   labelNotice: fontGenerator(12, fontFamily.semiBold, 19), // #77 연락 D01 장문 안내 제목
   labelMenu: fontGenerator(10, fontFamily.medium, 20), // #77 연락 D01 관계 필터 메뉴 항목
-  titleProfile: fontGenerator(16, fontFamily.bold, 26), // #77 연락 D03 프로필 카드 이름
   bodyReply: fontGenerator(12, fontFamily.regular, 21), // #77 연락 D03 답장 입력 글자
   labelChip: fontGenerator(12, fontFamily.medium, 18), // #77 연락 Delay Chip (나중에 답하기·시간·관계 종류 칩)
   captionRelaxed: fontGenerator(12, fontFamily.regular, 20), // #77 연락 D03 "날짜와 시간 직접 선택" 줄

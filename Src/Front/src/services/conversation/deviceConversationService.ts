@@ -67,7 +67,7 @@ const LIST_LIMIT = 1000;
 const DETAIL_LIMIT = 200;
 /** AI에 넘길 최근 메시지 수 (서버 1,000자 상한은 requestAiReply가 오래된 것부터 잘라 맞춤) */
 const AI_MESSAGE_LIMIT = 20;
-const STATE_KEY = "malssiat.deviceConversationState";
+export const STATE_KEY = "malssiat.deviceConversationState";
 /** 자동 요약 한 번에 보낼 최대 대화방 수 (서버 사용자별 한도 분당 10회 아래로, Doc/AI_답장_API_명세.md) */
 export const AUTO_SUMMARY_MAX = 8;
 /** 자동 요약은 마지막 메시지가 이 기간 안인 대화방만 (오래된 대화까지 몰아서 보내지 않게, 알림 센터와 같은 7일) */

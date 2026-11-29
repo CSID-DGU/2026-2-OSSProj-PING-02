@@ -7,6 +7,8 @@ import {
 import TabBar from "@components/main/TabBar";
 import { DEFAULT_TAB, MAIN_TABS, type MainTabKey } from "@constants/tabs";
 import { useAuthNavigation } from "@hooks/useAuthNavigation";
+import { services } from "@services";
+import { useSession } from "@stores/SessionProvider";
 import { useAutoSummary } from "@hooks/useAutoSummary";
 import { useReminderLaunch } from "@hooks/useReminderLaunch";
 import { createTabStack } from "@routes/tabStacks";
@@ -14,7 +16,7 @@ import type { MainTabParamList } from "@routes/types";
 import HomeTab from "./HomeTab";
 import ContactsTab from "./ContactsTab";
 import FriendsTab from "./FriendsTab";
-import PlaceholderTab from "./PlaceholderTab";
+import SettingsMain from "@pages/settings/SettingsMain";
 import CalendarHome from "@pages/calendar/CalendarHome";
 
 // 메인 화면: 하단 탭 5개 (@react-navigation/bottom-tabs + 기존 TabBar 디자인)
@@ -33,28 +35,41 @@ const HomeRoot = () => {
 const ContactsRoot = () => <ContactsTab title={tabConfig("contacts").title} />;
 const FriendsRoot = () => <FriendsTab title={tabConfig("friends").title} />;
 const CalendarRoot = () => <CalendarHome title={tabConfig("calendar").title} />;
-const SettingsRoot = () => <PlaceholderTab tab={tabConfig("settings")} />;
 
 const STACKS: Record<MainTabKey, ReturnType<typeof createTabStack>> = {
   home: createTabStack("HomeMain", HomeRoot),
   contacts: createTabStack("ContactsMain", ContactsRoot),
   friends: createTabStack("FriendsMain", FriendsRoot),
   calendar: createTabStack("CalendarMain", CalendarRoot),
-  settings: createTabStack("SettingsMain", SettingsRoot),
+  settings: createTabStack("SettingsMain", SettingsMain),
 };
 
 const Tab = createBottomTabNavigator<MainTabParamList>();
 
 const renderTabBar = (props: BottomTabBarProps) => <MainTabBar {...props} />;
 
+// 원문 보관 주기(30일마다 전체 삭제)의 첫 시작을 가입일로 맞춤 (#60). 가입일은 내 정보(GET /users/me)에 있음
+// 한 번이라도 전체 삭제를 했으면 네이티브가 무시함 (그 뒤로는 삭제한 날부터 셈)
+const useRawMessageCycle = () => {
+  const { session } = useSession();
+  const createdAt =
+    session.status === "signedIn" ? session.user.createdAt : undefined;
+  useEffect(() => {
+    const startAt = createdAt ? Date.parse(createdAt) : NaN;
+    if (Number.isNaN(startAt)) return;
+    services.rawMessages.startCycle(startAt).catch(() => {});
+  }, [createdAt]);
+};
+
 const MainTabs = () => {
+  // #60 원문 보관 주기 시작일
+  useRawMessageCycle();
   // #93 앱을 열 때(메인 화면에 들어올 때·다시 앞으로 올 때) 쌓인 새 연락을 바로 자동 요약
   useAutoSummary();
   // 나중에 답하기 알림을 눌러 열었으면 그 대화 상세로 (#91)
   useReminderLaunch();
   return <MainTabNavigator />;
 };
-
 const MainTabNavigator = () => (
   <Tab.Navigator
     initialRouteName={DEFAULT_TAB}
