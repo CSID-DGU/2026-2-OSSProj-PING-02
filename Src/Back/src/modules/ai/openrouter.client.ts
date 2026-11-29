@@ -14,6 +14,11 @@ export class UpstreamError extends Error {
   }
 }
 
+/** 호출 한 번의 선택 사항. timeoutMs 를 주면 AI_TIMEOUT_MS 대신 그 시간만 기다린다 (말투 다시 요청의 남은 시간, #104). */
+export interface CompletionOptions {
+  timeoutMs?: number;
+}
+
 export interface Completion {
   content: string;
   usage?: { promptTokens?: number; completionTokens?: number };
@@ -37,11 +42,11 @@ export class OpenRouterClient {
     return Boolean(this.config.get<string>('ai.apiKey') && this.config.get<string>('ai.model'));
   }
 
-  async complete(messages: ChatMessage[]): Promise<Completion> {
+  async complete(messages: ChatMessage[], options: CompletionOptions = {}): Promise<Completion> {
     if (!this.isConfigured()) throw new UpstreamError('not_configured');
 
     const baseUrl = this.config.get<string>('ai.baseUrl') ?? 'https://openrouter.ai/api/v1';
-    const timeoutMs = this.config.get<number>('ai.timeoutMs') ?? AI_DEFAULTS.timeoutMs;
+    const timeoutMs = options.timeoutMs ?? this.config.get<number>('ai.timeoutMs') ?? AI_DEFAULTS.timeoutMs;
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
 

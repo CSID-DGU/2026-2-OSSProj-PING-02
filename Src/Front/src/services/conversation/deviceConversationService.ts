@@ -348,7 +348,7 @@ export const createDeviceConversationService = ({
   /**
    * 마지막 메시지 이후에 만든 AI 결과 (그 전 것은 지난 대화라 쓰지 않음).
    * 예전 형식으로 저장된 결과(#65 전, replies[{ label }])는 답장 화면에서 쓸 수 없어 없는 것으로 보고 다시 받음.
-   * relation을 주면 그 말투로 받은 결과만 (관계 칩을 바꿨거나 내가 다른 말투로 보내서 말투가 바뀌면 다시 받음, #102)
+   * relation을 주면 그 말투로 받은 결과만 (관계 칩·관계 설명을 바꿨거나 내가 다른 말투로 보내서 말투가 바뀌면 다시 받음, #102 #104)
    */
   const latestAiReply = async (key: string, lastMessageTime: number, relation?: Relation) => {
     const saved = await aiReplies.listByConversation(key);
@@ -413,11 +413,14 @@ export const createDeviceConversationService = ({
           : { sender: r.sender, text: r.text }
       );
     const chip = linked.conversation.relation;
+    // 관계 설명: 연결된 1:1은 친구 memo, 아니면 대화방 설명 (linkConversation이 채움, #104)
+    const note = linked.conversation.relationNote;
     return {
       sendable,
       messages,
       chip,
-      relation: messages.length > 0 ? relationFor(messages, chip) : undefined,
+      note,
+      relation: messages.length > 0 ? relationFor(messages, chip, note) : undefined,
     };
   };
 
@@ -475,7 +478,7 @@ export const createDeviceConversationService = ({
     const [rows, state, links] = await Promise.all([loadRows(key), readState(), friendLinks()]);
     const last = rows[rows.length - 1];
     const linked = linkOf(key, rows, state, links);
-    const { sendable, messages, chip, relation } = aiRequestOf(key, rows, linked, links);
+    const { sendable, messages, chip, note, relation } = aiRequestOf(key, rows, linked, links);
     // 지금 말투로 받은 결과만 다시 씀 (#102)
     const cached = await latestAiReply(key, last.messageTime, relation);
     if (cached) return cached;
@@ -499,7 +502,7 @@ export const createDeviceConversationService = ({
 
     const request = (async () =>
       requestAiReply(
-        { conversationId: key, messages, relation: chip, names: await namesFor(rows) },
+        { conversationId: key, messages, relation: chip, relationNote: note, names: await namesFor(rows) },
         { ai, store: aiReplies, network }
       ))();
     inFlight.set(key, request);
@@ -733,6 +736,7 @@ export const createDeviceConversationService = ({
           messages: [{ sender: last.sender || toConversation(key, rows).title, text: trimmed }],
           // 말투는 붙여 넣은 글이 아니라 그 대화로 정함 (대화방을 열 때 같은 말투라 다시 받지 않음, #102)
           relation: linked.conversation.relation,
+          relationNote: linked.conversation.relationNote,
           relationMessages: aiRequest.messages.length > 0 ? aiRequest.messages : undefined,
           names: await namesFor(rows),
         },

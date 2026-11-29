@@ -2,7 +2,7 @@ import Anthropic from '@anthropic-ai/sdk';
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { AI_DEFAULTS } from '../../config/configuration';
-import { Completion, UpstreamError, UpstreamFailure } from './openrouter.client';
+import { Completion, CompletionOptions, UpstreamError, UpstreamFailure } from './openrouter.client';
 import { ChatMessage, REPLY_JSON_SCHEMA } from './prompt.builder';
 
 type Effort = 'low' | 'medium' | 'high' | 'xhigh' | 'max';
@@ -32,14 +32,14 @@ export class AnthropicClient {
     return Boolean(this.config.get<string>('ai.anthropic.apiKey') && this.config.get<string>('ai.anthropic.model'));
   }
 
-  async complete(messages: ChatMessage[]): Promise<Completion> {
+  async complete(messages: ChatMessage[], options: CompletionOptions = {}): Promise<Completion> {
     if (!this.isConfigured()) throw new UpstreamError('not_configured');
 
     const client = new Anthropic({
       apiKey: this.config.get<string>('ai.anthropic.apiKey'),
       // 비어 있으면 SDK 기본 주소(api.anthropic.com). 테스트에서만 가짜 서버 주소를 넣는다.
       baseURL: this.config.get<string>('ai.anthropic.baseUrl') || undefined,
-      timeout: this.config.get<number>('ai.timeoutMs') ?? AI_DEFAULTS.timeoutMs,
+      timeout: options.timeoutMs ?? this.config.get<number>('ai.timeoutMs') ?? AI_DEFAULTS.timeoutMs,
       maxRetries: 0,
     });
 
@@ -82,7 +82,10 @@ export class AnthropicClient {
       // 최신 모델은 생각(thinking) 토큰도 max_tokens 에 포함되므로 OpenRouter(400)보다 넉넉히 둔다.
       max_tokens: this.config.get<number>('ai.anthropic.maxOutputTokens') ?? AI_DEFAULTS.anthropicMaxOutputTokens,
       ...(system ? { system } : {}),
-      messages: messages.filter((m) => m.role === 'user').map((m) => ({ role: 'user' as const, content: m.content })),
+      // assistant 는 말투를 다시 요청할 때(#104) 첫 응답을 이어 붙인 것이다. 순서를 그대로 둔다.
+      messages: messages
+        .filter((m): m is ChatMessage & { role: 'user' | 'assistant' } => m.role !== 'system')
+        .map((m) => ({ role: m.role, content: m.content })),
       output_config: {
         // 요약 한 줄 + 짧은 답장 3개라 깊게 생각할 필요가 없다. 낮을수록 빠르고 싸다.
         effort: EFFORTS.includes(effort as Effort) ? (effort as Effort) : 'low',
