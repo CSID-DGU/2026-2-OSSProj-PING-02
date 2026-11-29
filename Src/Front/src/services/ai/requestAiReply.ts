@@ -1,5 +1,6 @@
 import { maskPii, unmaskPii, type MaskResult } from "../../utils/masking";
 import { NETWORK_ERROR, ServiceError } from "../common";
+import type { FriendRelation } from "../conversation/types";
 import type { NetworkService } from "../network/NetworkService";
 import {
   AI_MAX_INPUT_CHARS,
@@ -11,7 +12,7 @@ import { classifyRelation, looksLikeInstitution } from "./classifyMessage";
 import { toMaskNames } from "./maskNames";
 
 // 답장 후보 만들기 전체 흐름 (Doc/AI_답장_API_명세.md 6장)
-//   1. 관계를 규칙으로 정함 (기기 안, 원문 기준)
+//   1. 말투(relation)를 규칙으로 정함 (기기 안, 원문 기준, relationFor)
 //   2. 원문을 maskPii로 가림 → mapping은 이 함수 안에서만 쓰고 버림
 //   3. 가린 문장만 서버(POST /v1/ai/reply)로 보냄
 //      결정(수락·보류·거절)이 필요한 메시지인지는 AI가 요약하면서 판단함 (앱이 정해 둔 경우만 보냄)
@@ -23,7 +24,7 @@ export interface ConversationMessage {
   /** 알림의 보낸 사람 표시 이름 */
   sender: string;
   text: string;
-  /** 내가 보낸 메시지면 true (관계·결정 판단에서 뺌) */
+  /** 내가 보낸 메시지면 true (결정 판단·상대 말투에서 빼고, 내 말투 판단에 씀) */
   fromMe?: boolean;
 }
 
@@ -33,8 +34,10 @@ export interface AiReplyInput {
   messages: ConversationMessage[];
   /** 가릴 이름: 사용자 본인·친구 이름·별명·아이디·대화방 이름. 메시지의 보낸 사람 이름은 자동으로 더함 */
   names: string[];
-  /** 친구 설정 등으로 정해 둔 관계. 없으면 규칙으로 정함 */
-  relation?: Relation;
+  /** 대화의 관계 칩 (친구와 연결된 1:1은 친구 정보 값). 직장이면 존댓말 */
+  relation?: FriendRelation;
+  /** 말투 판단에 쓸 메시지 (없으면 messages). 붙여 넣은 글만 보낼 때 그 대화의 메시지로 판단하려고 씀 */
+  relationMessages?: ConversationMessage[];
   /** 앱이 결정 여부를 이미 정한 경우만. 없으면 AI가 판단함 */
   needsDecision?: boolean;
 }
@@ -87,6 +90,27 @@ export function maskConversation(
   }
 }
 
+/**
+ * 대화 메시지와 관계 칩으로 AI에 보낼 말투를 정함 (classifyRelation 순서).
+ * 저장된 결과가 지금 말투와 같은지 볼 때도 이 함수를 씀
+ */
+export function relationFor(
+  messages: ConversationMessage[],
+  relation?: FriendRelation
+): Relation {
+  const incoming = messages.filter((m) => !m.fromMe);
+  const lastSender =
+    incoming[incoming.length - 1]?.sender ??
+    messages[messages.length - 1]?.sender ??
+    "";
+  return classifyRelation({
+    relation,
+    senderName: lastSender,
+    texts: incoming.map((m) => m.text),
+    myTexts: messages.filter((m) => m.fromMe).map((m) => m.text),
+  }).value;
+}
+
 export async function requestAiReply(
   input: AiReplyInput,
   { ai, store, network, now = Date.now, createId = defaultId }: AiReplyDeps
@@ -98,18 +122,10 @@ export async function requestAiReply(
     );
   }
 
-  const incoming = input.messages.filter((m) => !m.fromMe);
-  const incomingTexts = incoming.map((m) => m.text);
-  const lastSender =
-    incoming[incoming.length - 1]?.sender ??
-    input.messages[input.messages.length - 1]?.sender ??
-    "";
-
-  const relation = classifyRelation({
-    saved: input.relation,
-    senderName: lastSender,
-    texts: incomingTexts,
-  }).value;
+  const relation = relationFor(
+    input.relationMessages ?? input.messages,
+    input.relation
+  );
   // 보낸 사람 이름도 가린다 (성을 뺀 이름도). 단, 기관·번호 발신자 이름("국민건강보험")은 개인정보가 아니고 요약에 필요해서 둠
   const senders = input.messages
     .map((m) => m.sender)

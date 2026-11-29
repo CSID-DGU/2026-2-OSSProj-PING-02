@@ -587,3 +587,96 @@ describe("저장 횟수", () => {
     expect(stateWrites()).toBe(3);
   });
 });
+
+// #102 말투: 관계 칩·내 말투를 AI 요청에 반영하고, 말투가 바뀌면 저장된 결과를 다시 받음
+describe("답장 말투 (#102)", () => {
+  const minji: Person = {
+    id: "p-minji",
+    displayName: "민지",
+    isFriend: true,
+    frozen: false,
+    relation: "work",
+  };
+
+  const setupSpy = (rows: StoredNotification[], links?: FriendLinks) => {
+    const { ai, calls } = spyAi();
+    const storage = createMemoryStorage();
+    const service = createDeviceConversationService({
+      source: fakeSource(rows),
+      storage,
+      ai,
+      aiReplies: createKeyValueAiReplyStore(storage),
+      ...(links && { friendLinks: async () => links }),
+    });
+    return { service, calls };
+  };
+  const key = toConversationKey(KAKAO, "room-1");
+
+  test("친구와 연결된 1:1은 친구 정보의 관계 칩(직장)으로 존댓말을 보낸다", async () => {
+    const { service, calls } = setupSpy(
+      [row({ text: "내일 뭐해?" }), row({ sender: "나", fromMe: true, text: "나 집", messageTime: 2_000 }), row({ text: "그래", messageTime: 3_000 })],
+      { persons: [minji], accounts: [{ id: "name:민지", personId: "p-minji" }], analysisOff: [] }
+    );
+    await service.analyze(key);
+    expect(calls).toHaveLength(1);
+    expect(calls[0].relation).toBe("SUPERIOR");
+  });
+
+  test("관계 칩이 없으면 내가 그 대화에서 쓴 말투를 따른다", async () => {
+    const { service, calls } = setupSpy([
+      row({ sender: "서연 선배", conversationTitle: "서연 선배", text: "내일 시간 괜찮아?" }),
+      row({ sender: "나", fromMe: true, text: "응 괜찮아", messageTime: 2_000 }),
+      row({ sender: "서연 선배", conversationTitle: "서연 선배", text: "그럼 세 시", messageTime: 3_000 }),
+    ]);
+    await service.analyze(key);
+    // 상대 호칭(선배)보다 내 반말이 먼저
+    expect(calls[0].relation).toBe("FRIEND");
+  });
+
+  test("관계 칩을 바꿔 말투가 달라지면 저장된 결과를 쓰지 않고 다시 받는다", async () => {
+    const rows = [row({ text: "토요일에 뭐해?" })];
+    const { service, calls } = setupSpy(rows);
+
+    await service.analyze(key);
+    expect(calls.map(c => c.relation)).toEqual(["FRIEND"]);
+
+    // 말투가 그대로인 관계 칩(가족)이면 다시 받지 않음
+    await service.saveRelation(key, { relation: "family", note: "" });
+    expect((await service.get(key)).analysis.status).toBe("done");
+
+    await service.saveRelation(key, { relation: "work", note: "" });
+    const reopened = await service.get(key);
+    // 요약은 예전 것을 그대로 보여 주고, 상세를 열면 다시 받게 함
+    expect(reopened.analysis.summary).toBeTruthy();
+    expect(reopened.analysis.status).toBe("pending");
+    await service.analyze(key);
+    expect(calls.map(c => c.relation)).toEqual(["FRIEND", "SUPERIOR"]);
+
+    // 다시 받은 결과를 그 뒤에 씀 (추가 호출 없음)
+    expect((await service.get(key)).analysis.status).toBe("done");
+    await service.analyze(key);
+    expect(calls).toHaveLength(2);
+  });
+
+  test("말투가 바뀐 대화방은 자동 요약 대상이 된다", async () => {
+    const { service, calls } = setupSpy([row({ text: "잘 지내?", messageTime: Date.now() - 60_000 })]);
+    expect((await service.summarizePending()).sent).toBe(1);
+    expect((await service.summarizePending()).sent).toBe(0);
+
+    await service.saveRelation(key, { relation: "work", note: "" });
+    expect((await service.summarizePending()).sent).toBe(1);
+    expect(calls.map(c => c.relation)).toEqual(["FRIEND", "SUPERIOR"]);
+  });
+
+  test("붙여 넣은 글 요약은 그 대화의 말투로 받아, 대화방을 열 때 다시 받지 않는다", async () => {
+    const { service, calls } = setupSpy([
+      row({ text: "안녕하세요 공지 확인 부탁" }),
+      row({ sender: "나", fromMe: true, text: "응 볼게", messageTime: 2_000 }),
+      row({ text: "가".repeat(KAKAO_TRUNCATED_MIN_LENGTH), messageTime: 3_000 }),
+    ]);
+    await service.summarizePasted(key, "안녕하세요 전체 공지입니다");
+    expect(calls[0].relation).toBe("FRIEND");
+    expect((await service.get(key)).analysis.status).toBe("done");
+    expect(calls).toHaveLength(1);
+  });
+});

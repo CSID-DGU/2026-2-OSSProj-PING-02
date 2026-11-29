@@ -6,10 +6,11 @@ import {
   type AiReplyService,
   type AiStance,
   type AiTone,
+  type Relation,
 } from "../ai/AiReplyService";
 import type { AiReplyStore, SavedAiReply } from "../ai/AiReplyStore";
 import { classifyNeedsDecision, looksLikeInstitution } from "../ai/classifyMessage";
-import { requestAiReply, type ConversationMessage } from "../ai/requestAiReply";
+import { relationFor, requestAiReply, type ConversationMessage } from "../ai/requestAiReply";
 import { toMaskNames } from "../ai/maskNames";
 import type { NetworkService } from "../network/NetworkService";
 import type { ReminderService } from "../reminder/ReminderService";
@@ -346,11 +347,17 @@ export const createDeviceConversationService = ({
 
   /**
    * 마지막 메시지 이후에 만든 AI 결과 (그 전 것은 지난 대화라 쓰지 않음).
-   * 예전 형식으로 저장된 결과(#65 전, replies[{ label }])는 답장 화면에서 쓸 수 없어 없는 것으로 보고 다시 받음
+   * 예전 형식으로 저장된 결과(#65 전, replies[{ label }])는 답장 화면에서 쓸 수 없어 없는 것으로 보고 다시 받음.
+   * relation을 주면 그 말투로 받은 결과만 (관계 칩을 바꿨거나 내가 다른 말투로 보내서 말투가 바뀌면 다시 받음, #102)
    */
-  const latestAiReply = async (key: string, lastMessageTime: number) => {
+  const latestAiReply = async (key: string, lastMessageTime: number, relation?: Relation) => {
     const saved = await aiReplies.listByConversation(key);
-    return saved.find(r => r.createdAt >= lastMessageTime && parseAiReplyResponse(r) !== null);
+    return saved.find(
+      r =>
+        r.createdAt >= lastMessageTime &&
+        parseAiReplyResponse(r) !== null &&
+        (!relation || r.relation === relation)
+    );
   };
 
   /** AI로 보낼 대화 내용이 있는지 (안내 문구만 있거나 기관·번호 발신자면 보내지 않음) */
@@ -383,6 +390,37 @@ export const createDeviceConversationService = ({
     };
   };
 
+  /**
+   * AI로 보낼 메시지와 지금 말투. 분석을 끈 친구가 보낸 메시지(단톡)와 안내 문구는 뺌.
+   * relation은 보낼 메시지가 없으면 undefined
+   */
+  const aiRequestOf = (
+    key: string,
+    rows: StoredNotification[],
+    linked: ReturnType<typeof linkOf>,
+    links: FriendLinks
+  ) => {
+    const offSender = isOffSender(key, linked.conversation.app, links);
+    const sendable = rows.filter(r => !offSender(r));
+    // 안내 문구("사진을 보냈습니다." 등)는 대화 내용이 아니라서 AI에 보내지 않음
+    const messages: ConversationMessage[] = sendable
+      .filter(r => !r.isPlaceholder)
+      .slice(-AI_MESSAGE_LIMIT)
+      // 내 메시지는 보낸 사람 "나" + fromMe (결정 판단에서 빠지고 내 말투 판단에 씀, 내 인스타 아이디도 보내지 않음, #91)
+      .map(r =>
+        r.fromMe
+          ? { sender: "나", text: r.text, fromMe: true }
+          : { sender: r.sender, text: r.text }
+      );
+    const chip = linked.conversation.relation;
+    return {
+      sendable,
+      messages,
+      chip,
+      relation: messages.length > 0 ? relationFor(messages, chip) : undefined,
+    };
+  };
+
   const summarize = async (
     key: string,
     rows: StoredNotification[],
@@ -390,7 +428,8 @@ export const createDeviceConversationService = ({
     links: FriendLinks,
     forDetail = false
   ): Promise<ConversationSummary> => {
-    const { conversation, accountAnalysisOff } = linkOf(key, rows, state, links);
+    const linked = linkOf(key, rows, state, links);
+    const { conversation, accountAnalysisOff } = linked;
     const last = rows[rows.length - 1];
     const handledAt = Math.max(state.replied[key] ?? 0, state.checked[key] ?? 0);
     // 상대 계정의 분석을 끈 1:1은 분석하지 않음 (#88). 단톡은 그대로 (#79 #86 리뷰)
@@ -405,12 +444,14 @@ export const createDeviceConversationService = ({
         replied: (state.replied[key] ?? 0) >= last.messageTime,
       };
     }
-    const saved = await latestAiReply(key, last.messageTime);
+    // 말투가 바뀌어 다시 받아야 하는 결과도 요약은 그대로 보여 주고, 상세를 열면 다시 받음
+    const fresh = await latestAiReply(key, last.messageTime, aiRequestOf(key, rows, linked, links).relation);
+    const saved = fresh ?? (await latestAiReply(key, last.messageTime));
     const analysis: Analysis = {
       ...analyzeLocally(conversation.kind, analyzed, handledAt, saved?.summary, saved?.needsDecision),
       conversationId: key,
     };
-    if (forDetail && !saved && canAskAi(analyzed, analysis)) {
+    if (forDetail && !fresh && canAskAi(analyzed, analysis)) {
       analysis.status = "pending";
     }
     return {
@@ -433,12 +474,12 @@ export const createDeviceConversationService = ({
 
     const [rows, state, links] = await Promise.all([loadRows(key), readState(), friendLinks()]);
     const last = rows[rows.length - 1];
-    const cached = await latestAiReply(key, last.messageTime);
+    const linked = linkOf(key, rows, state, links);
+    const { sendable, messages, chip, relation } = aiRequestOf(key, rows, linked, links);
+    // 지금 말투로 받은 결과만 다시 씀 (#102)
+    const cached = await latestAiReply(key, last.messageTime, relation);
     if (cached) return cached;
     // 상대 계정의 분석을 끈 1:1은 AI로 보내지 않음, 단톡은 그 친구 메시지만 뺌 (#88)
-    const linked = linkOf(key, rows, state, links);
-    const offSender = isOffSender(key, linked.conversation.app, links);
-    const sendable = rows.filter(r => !offSender(r));
     if (linked.accountAnalysisOff || sendable.length === 0) {
       throw new ServiceError(
         CONVERSATION_ERROR_CODE.analysisOff,
@@ -449,16 +490,6 @@ export const createDeviceConversationService = ({
     const started = inFlight.get(key);
     if (started) return started;
 
-    // 안내 문구("사진을 보냈습니다." 등)는 대화 내용이 아니라서 AI에 보내지 않음
-    const messages: ConversationMessage[] = sendable
-      .filter(r => !r.isPlaceholder)
-      .slice(-AI_MESSAGE_LIMIT)
-      // 내 메시지는 보낸 사람 "나" + fromMe (관계·결정 판단에서 빠짐, 내 인스타 아이디도 보내지 않음, #91)
-      .map(r =>
-        r.fromMe
-          ? { sender: "나", text: r.text, fromMe: true }
-          : { sender: r.sender, text: r.text }
-      );
     if (messages.length === 0) {
       throw new ServiceError(
         CONVERSATION_ERROR_CODE.analysisFailed,
@@ -468,7 +499,7 @@ export const createDeviceConversationService = ({
 
     const request = (async () =>
       requestAiReply(
-        { conversationId: key, messages, names: await namesFor(rows) },
+        { conversationId: key, messages, relation: chip, names: await namesFor(rows) },
         { ai, store: aiReplies, network }
       ))();
     inFlight.set(key, request);
@@ -516,7 +547,7 @@ export const createDeviceConversationService = ({
       // (새 메시지가 오면 다시 대상)
       const handledAt = Math.max(state.replied[key] ?? 0, state.checked[key] ?? 0);
       if (handledAt >= last.messageTime || last.fromMe) continue;
-      if (await latestAiReply(key, last.messageTime)) continue;
+      if (await latestAiReply(key, last.messageTime, aiRequestOf(key, rows, linked, links).relation)) continue;
       const kind = toConversation(key, rows).kind;
       if (!canAskAi(rows, analyzeLocally(kind, rows, handledAt))) continue;
       pending.push({ key, lastTime: last.messageTime });
@@ -688,16 +719,21 @@ export const createDeviceConversationService = ({
       }
       const [rows, state, links] = await Promise.all([loadRows(key), readState(), friendLinks()]);
       const last = rows[rows.length - 1];
-      if (linkOf(key, rows, state, links).accountAnalysisOff) {
+      const linked = linkOf(key, rows, state, links);
+      if (linked.accountAnalysisOff) {
         throw new ServiceError(
           CONVERSATION_ERROR_CODE.analysisOff,
           "연락 분석을 꺼 둔 친구라 요약하지 않아요"
         );
       }
+      const aiRequest = aiRequestOf(key, rows, linked, links);
       const saved = await requestAiReply(
         {
           conversationId: key,
           messages: [{ sender: last.sender || toConversation(key, rows).title, text: trimmed }],
+          // 말투는 붙여 넣은 글이 아니라 그 대화로 정함 (대화방을 열 때 같은 말투라 다시 받지 않음, #102)
+          relation: linked.conversation.relation,
+          relationMessages: aiRequest.messages.length > 0 ? aiRequest.messages : undefined,
           names: await namesFor(rows),
         },
         { ai, store: aiReplies, network }
