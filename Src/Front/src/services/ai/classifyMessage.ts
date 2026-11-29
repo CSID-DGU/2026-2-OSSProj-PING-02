@@ -1,16 +1,19 @@
+import type { FriendRelation } from "../conversation/types";
 import type { Relation } from "./AiReplyService";
 
 // AI 답장 요청의 relation(말투)과 needsDecision(수락/거절 칸)을 기기에서 규칙으로 정함
 // 규칙은 원문(마스킹 전)을 기기 안에서만 보고, 결과(관계·불리언)만 서버로 보냄
-// 사용자가 친구별로 관계를 정해 두면 그 값이 규칙보다 먼저임 (classifyRelation의 saved)
+// 말투 결정 순서 (#102, classifyRelation): 기관 → 관계 칩 직장 → 내가 그 대화에서 쓴 말투 → 상대 호칭·존댓말 → 반말
 
 export interface RelationInput {
-  /** 친구 설정 등 사용자가 직접 정한 관계. 있으면 규칙을 보지 않음 */
-  saved?: Relation;
+  /** 대화의 관계 칩 (친구와 연결된 1:1은 친구 정보, 아니면 대화방 단위로 저장한 관계) */
+  relation?: FriendRelation;
   /** 알림의 보낸 사람 표시 이름 (예: "김민수", "박팀장님", "1588-0000", "국민건강보험") */
   senderName: string;
-  /** 보낸 사람이 쓴 최근 메시지들 (오래된 것 → 최근) */
+  /** 상대가 쓴 최근 메시지들 (오래된 것 → 최근) */
   texts: string[];
+  /** 내가 그 대화에서 보낸 메시지들 (fromMe). 단톡이면 그 단톡에서 내가 쓴 것 */
+  myTexts?: string[];
 }
 
 export interface Classified<T> {
@@ -52,14 +55,27 @@ const splitSentences = (texts: string[]) =>
     .map((s) => s.trim())
     .filter(Boolean);
 
+// 판단에 쓸 문장: 한글 음절이 있는 것만 ("ㅋㅋ", 이모티콘, 링크만 있는 문장은 말투를 알 수 없음)
+const HANGUL_SYLLABLE_RE = /[가-힣]/;
+
+/**
+ * 존댓말 끝 문장이 절반을 넘는지. 판단할 문장이 없으면 undefined
+ * @param hangulOnly 한글 음절이 없는 문장은 세지 않음 (내 말투 판단용. 상대 말투는 예전 규칙 그대로 모두 셈)
+ */
+const mostlyPolite = (texts: string[], hangulOnly: boolean): boolean | undefined => {
+  const sentences = splitSentences(texts).filter((s) => !hangulOnly || HANGUL_SYLLABLE_RE.test(s));
+  if (sentences.length === 0) return undefined;
+  const polite = sentences.filter((s) => POLITE_END_RE.test(s)).length;
+  return polite * 2 > sentences.length;
+};
+
 export function classifyRelation({
-  saved,
+  relation,
   senderName,
   texts,
+  myTexts = [],
 }: RelationInput): Classified<Relation> {
-  if (saved) {
-    return { value: saved, reason: "사용자 설정" };
-  }
+  // 1. 기관·번호 발신자·기관 문자는 관계 칩·내 말투와 상관없이 격식체
   const name = senderName.trim();
   if (NUMBER_ONLY_RE.test(name)) {
     return { value: "INSTITUTION", reason: "번호만 있는 발신자" };
@@ -70,16 +86,26 @@ export function classifyRelation({
   if (texts.some((t) => INSTITUTION_TEXT_RE.test(t))) {
     return { value: "INSTITUTION", reason: "기관·광고 문자 표현" };
   }
+  // 2. 관계 칩이 직장이면 존댓말
+  if (relation === "work") {
+    return { value: "SUPERIOR", reason: "관계 칩 직장" };
+  }
+  // 3. 내가 그 대화에서 쓰던 말투를 따름
+  const mine = mostlyPolite(myTexts, true);
+  if (mine !== undefined) {
+    return mine
+      ? { value: "SUPERIOR", reason: "내가 존댓말을 씀" }
+      : { value: "FRIEND", reason: "내가 반말을 씀" };
+  }
+  // 4. 상대 호칭·직함, 또는 상대가 존댓말을 주로 쓰면 아직 반말할 사이가 아닐 가능성이 높아 존댓말
   if (SUPERIOR_TITLE_RE.test(name)) {
     return { value: "SUPERIOR", reason: "호칭·직함" };
   }
-  // 상대가 존댓말을 주로 쓰면 아직 반말할 사이가 아닐 가능성이 높아 존댓말로 답함
-  const sentences = splitSentences(texts);
-  const polite = sentences.filter((s) => POLITE_END_RE.test(s)).length;
-  if (sentences.length > 0 && polite * 2 > sentences.length) {
+  if (mostlyPolite(texts, false)) {
     return { value: "SUPERIOR", reason: "상대가 존댓말을 씀" };
   }
-  return { value: "FRIEND", reason: "기본값(친구)" };
+  // 5. 기본 반말
+  return { value: "FRIEND", reason: "기본값(반말)" };
 }
 
 // 수락/거절을 정해야 하는 메시지의 단서. 위에서부터 먼저 맞는 것을 이유로 씀
