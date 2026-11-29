@@ -1,6 +1,8 @@
 import type { StoredNotification } from "../src/native/NotificationStore";
 import {
   createDeviceConversationService,
+  isTruncatedInNotification,
+  KAKAO_TRUNCATED_MIN_LENGTH,
   toConversationKey,
   type DeviceMessageSource,
 } from "../src/services/conversation/deviceConversationService";
@@ -347,6 +349,123 @@ describe("AI 답장 후보", () => {
   });
 });
 
+describe("내가 보낸 메시지 (#91 from_me)", () => {
+  const IG = "com.instagram.android";
+  const igRow = (over: Partial<StoredNotification>) =>
+    row({ packageName: IG, appName: "Instagram", conversationId: "t1", ...over });
+
+  test("내 메시지는 보낸 사람이 나(null)이고, 방 이름은 상대 이름", async () => {
+    const service = setup([
+      igRow({ conversationTitle: "", sender: "친구1", senderId: "ig:111", text: "토요일 어때?", messageTime: 1_000 }),
+      igRow({ conversationTitle: "", sender: "my.insta.id", fromMe: true, text: "좋아!", messageTime: 2_000 }),
+    ]);
+    const detail = await service.get(toConversationKey(IG, "t1"));
+    expect(detail.conversation.title).toBe("친구1"); // 예전에는 "my.insta.id" (내가 나에게)
+    expect(detail.messages.map(m => m.accountId)).toEqual(["ig:111", null]);
+  });
+
+  test("방 이름은 이름이 있는 가장 최근 행에서 (내 메시지 행 이름이 비어도)", async () => {
+    const service = setup([
+      igRow({ conversationTitle: "친구1", sender: "친구1", senderId: "ig:111", messageTime: 1_000 }),
+      igRow({ conversationTitle: "", sender: "my.insta.id", fromMe: true, messageTime: 2_000 }),
+    ]);
+    const [item] = await service.list();
+    expect(item.conversation.title).toBe("친구1");
+  });
+
+  test("마지막이 내 메시지면 답장한 것으로 보고 답장 필요로 표시하지 않는다", async () => {
+    const service = setup([
+      row({ text: "토요일에 볼래?", messageTime: 1_000 }),
+      row({ sender: "나", fromMe: true, text: "좋아!", messageTime: 2_000 }),
+    ]);
+    const [item] = await service.list();
+    expect(item.analysis.needsReply).toBe(false);
+    expect(item.analysis.tags).not.toContain("question");
+  });
+
+  test("내 메시지 뒤에 상대가 다시 보내면 다시 답장 필요", async () => {
+    const service = setup([
+      row({ text: "토요일에 볼래?", messageTime: 1_000 }),
+      row({ sender: "나", fromMe: true, text: "좋아!", messageTime: 2_000 }),
+      row({ text: "몇 시가 좋아?", messageTime: 3_000 }),
+    ]);
+    const [item] = await service.list();
+    expect(item.analysis.needsReply).toBe(true);
+  });
+
+  test("AI에는 내 메시지를 보낸 사람 '나'로 보낸다 (내 아이디를 보내지 않음)", async () => {
+    const { ai, calls } = spyAi();
+    const service = setup(
+      [
+        igRow({ conversationTitle: "친구1", sender: "친구1", senderId: "ig:111", text: "토요일 어때?", messageTime: 1_000 }),
+        igRow({ conversationTitle: "친구1", sender: "my.insta.id", fromMe: true, text: "좋아!", messageTime: 2_000 }),
+        igRow({ conversationTitle: "친구1", sender: "친구1", senderId: "ig:111", text: "몇 시?", messageTime: 3_000 }),
+      ],
+      ai
+    );
+    await service.analyze(toConversationKey(IG, "t1"));
+    expect(calls).toHaveLength(1);
+    expect(calls[0].text).not.toContain("my.insta.id");
+  });
+});
+
+// #91 카카오톡 잘린 메시지 판별 (실기기: 원래 104자보다 긴 메시지가 알림에는 끝 표시 없이 104자로 옴)
+describe("잘린 메시지 판별 (카카오톡)", () => {
+  const long = (n: number) => "가".repeat(n);
+
+  test.each([
+    ["기준 길이 이상", { text: long(KAKAO_TRUNCATED_MIN_LENGTH) }, true],
+    ["실기기에서 본 104자", { text: long(104) }, true],
+    ["기준보다 짧음", { text: long(KAKAO_TRUNCATED_MIN_LENGTH - 1) }, false],
+    ["짧아도 끝이 말줄임표 한 글자(…)", { text: "내일 얘기하자…" }, true],
+    ["사용자가 쓴 ...는 잘림이 아님", { text: "그래..." }, false],
+    ["내 메시지", { text: long(150), fromMe: true }, false],
+    ["안내 문구", { text: long(150), isPlaceholder: true }, false],
+    ["사진", { text: long(150), contentType: "image" as const }, false],
+    ["카카오톡이 아닌 앱", { text: long(150), packageName: "com.instagram.android" }, false],
+  ])("%s → %s", (_, over, expected) => {
+    expect(isTruncatedInNotification(row(over))).toBe(expected);
+  });
+
+  test("목록·상세의 메시지에 잘림 표시, D04 목록은 최근 순", async () => {
+    const service = setup([
+      row({ conversationId: "room-1", text: long(104), messageTime: 1_000 }),
+      row({ conversationId: "room-2", conversationTitle: "하늘", sender: "하늘", text: long(120), messageTime: 2_000 }),
+      row({ conversationId: "room-2", conversationTitle: "하늘", sender: "하늘", text: "짧은 말", messageTime: 3_000 }),
+    ]);
+    const detail = await service.get(toConversationKey(KAKAO, "room-1"));
+    expect(detail.messages[0].truncated).toBe(true);
+
+    const items = await service.listTruncated();
+    expect(items.map(i => i.conversation.title)).toEqual(["하늘", "민지"]);
+    expect(await service.listTruncated(toConversationKey(KAKAO, "room-1"))).toHaveLength(1);
+  });
+
+  test("분석을 끈 대화방은 D04 전체 목록에서 빠진다", async () => {
+    const service = setup([row({ text: long(104) })]);
+    await service.setAnalysisOffIds([toConversationKey(KAKAO, "room-1")]);
+    expect(await service.listTruncated()).toEqual([]);
+  });
+
+  test("붙여넣기로 보완하면 그 메시지는 더 이상 잘린 메시지가 아니다", async () => {
+    const service = setup([
+      row({ text: long(104), messageTime: 1_000 }),
+      row({ text: long(110), messageTime: 2_000 }),
+    ]);
+    const key = toConversationKey(KAKAO, "room-1");
+    const [first, second] = (await service.get(key)).messages;
+    await service.summarizePasted(key, "메신저에서 복사한 전체 내용", first.id);
+
+    const after = await service.get(key);
+    expect(after.messages.find(m => m.id === first.id)?.truncated).toBe(false);
+    expect(after.messages.find(m => m.id === second.id)?.truncated).toBe(true);
+
+    // messageId 없이 보완하면 그 대화의 잘린 메시지 전부
+    await service.summarizePasted(key, "전체 내용");
+    expect(await service.listTruncated(key)).toEqual([]);
+  });
+});
+
 // #86 리뷰: 관계·별/하트는 친구 정보(person) 기준, 계정 분석을 끄면 그 계정의 1:1만 빠짐
 describe("친구 정보와 연결", () => {
   const person = (over: Partial<Person> = {}): Person => ({
@@ -412,6 +531,22 @@ describe("친구 정보와 연결", () => {
     );
     expect((await service.list()).map(i => i.conversation.title)).toEqual(["동아리"]);
     expect(await service.list({ includeAnalysisOff: true })).toHaveLength(2);
+  });
+
+  test("D04 잘린 메시지 전체 목록도 분석을 끈 친구 계정의 1:1은 빼고, 연결된 친구의 관계를 쓴다", async () => {
+    const long = "가".repeat(KAKAO_TRUNCATED_MIN_LENGTH);
+    const rows = [
+      row({ text: long }),
+      row({ conversationId: "g", isGroupConversation: true, conversationTitle: "동아리", sender: "민지", text: long }),
+    ];
+    const on = setupLinked(rows, { persons: [person()], accounts: [{ id: "name:민지", personId: "p-minji" }], analysisOff: [] });
+    const direct = (await on.listTruncated()).find(i => i.conversation.kind === "direct");
+    expect(direct?.conversation).toMatchObject({ personId: "p-minji", relation: "family", favorite: true });
+
+    const off = setupLinked(rows, { persons: [person()], accounts: [{ id: "name:민지", personId: "p-minji" }], analysisOff: ["name:민지"] });
+    expect((await off.listTruncated()).map(i => i.conversation.title)).toEqual(["동아리"]);
+    // 그 대화만 볼 때(D03 안내)는 그대로
+    expect(await off.listTruncated(toConversationKey(KAKAO, "room-1"))).toHaveLength(1);
   });
 });
 

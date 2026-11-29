@@ -249,7 +249,7 @@ const DetailBody = ({ detail, onReload, onLeave }: DetailBodyProps) => {
   };
 
   // 나중에 답하기: 저장하면 시안대로 상세에 남고 토스트만 ("내일 오전 9시에 다시 알려드릴게요")
-  // TODO(네이티브): 다시 알려 줄 때 로컬 알림 예약 (지금은 저장만)
+  // 알림 예약은 deferReply 안에서 (#91 services.reminders: 대화 키·시각만, 처음이면 앱 알림 권한 팝업)
   const defer = async (remindAt: Date, label: string) => {
     setDeferSaving(true);
     try {
