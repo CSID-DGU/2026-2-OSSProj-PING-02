@@ -6,6 +6,8 @@ import type { KeyValueStorage } from "./KeyValueStorage";
 // - 로그인 전·로그아웃 뒤에는 읽으면 없음, 쓰기는 버림 (어느 사용자 것인지 알 수 없으므로)
 export interface UserScopedStorage extends KeyValueStorage {
   setUserId(userId: string | null): void;
+  // 지금 지정된 사용자 (백그라운드 자동 요약이 로그인 상태를 확인할 때, #93)
+  getUserId(): string | null;
 }
 
 export const createUserScopedStorage = (
@@ -22,6 +24,7 @@ export const createUserScopedStorage = (
     setUserId(next) {
       userId = next;
     },
+    getUserId: () => userId,
     async getItem(key) {
       const k = scoped(key);
       return k ? base.getItem(k) : null;

@@ -19,6 +19,7 @@ import {
   createMockMessengerService,
 } from "./conversation/mockConversationService";
 import { createMockFriendService } from "./friend/mockFriendService";
+import { createNotificationService } from "./notification/NotificationService";
 import { createMockNetworkService } from "./network/NetworkService";
 import {
   createMockPermissionService,
@@ -144,6 +145,9 @@ const conversation =
     : // 빈 상태·오류 확인: createMockConversationService({ empty: true }) / ({ failList: true })
       createMockConversationService();
 
+// 빈 상태·오류 확인: createMockFriendService({ empty: true }) / ({ failList: true })
+const friends = createMockFriendService();
+
 const createAuthService = () =>
   httpClient
     ? createHttpAuthService(httpClient)
@@ -167,8 +171,7 @@ export const services = {
   messenger: isMessengerAvailable()
     ? createDeviceMessengerService(Messenger)
     : createMockMessengerService(),
-  // 빈 상태·오류 확인: createMockFriendService({ empty: true }) / ({ failList: true })
-  friends: createMockFriendService(),
+  friends,
   // 07 캘린더 일정 (#80): 사용자별 암호화 저장소에 저장 (백엔드에 일정 API 없음) + 친구 생일
   // 친구·연락은 부를 때 services에서 찾음 (테스트·개발 옵션으로 바꿔 끼워도 같이 따라감)
   calendar: createCalendarService({
@@ -178,6 +181,12 @@ export const services = {
       get: (id: string): Promise<ConversationDetail> =>
         services.conversation.get(id),
     },
+  }),
+  // C09 알림 센터 (#61): 연락·친구 정보로 만든 알림 + 읽음 기록(사용자별 저장소)
+  notifications: createNotificationService({
+    conversation,
+    friends,
+    storage: userStorage,
   }),
   storage,
   userStorage,
@@ -212,8 +221,10 @@ export * from "./network/NetworkService";
 export * from "./contacts/ContactsService";
 export * from "./conversation/types";
 export * from "./conversation/ConversationService";
+export * from "./conversation/autoSummary";
 export * from "./collection/CollectionService";
 export * from "./friend/FriendService";
+export * from "./notification/NotificationService";
 export * from "./storage/KeyValueStorage";
 export * from "./storage/userScopedStorage";
 export * from "./ai/AiReplyService";

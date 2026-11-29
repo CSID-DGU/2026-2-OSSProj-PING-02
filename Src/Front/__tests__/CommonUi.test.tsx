@@ -8,6 +8,7 @@ import { ToastProvider, useToast } from "../src/core/ui/toast";
 import { Switch, SwitchRow } from "../src/core/ui/switch";
 import { UnderlineTabs } from "../src/core/ui/tabs";
 import { TextArea } from "../src/core/ui/field";
+import { Checkbox } from "../src/core/ui/checkbox";
 import {
   Calendar,
   DateTimeSheet,
@@ -112,6 +113,49 @@ describe("Switch", () => {
     await pressByRole(root, "switch", "단독");
     expect(states()).toEqual([true, true]);
     unmount();
+  });
+});
+
+describe("Checkbox", () => {
+  test("기본은 체크박스로 읽고, accessibilityRole=\"radio\"면 선택 상태를 라디오로 알린다", async () => {
+    const Box = ({ role }: { role?: "checkbox" | "radio" }) => {
+      const [checked, setChecked] = useState(false);
+      return (
+        <Checkbox
+          label={role ?? "기본"}
+          checked={checked}
+          onChange={setChecked}
+          accessibilityRole={role}
+        />
+      );
+    };
+    const { root, unmount } = await render(
+      <>
+        <Box />
+        <Box role="radio" />
+      </>
+    );
+    const node = (role: string, label: string) =>
+      root
+        .findAll(
+          n =>
+            n.props.accessibilityRole === role &&
+            typeof n.props.onPress === "function" &&
+            findText(n, label).length > 0
+        )
+        .at(-1)!;
+
+    await pressByRole(root, "checkbox", "기본");
+    expect(node("checkbox", "기본").props.accessibilityState).toEqual({
+      checked: true,
+      disabled: false,
+    });
+    await pressByRole(root, "radio", "radio");
+    expect(node("radio", "radio").props.accessibilityState).toEqual({
+      selected: true,
+      disabled: false,
+    });
+    await ReactTestRenderer.act(async () => unmount());
   });
 });
 
@@ -293,6 +337,36 @@ describe("DateTimeSheet", () => {
     await pressByRole(root, "button", "2026년 11월 27일 금요일");
     await press(root, "11월 27일 금요일 오전 9시에 다시 알려주기");
     expect(onConfirm).toHaveBeenCalledWith(new Date(2026, 10, 27, 9));
+    unmount();
+  });
+
+  test("최소 시각보다 이른 시간 칩과 확인 버튼은 막힌다", async () => {
+    const onConfirm = jest.fn();
+    const { root, unmount } = await render(
+      <DateTimeSheet
+        visible
+        onClose={() => {}}
+        onConfirm={onConfirm}
+        initialValue={new Date(2026, 0, 15, 9)}
+        minDateTime={new Date(2026, 0, 15, 15)}
+        timePresets={[9 * 60, 18 * 60]}
+      />
+    );
+    const chip = (label: string) =>
+      byRole(root, "radio").find(n => findText(n, label).length > 0)!;
+    const confirm = () =>
+      byRole(root, "button").find(
+        n => findText(n, "1월 15일 목요일 오전 9시 선택하기").length > 0
+      );
+    expect(chip("오전 9시").props.accessibilityState).toMatchObject({ disabled: true });
+    expect(chip("오후 6시").props.accessibilityState).toMatchObject({ disabled: false });
+    expect(confirm()?.props.accessibilityState).toMatchObject({ disabled: true });
+
+    // 다음 날이면 오전 9시도 고를 수 있음
+    await pressByRole(root, "button", "2026년 1월 16일 금요일");
+    expect(chip("오전 9시").props.accessibilityState).toMatchObject({ disabled: false });
+    await press(root, "1월 16일 금요일 오전 9시 선택하기");
+    expect(onConfirm).toHaveBeenCalledWith(new Date(2026, 0, 16, 9));
     unmount();
   });
 
