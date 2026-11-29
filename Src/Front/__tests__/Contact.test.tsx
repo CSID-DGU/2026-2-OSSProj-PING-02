@@ -594,12 +594,13 @@ describe("05 연락 D03 상세·답장", () => {
     expect(all.map(i => i.conversation.title)).toContain("하늘");
   });
 
-  test("관련 일정 탭은 빈 상태만 (일정 추가 없음)", async () => {
+  // 일정 목록·새 일정 발견은 __tests__/Calendar.test.tsx "05 연락 D03 관련 일정"
+  test("관련 일정 탭: 일정이 없으면 빈 상태 + 일정 추가", async () => {
     const root = await openDetail("준호");
     await pressByRole(root, "tab", "관련 일정");
     await waitForText(root, "아직 연결된 일정이 없어요");
     expect(findText(root, "아직 지난 일정이 없어요").length).toBe(1);
-    expect(findText(root, "일정 추가").length).toBe(0);
+    expect(findText(root, "일정 추가").length).toBe(1);
   });
 
   test("나중에 답하기 시트: 기본 내일, 1주일 뒤로 미루면 상세에 남고 토스트, 미뤄둔 답장 탭에 보인다", async () => {

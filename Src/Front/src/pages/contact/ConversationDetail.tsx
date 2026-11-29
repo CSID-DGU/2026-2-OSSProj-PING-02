@@ -1,6 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { BackHandler, ScrollView, StyleSheet } from "react-native";
-import { useFocusEffect, useRoute, type RouteProp } from "@react-navigation/native";
+import {
+  useFocusEffect,
+  useRoute,
+  type RouteProp,
+} from "@react-navigation/native";
 import styled from "styled-components/native";
 import { Dialog } from "@core/ui/dialog";
 import { UnderlineTabs } from "@core/ui/tabs";
@@ -13,9 +17,9 @@ import RelationTab from "@components/contact/RelationTab";
 import ReplySection, {
   type ReplySendKind,
 } from "@components/contact/ReplySection";
-import ScheduleEmpty from "@components/contact/ScheduleEmpty";
 import SendMessengerDialog from "@components/contact/SendMessengerDialog";
 import SummaryBlock from "@components/contact/SummaryBlock";
+import ConversationSchedule from "@components/calendar/ConversationSchedule";
 import TabScreen from "@components/main/TabScreen";
 import { accountLabelOf, RELATION_OPTIONS } from "@constants/contact";
 import { useAuthNavigation } from "@hooks/useAuthNavigation";
@@ -78,14 +82,19 @@ const messengerDialogTitle = (kind: ReplySendKind) =>
 const ConversationDetail = () => {
   const navigation = useAuthNavigation();
   const { params } = useRoute<RouteProp<AppParamList, "ConversationDetail">>();
-  const { conversationId } = params;
+  const { conversationId, startReply = false } = params;
   const { state, retry, reload } = useConversationDetail(conversationId);
 
   const goBack = () => navigation.goBack();
 
   if (state.status !== "ready") {
     return (
-      <TabScreen title="연락" onBack={goBack} divider={false} background="surface">
+      <TabScreen
+        title="연락"
+        onBack={goBack}
+        divider={false}
+        background="surface"
+      >
         <LoadState
           status={state.status}
           loadingLabel="연락을 불러오는 중"
@@ -100,6 +109,7 @@ const ConversationDetail = () => {
     <DetailBody
       key={conversationId}
       detail={state.detail}
+      startReply={startReply}
       onReload={reload}
       onLeave={goBack}
     />
@@ -108,11 +118,17 @@ const ConversationDetail = () => {
 
 interface DetailBodyProps {
   detail: Detail;
+  startReply: boolean;
   onReload: () => void;
   onLeave: () => void;
 }
 
-const DetailBody = ({ detail, onReload, onLeave }: DetailBodyProps) => {
+const DetailBody = ({
+  detail,
+  startReply,
+  onReload,
+  onLeave,
+}: DetailBodyProps) => {
   const navigation = useAuthNavigation();
   const toast = useToast();
   const replyConfirm = useReplyConfirm();
@@ -127,13 +143,15 @@ const DetailBody = ({ detail, onReload, onLeave }: DetailBodyProps) => {
   const [deferOpen, setDeferOpen] = useState(false);
   const [deferSaving, setDeferSaving] = useState(false);
   const sending = useRef(false);
+  // 관련 일정 탭 안 일정 상세가 열려 있으면 뒤로가기를 그쪽이 처리
+  const scheduleBack = useRef<(() => boolean) | null>(null);
 
   // 알림의 바로 답장을 쓸 수 있는지 (보내기 팝업 종류)
   useEffect(() => {
     let alive = true;
     services.messenger
       .canReplyDirectly(conversation.id)
-      .then(value => alive && setDirect(value))
+      .then((value) => alive && setDirect(value))
       .catch(() => {});
     return () => {
       alive = false;
@@ -146,13 +164,22 @@ const DetailBody = ({ detail, onReload, onLeave }: DetailBodyProps) => {
     startWithWrite: mode === "write",
   });
 
+  // 07 캘린더 F02 "답장 보내기"로 왔으면 답장하기를 바로 시작 (처음 한 번만)
+  // 직접 쓰기 모드면 이미 작성 상자부터라 그대로
+  const autoStarted = useRef(false);
+  useEffect(() => {
+    if (!startReply || autoStarted.current) return;
+    autoStarted.current = true;
+    if (flow.step.kind === "start") flow.start();
+  }, [startReply, flow]);
+
   // 1:1 친구: 전화번호·생일·연결된 메신저 (TODO(06 친구): 기기 연락처와 연결)
   useEffect(() => {
     if (group || !conversation.personId) return;
     let alive = true;
     services.friends
       .get(conversation.personId)
-      .then(friend => {
+      .then((friend) => {
         if (!alive) return;
         const apps = appsOf(friend.accounts);
         setContact({
@@ -170,12 +197,17 @@ const DetailBody = ({ detail, onReload, onLeave }: DetailBodyProps) => {
   // 앱바 ←와 안드로이드 뒤로가기가 같은 동작: 답장 단계를 한 단계씩 되돌리고, 첫 단계면 나감
   const back = () => {
     if (tab === "recent" && flow.back()) return;
+    if (tab === "schedule" && scheduleBack.current?.()) return;
     onLeave();
   };
   useFocusEffect(
     useCallback(() => {
       const sub = BackHandler.addEventListener("hardwareBackPress", () =>
-        tab === "recent" ? flow.back() : false
+        tab === "recent"
+          ? flow.back()
+          : tab === "schedule"
+          ? scheduleBack.current?.() ?? false
+          : false
       );
       return () => sub.remove();
     }, [tab, flow])
@@ -267,9 +299,9 @@ const DetailBody = ({ detail, onReload, onLeave }: DetailBodyProps) => {
   };
 
   const relationLabel = RELATION_OPTIONS.find(
-    o => o.value === conversation.relation
+    (o) => o.value === conversation.relation
   )?.label;
-  const truncated = messages.some(m => m.truncated);
+  const truncated = messages.some((m) => m.truncated);
   const summaryBody =
     analysis.status === "done" && analysis.summary
       ? analysis.summary
@@ -278,18 +310,21 @@ const DetailBody = ({ detail, onReload, onLeave }: DetailBodyProps) => {
       : lastMessage.text;
 
   // D05: 나를 언급한 메시지 (없으면 "나를 언급한 질문은 없어요", 디자이너 확인)
-  const mentions = messages.filter(m =>
+  const mentions = messages.filter((m) =>
     analysis.highlightedMessageIds.includes(m.id)
   );
-  const mentionBody = mentions.map(m => `${m.senderName}: ${m.text}`).join("\n");
+  const mentionBody = mentions
+    .map((m) => `${m.senderName}: ${m.text}`)
+    .join("\n");
   const replyNeeded = group && analysis.needsReply && mentions.length > 0;
 
   // D03 메시지 카드의 계정 이름 (Figma Frame 68): 상대가 보낸 마지막 메시지의 계정
   // TODO(06 친구): "최근 대화"를 계정별로 나누기 (같은 사람의 인스타 계정이 2개면 대화창 2개).
   //   친구 데이터(person·account)를 연락과 합친 뒤에 함
   const counterpart =
-    [...messages].reverse().find(m => m.accountId !== null) ?? lastMessage;
-  const accountLabel = accountLabelOf(conversation.app, counterpart) || conversation.title;
+    [...messages].reverse().find((m) => m.accountId !== null) ?? lastMessage;
+  const accountLabel =
+    accountLabelOf(conversation.app, counterpart) || conversation.title;
   const lastMention = mentions.at(-1);
 
   return (
@@ -306,7 +341,10 @@ const DetailBody = ({ detail, onReload, onLeave }: DetailBodyProps) => {
             contact={
               group
                 ? undefined
-                : { phone: contact?.phone ?? null, birthday: contact?.birthday ?? null }
+                : {
+                    phone: contact?.phone ?? null,
+                    birthday: contact?.birthday ?? null,
+                  }
             }
           />
         </Top>
@@ -317,7 +355,12 @@ const DetailBody = ({ detail, onReload, onLeave }: DetailBodyProps) => {
         {tab === "relation" && (
           <RelationTab conversation={conversation} onSaved={onReload} />
         )}
-        {tab === "schedule" && <ScheduleEmpty name={conversation.title} />}
+        {tab === "schedule" && (
+          <ConversationSchedule
+            conversation={conversation}
+            backRef={scheduleBack}
+          />
+        )}
         {tab === "recent" && (
           <>
             {truncated && (
@@ -402,7 +445,9 @@ const DetailBody = ({ detail, onReload, onLeave }: DetailBodyProps) => {
               <ReplySection
                 flow={flow}
                 mode={mode}
-                startLabel={replyNeeded ? "답장 필요 건에 답장하기" : "답장 추천 받기"}
+                startLabel={
+                  replyNeeded ? "답장 필요 건에 답장하기" : "답장 추천 받기"
+                }
                 onDefer={() => setDeferOpen(true)}
                 onCopy={copy}
                 onSend={send}

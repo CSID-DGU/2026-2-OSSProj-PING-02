@@ -172,7 +172,14 @@
 
 ## 다음 작업
 
-- **대기: #91 실기기 네이티브 기능** `feat/#91-native` (worktree `C:\dev\ping-native`, #77 위, push 완료 560632c). 끝난 것: 클립보드 읽기·바로 답장·나중에 답하기 알림·카톡 잘린 메시지 판별·인스타 from_me(알림 DB v7). 11-29 origin/main(#85·#94·#96·#97, #86) merge 완료: D04 잘린 메시지 목록도 분석 끈 친구 계정의 1:1은 빼고 친구 정보(관계·별)를 씀(#86 mock과 같게), #97 `updateState`(바뀐 게 없으면 안 씀)를 그대로 쓰고, #96 자동 요약은 마지막이 내 메시지(from_me)인 대화도 보내지 않음. PR 본문은 써 둠 → main 기준으로 올리기. 남은 것: 실기기 확인(PR 본문 목록), 카톡 기준 길이 99·100·101·150자 샘플로 다시 맞추기
+- 진행: **07 캘린더** `feat/#80-calendar` (PR #92, worktree `C:\dev\ping-calendar`, 시안 `docs/figma/calendar`). F01 월 화면·F02 일정 상세(수정·삭제)·F03 새 일정 추가·인원 설정 시트, 홈 다가오는 일정, **05 연락 D03 관련 일정 탭**(`ConversationSchedule`: 새 일정 발견 카드 → 채운 새 일정 추가 시트/무시, 다가오는·지난(연도별) 일정 + 연결된 친구 생일, 카드는 탭 안 일정 상세, "+ 일정 추가"는 그 사람을 인원으로·인원은 한 줄 요약) 완료. 남은 것: 머지
+  - 데이터(팀 확정): 백엔드에 일정 API가 없어 `services.calendar`가 사용자별 암호화 저장소(`userStorage`)에 저장. 친구 생일은 `services.friends`의 생일로 만든 읽기 전용 일정(연도가 없어 "생일"만, #79가 실제 데이터가 되면 따라감). 새 일정 발견은 `findEventsInMessages`(기기 안 규칙, `TODO(AI 일정)`: AI 응답에 일정이 생기면 이 함수만 교체)
+  - 점 색 토큰 `eventOccasion` #295CB8 · `eventBirthday` #E2425C · `eventOther` = brandSprout (팀 확정). 직접 추가한 일정 종류는 제목 낱말로(`eventKindOf`)
+  - core 변경(PR에 적기): `Calendar` size="month"·marks, 아이콘 `PlusIcon` (`AvatarDefaultIcon`·`SearchIcon`·`CloseIcon`은 #86에 같은 정의가 들어가 main 것을 씀), 색 토큰 3개
+  - #77 머지 뒤 맞춘 것: F01 앱바 구분선 없음·흰 바탕, F02 앱바 가운데 제목, F02 "답장 보내기" → `ConversationDetail` `startReply`로 답장하기 바로 시작, 인원 설정 "!"(`isMustCare`)
+  - Figma와 다르게 간 부분(PR에 적기): 탭 첫 화면 뒤로가기 화살표 없음, + 버튼을 일정이 있는 날에도 보여 줌, "일정 삭제" 텍스트 버튼 + 확인 팝업, 생일 일정 "22살 생일" 대신 "생일"
+
+- 머지됨: **#91 실기기 네이티브 기능** (PR #98) `feat/#91-native` (worktree `C:\dev\ping-native`, #77 위, push 완료 560632c). 끝난 것: 클립보드 읽기·바로 답장·나중에 답하기 알림·카톡 잘린 메시지 판별·인스타 from_me(알림 DB v7). 11-29 origin/main(#85·#94·#96·#97, #86) merge 완료: D04 잘린 메시지 목록도 분석 끈 친구 계정의 1:1은 빼고 친구 정보(관계·별)를 씀(#86 mock과 같게), #97 `updateState`(바뀐 게 없으면 안 씀)를 그대로 쓰고, #96 자동 요약은 마지막이 내 메시지(from_me)인 대화도 보내지 않음. PR 본문은 써 둠 → main 기준으로 올리기. 남은 것: 실기기 확인(PR 본문 목록), 카톡 기준 길이 99·100·101·150자 샘플로 다시 맞추기
 - 머지됨: **06 친구 최종 시안 반영** `feat/#79-friends` → PR #86 (분석 끈 1:1을 원문 ">"로 열 때 AI 요약 막기·단톡에서 분석 끈 친구 메시지 빼기는 real-friends PR에서)
 - 머지됨: **온보딩 07~09 연락처** (PR #87) `feat/#59-onboarding-contacts` (worktree `C:\dev\ping-59`). 07 연락처 책 그림·08 불러오는 중(막대가 천천히 차다가 다 받으면 꽉 채우고 09, 실패하면 이 화면에 Notice + 다시 불러오기, 실패 때만 화살표)·09 친구 선택(검색은 목록만 거름, 전체 선택은 전체 기준, 0명이면 저장 비활성 + 아래 건너뛰기, 연락처가 없으면 예전 안내 유지). 아이콘(`SearchIcon`·`AvatarDefaultIcon` 등 6개)·`FriendAvatar`는 #79와 같은 코드. 남은 것: 실기기 APK로 시안 비교
 - 머지됨: **온보딩 최종 시안 반영 + AI 모델·배터리 단계 제거** `feat/#59-onboarding` (PR #76, squash). 03·04·05·06·06-1·10·11·11-1·12. 11은 공통 `TextArea`(core/ui/field) 사용, 칩은 여러 개 선택 + "직접 입력"을 고르면 입력칸, 비어 있으면 저장하기도 11-1 시트

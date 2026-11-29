@@ -520,3 +520,15 @@ export const CopyIcon = ({
     />
   </Svg>
 );
+
+// 캘린더 F01 + 버튼, 05 연락 D03 "+ 일정 추가" (Figma에 SVG가 없어 획으로 그림, TODO(에셋))
+export const PlusIcon = ({ size = 24, color = colors.textPrimary }: IconProps) => (
+  <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+    <Path
+      d="M12 4V20M4 12H20"
+      stroke={color}
+      strokeWidth={2}
+      strokeLinecap="round"
+    />
+  </Svg>
+);
