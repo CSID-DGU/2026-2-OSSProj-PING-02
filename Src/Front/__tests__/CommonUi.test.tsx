@@ -8,6 +8,7 @@ import { ToastProvider, useToast } from "../src/core/ui/toast";
 import { Switch, SwitchRow } from "../src/core/ui/switch";
 import { UnderlineTabs } from "../src/core/ui/tabs";
 import { TextArea } from "../src/core/ui/field";
+import { Checkbox } from "../src/core/ui/checkbox";
 import {
   Calendar,
   DateTimeSheet,
@@ -112,6 +113,49 @@ describe("Switch", () => {
     await pressByRole(root, "switch", "단독");
     expect(states()).toEqual([true, true]);
     unmount();
+  });
+});
+
+describe("Checkbox", () => {
+  test("기본은 체크박스로 읽고, accessibilityRole=\"radio\"면 선택 상태를 라디오로 알린다", async () => {
+    const Box = ({ role }: { role?: "checkbox" | "radio" }) => {
+      const [checked, setChecked] = useState(false);
+      return (
+        <Checkbox
+          label={role ?? "기본"}
+          checked={checked}
+          onChange={setChecked}
+          accessibilityRole={role}
+        />
+      );
+    };
+    const { root, unmount } = await render(
+      <>
+        <Box />
+        <Box role="radio" />
+      </>
+    );
+    const node = (role: string, label: string) =>
+      root
+        .findAll(
+          n =>
+            n.props.accessibilityRole === role &&
+            typeof n.props.onPress === "function" &&
+            findText(n, label).length > 0
+        )
+        .at(-1)!;
+
+    await pressByRole(root, "checkbox", "기본");
+    expect(node("checkbox", "기본").props.accessibilityState).toEqual({
+      checked: true,
+      disabled: false,
+    });
+    await pressByRole(root, "radio", "radio");
+    expect(node("radio", "radio").props.accessibilityState).toEqual({
+      selected: true,
+      disabled: false,
+    });
+    await ReactTestRenderer.act(async () => unmount());
   });
 });
 
