@@ -87,8 +87,16 @@
 - 개발 옵션 (services/index.ts): 권한 `DEV_PERMISSION_SCENARIO = "deny"`로 거부 흐름, 네트워크 `"none"`(오프라인이면 AI 답장을 부르지 않음)
 - 온보딩 단계는 `constants/onboarding.ts`의 `ONBOARDING_STEPS`. 없어진 단계(#59: `ModelDownload`·`BatteryOptimization`)가 저장돼 있으면 `resolveSavedStep`이 그다음 단계로 이어 줌
 - **연락 데이터는 기기 알림(로컬 DB)**: `services/conversation/deviceConversationService.ts`가 Kotlin 알림 수집 모듈(#42)의 메시지로 연락 목록·상세를 만듦. 네이티브 모듈이 없으면(Jest) mock을 씀. 화면만 작업하면서 예시 대화를 보려면 `services/index.ts`의 `USE_DEVICE_CONVERSATIONS = false` (커밋 전에 되돌리기)
-  - 목록 분석(질문·멘션·답장 필요)은 기기 안 규칙만. **AI는 대화방을 열 때 그 방 하나만 한 번** 부르고 결과를 저장해 답장 화면에서 다시 씀. 기관·번호 발신자, 안내 문구(`isPlaceholder`)만 있는 대화는 보내지 않음
-  - 기기에 데이터를 쌓으려면 개발용 `NotificationDebug` 화면에서 알림 접근 허용 + 수집 앱 선택
+  - 목록 분석(질문·멘션·답장 필요)은 기기 안 규칙만. AI 결과는 대화방마다 한 번 받아 저장해 답장 화면에서 다시 씀. 기관·번호 발신자, 안내 문구(`isPlaceholder`)만 있는 대화는 보내지 않음
+  - **새 연락 자동 요약 (#93, 팀 확정)**: 대화방을 열기 전에 미리 AI 요약·답장 후보를 받아 둠 (`ConversationService.summarizePending`, `services/conversation/autoSummary.ts`)
+    - 백그라운드: 알림 리스너가 새 메시지를 저장하면 1시간 묶음 시작 → 1시간이 되면(그사이 메시지는 같은 묶음) `AutoSummaryScheduler`가 `AutoSummaryTaskService`(Headless JS `MalssiatAutoSummary`, `index.js`)를 띄움. 화면이 없으면 저장 토큰으로 세션을 복구해 `userStorage`·마스킹 이름을 맞춘 뒤 보냄
+    - 앱을 열 때: 1시간이 안 됐어도 바로 (`useAutoSummary`, `MainTabs`에 들어올 때·다시 앞으로 올 때)
+    - 대상: 마지막 메시지 뒤 AI 결과가 없는 대화방, 최근 연락부터 한 번에 최대 8개(`AUTO_SUMMARY_MAX`, 서버 분당 10회 아래), 마지막 메시지가 7일 안, 답장·확인 뒤 새 메시지가 없는 대화와 분석을 끈 대화방(#77 D02)은 뺌. 429·오프라인이면 멈추고 다음 차례에. 결과가 저장되면 `onChange`로 목록이 다시 읽음
+    - 백그라운드 서비스 시작이 막히면(Android 8+ 제한) 그 묶음은 건너뛰고 앱을 열 때 보냄
+    - TODO: 분석을 끈 친구(#79)는 머지 후 빼기, AI 전송 동의(`AI_TRANSFER`) 확인은 지금처럼 아직 없음
+    - 아직 보내지 못한 대화방은 예전처럼 대화방을 열 때 보냄
+  - **자동 갱신 (#71)**: 알림 리스너가 새 메시지를 저장하면 `NotificationEvents` → `NotificationStoreModule`이 JS 이벤트(`malssiat.notificationsSaved`, 내용 없음)를 보냄 → `ConversationService.onChange` → `useConversations`가 화면이 보이는 동안 0.5초 안의 이벤트를 묶어 다시 읽음. 앱이 앞으로 올 때도 다시 읽음. 로딩 표시 없이 내용만 바뀌고 AI는 부르지 않음. 연락 탭 목록은 `maintainVisibleContentPosition`으로 보던 자리 유지. 당겨서 새로고침은 없음
+  - **알림 수집 켜기 (#83)**: 알림 리스너는 알림 접근 허용 + 수집 앱 목록(`services.collection`, 네이티브 `MonitoredAppsStore`)에 있는 앱만 저장. 온보딩 04가 알림 접근 설정을 실제로 열고(`devicePermissionService`의 `notificationListener`), 05 연동 앱이 수집 목록이 됨(`collectPackagesFor`, 문자는 삼성·Google 메시지 둘 다). `OnboardingProvider`가 진행 상황을 읽을 때·연동 앱을 바꿀 때 맞추고(연동 앱이 비면 그대로), 로그인하지 않은 상태면 비움(쌓인 알림은 그대로). 개발용 `NotificationDebug` 화면에서 직접 바꿀 수도 있음(다음 로그인 때 연동 앱 기준으로 다시 맞춰짐)
   - 알림 DB는 SQLCipher로 암호화돼 있음 (암호는 Android Keystore로 감싸 보관, 예전 평문 DB는 처음 열 때 옮김). DB는 다시 열 수 없는 게 확실할 때(키 없음·영구 무효·AEADBadTag, SQLITE_NOTADB·CORRUPT)만 지우고, 일시적인 실패는 지우지 않고 다시 시도. 메시지는 보관 기간(기본 30일)이 지나면 지움 → `NotificationStore.get/setRetentionDays`. 자세한 내용은 README "알림 수집"
 - 연락 mock (`services/conversation`): 목록 `{ empty: true }` / `{ failList: true }`, 메신저 `createMockMessengerService({ directReplyIds, failSend })`. 바로 답장 가능한 대화는 `mockConversationData.ts`의 `DIRECT_REPLY_IDS` (하늘·대학교 친구들은 불가)
 - **기기 저장소 (앱을 껐다 켜도 남음)**: `services.storage`는 keychain 암호화 저장소(`storage/secureKeyValueStorage.ts`, 키마다 한 칸, 모드별 `malssiat.kv.mock|http.<키>`). 새 패키지·네이티브 빌드 없음
