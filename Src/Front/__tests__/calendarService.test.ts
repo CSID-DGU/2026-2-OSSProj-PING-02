@@ -179,6 +179,15 @@ describe("CalendarService", () => {
     // 원문 대화의 관련 일정
     const related = await service.listForConversation("c1");
     expect(related.map(e => e.title)).toEqual(["박소현 청모"]);
+    // 연결된 친구가 있으면 그 친구 생일도 (다른 친구 생일은 안 나옴)
+    const withFriend = await service.listForConversation("c1", "p1");
+    expect(withFriend.map(e => e.title)).toEqual([
+      "이채은 생일", // 2025-12-31
+      "박소현 청모", // 2026-11-29
+      "이채은 생일", // 2026-12-31
+      "이채은 생일", // 2027-12-31
+    ]);
+    expect(await service.listForConversation("c1", "nobody")).toHaveLength(1);
   });
 
   test("없는 일정은 EVENT_NOT_FOUND", async () => {

@@ -55,7 +55,7 @@ beforeEach(async () => {
   );
   // 일정은 사용자별 저장소(user.{id}.calendar.*)에 있음 → 테스트마다 비움
   await Promise.all(
-    Object.values(CALENDAR_STORAGE_KEYS).map(key =>
+    Object.values(CALENDAR_STORAGE_KEYS).map((key) =>
       services.storage.removeItem(`user.${USER_ID}.${key}`)
     )
   );
@@ -64,13 +64,14 @@ beforeEach(async () => {
 });
 
 afterEach(() => {
+  jest.restoreAllMocks();
   jest.useRealTimers();
 });
 
 const start = async () => {
   const root = await renderApp();
   await waitUntil(
-    () => root.findAll(n => n.props.accessibilityRole === "tab").length > 0,
+    () => root.findAll((n) => n.props.accessibilityRole === "tab").length > 0,
     "탭바 표시"
   );
   return root;
@@ -93,7 +94,7 @@ const openCalendar = async (root: Instance) => {
 
 const dayButton = (root: Instance, label: string) =>
   root.find(
-    n =>
+    (n) =>
       n.props.accessibilityRole === "button" &&
       typeof n.props.onPress === "function" &&
       String(n.props.accessibilityLabel).startsWith(label)
@@ -117,19 +118,21 @@ describe("07 캘린더 F01", () => {
     expect(findText(root, "김서연 선배 생일").length).toBeGreaterThan(0);
 
     // 일정이 있는 날은 라벨에 "일정 있음" (점)
-    expect(dayButton(root, "2026년 11월 29일").props.accessibilityLabel).toContain(
-      "일정 있음"
-    );
-    expect(dayButton(root, "2026년 11월 23일").props.accessibilityLabel).not.toContain(
-      "일정 있음"
-    );
+    expect(
+      dayButton(root, "2026년 11월 29일").props.accessibilityLabel
+    ).toContain("일정 있음");
+    expect(
+      dayButton(root, "2026년 11월 23일").props.accessibilityLabel
+    ).not.toContain("일정 있음");
 
     // 다른 날을 고르면 빈 상태 문구
     await pressByRole(root, "button", "2026년 11월 23일 월요일");
     await waitForText(root, "11월 23일 월요일");
     expect(
-      findText(root, "아직 일정이 없어요.\n오른쪽 아래 + 버튼으로 일정을 추가해 보세요.")
-        .length
+      findText(
+        root,
+        "아직 일정이 없어요.\n오른쪽 아래 + 버튼으로 일정을 추가해 보세요."
+      ).length
     ).toBe(1);
   });
 
@@ -154,7 +157,7 @@ describe("07 캘린더 F01", () => {
     await waitUntil(
       () =>
         root.findAll(
-          n =>
+          (n) =>
             n.props.accessibilityRole === "checkbox" &&
             String(n.props.accessibilityLabel).startsWith("민지")
         ).length > 0,
@@ -173,7 +176,7 @@ describe("07 캘린더 F01", () => {
     await waitForText(root, "일정을 등록했어요");
     await waitForText(root, "스터디 모임");
     const saved = await services.calendar.list();
-    expect(saved.find(e => e.title === "스터디 모임")).toMatchObject({
+    expect(saved.find((e) => e.title === "스터디 모임")).toMatchObject({
       kind: "other",
       people: [{ id: "minji", name: "민지" }],
     });
@@ -186,7 +189,11 @@ describe("07 캘린더 F02 일정 상세", () => {
     await addEvent({ title: "박하늘 결혼식", place: "신라호텔 영빈관" });
     await openCalendar(root);
     await waitForText(root, "박하늘 결혼식");
-    await pressByRole(root, "button", "11월 22일 박하늘 결혼식, 일요일 오후 1시 신라호텔 영빈관");
+    await pressByRole(
+      root,
+      "button",
+      "11월 22일 박하늘 결혼식, 일요일 오후 1시 신라호텔 영빈관"
+    );
 
     await waitForText(root, "일정 상세");
     expect(findText(root, "2026.11.22 오후 1시").length).toBe(1);
@@ -199,8 +206,8 @@ describe("07 캘린더 F02 일정 상세", () => {
     await type(root, "일정 제목", "박하늘 결혼식 (2부)");
     await press(root, "저장하기");
     await waitForText(root, "일정을 저장했어요");
-    const mine = (await services.calendar.list()).filter(e => !e.readOnly);
-    expect(mine.map(e => e.title)).toEqual(["박하늘 결혼식 (2부)"]);
+    const mine = (await services.calendar.list()).filter((e) => !e.readOnly);
+    expect(mine.map((e) => e.title)).toEqual(["박하늘 결혼식 (2부)"]);
 
     // 수정 중 뒤로가기는 보기로 돌아감
     await press(root, "수정하기");
@@ -265,5 +272,131 @@ describe("04 홈 다가오는 일정", () => {
     await openCalendar(root);
     await pressByRole(root, "tab", "홈");
     await waitForText(root, "박소현 청모");
+  });
+});
+
+describe("05 연락 D03 관련 일정", () => {
+  const openSchedule = async (root?: Instance) => {
+    root = root ?? (await start());
+    await pressByRole(root, "tab", "연락");
+    await waitForText(root, "민지");
+    await pressByRole(root, "button", "민지");
+    await waitForText(root, "최근 연락");
+    await pressByRole(root, "tab", "관련 일정");
+    return root;
+  };
+
+  test("다가오는 일정·지난 일정(연도별)에 이 대화 일정과 친구 생일, 카드를 누르면 탭 안 일정 상세", async () => {
+    const root = await start();
+    await addEvent({
+      title: "민지 모임",
+      date: new Date(2026, 10, 29, 13).toISOString(),
+      place: "충무로역 4번 출구",
+      people: [{ id: "minji", name: "민지" }],
+    });
+    // 다른 사람 일정은 안 나옴
+    await addEvent({
+      title: "서연 선배 점심",
+      people: [{ id: "seoyeon", name: "서연 선배" }],
+    });
+    await openSchedule(root);
+    await waitForText(root, "민지 모임");
+    expect(findText(root, "서연 선배 점심").length).toBe(0);
+    // 민지 생일 05-18: 다가오는 2027 + 지난 2026·2025
+    expect(findText(root, "민지 생일").length).toBe(3);
+    expect(findText(root, "2026").length).toBe(1);
+    expect(findText(root, "2025").length).toBe(1);
+    expect(findText(root, "아직 연결된 일정이 없어요").length).toBe(0);
+
+    await pressByRole(
+      root,
+      "button",
+      "11월 29일 민지 모임, 일요일 오후 1시 충무로역 4번 출구"
+    );
+    await waitForText(root, "일정 상세");
+    // 연락 화면을 떠나지 않음 (프로필·탭 그대로)
+    expect(findText(root, "최근 연락").length).toBeGreaterThan(0);
+    await press(root, "수정하기");
+    await waitForText(root, "수정 완료 하기");
+    // 수정 중 뒤로가기 → 보기, 한 번 더 → 목록, 한 번 더 → 연락 목록
+    await pressBack();
+    await waitForText(root, "수정하기");
+    await pressBack();
+    await waitForText(root, "다가오는 일정");
+    expect(findText(root, "일정 상세").length).toBe(0);
+    // 연락 목록으로 (홈 탭에도 "다가오는 일정"이 있어 탭 이름으로 확인)
+    await pressBack();
+    await waitForNoText(root, "관련 일정");
+  });
+
+  test("일정이 없으면 빈 상태, + 일정 추가는 이 사람을 인원으로 한 시트 (인원은 한 줄 요약)", async () => {
+    services.friends = createMockFriendService({ empty: true, latency: 20 });
+    const root = await openSchedule();
+    await waitForText(root, "아직 연결된 일정이 없어요");
+    expect(findText(root, "아직 지난 일정이 없어요").length).toBe(1);
+
+    await pressByRole(root, "button", "일정 추가");
+    await waitForText(root, "새 일정 추가");
+    await waitForText(root, "민지님과 연결");
+    expect(findText(root, "변경").length).toBe(1);
+  });
+
+  test("새 일정 발견: 일정에 추가 → 찾은 내용으로 채운 시트 → 추가하면 카드가 사라지고 다가오는 일정에", async () => {
+    const suggestion = {
+      key: "minji:minji-m1",
+      title: "박소현 청모",
+      date: new Date(2026, 10, 29, 13).toISOString(),
+      allDay: false,
+      place: "충무로역 4번 출구",
+      kind: "occasion" as const,
+      source: { conversationId: "minji", messageId: "minji-m1" },
+    };
+    jest
+      .spyOn(services.calendar, "findSuggestions")
+      .mockImplementation(async (id) => {
+        const stored = await services.calendar.listForConversation(id);
+        return stored.some((e) => e.source?.messageId === "minji-m1")
+          ? []
+          : [suggestion];
+      });
+    const root = await openSchedule();
+    await waitForText(root, "새 일정이 발견됐어요 !");
+    expect(findText(root, "11월 29일 일요일 오후 1시").length).toBe(1);
+
+    await pressByRole(root, "button", "박소현 청모 일정에 추가");
+    await waitForText(root, "새 일정 추가");
+    await waitForText(root, "2026.11.29 오후 1시");
+    await waitForText(root, "민지님과 연결");
+    await press(root, "추가하기");
+    await waitForText(root, "일정을 등록했어요");
+    await waitForNoText(root, "새 일정이 발견됐어요 !");
+    await waitForText(root, "박소현 청모");
+
+    const saved = await services.calendar.listForConversation("minji");
+    expect(saved[0]).toMatchObject({
+      title: "박소현 청모",
+      place: "충무로역 4번 출구",
+      people: [{ id: "minji", name: "민지" }],
+      source: suggestion.source,
+    });
+  });
+
+  test("새 일정 발견: 무시하면 카드가 사라지고 다시 안 보이게 저장", async () => {
+    const dismiss = jest.spyOn(services.calendar, "dismissSuggestion");
+    jest.spyOn(services.calendar, "findSuggestions").mockResolvedValue([
+      {
+        key: "minji:minji-m1",
+        title: "박소현 청모",
+        date: new Date(2026, 10, 29).toISOString(),
+        allDay: true,
+        kind: "occasion",
+        source: { conversationId: "minji", messageId: "minji-m1" },
+      },
+    ]);
+    const root = await openSchedule();
+    await waitForText(root, "새 일정이 발견됐어요 !");
+    await pressByRole(root, "button", "박소현 청모 무시");
+    await waitForNoText(root, "새 일정이 발견됐어요 !");
+    expect(dismiss).toHaveBeenCalledWith("minji:minji-m1");
   });
 });
