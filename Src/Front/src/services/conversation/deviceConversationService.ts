@@ -11,16 +11,19 @@ import type { AiReplyStore, SavedAiReply } from "../ai/AiReplyStore";
 import { classifyNeedsDecision, looksLikeInstitution } from "../ai/classifyMessage";
 import { requestAiReply, type ConversationMessage } from "../ai/requestAiReply";
 import type { NetworkService } from "../network/NetworkService";
+import type { FriendLinks } from "../friend/FriendService";
+import { loadFriendLinks, type FriendLinksSource } from "../friend/friendLinks";
 import type { KeyValueStorage } from "../storage/KeyValueStorage";
 import {
   CONVERSATION_ERROR_CODE,
   type AutoSummaryResult,
   type ConversationService,
 } from "./ConversationService";
+import { linkConversation } from "./personLink";
 import type {
   Analysis,
   AnalysisTag,
-  ContactRelation,
+  FriendRelation,
   Conversation,
   ConversationDetail,
   ConversationSummary,
@@ -104,6 +107,8 @@ export interface DeviceConversationDeps {
   network?: NetworkService;
   /** 가릴 이름 (사용자 본인·친구 이름·별명). 보낸 사람 이름은 requestAiReply가 자동으로 더함 */
   getMaskNames?: () => Promise<string[]>;
+  /** 친구 정보(관계·별/하트·분석 끈 계정, #86 리뷰). 기본은 services.friends (friendLinks) */
+  friendLinks?: FriendLinksSource;
 }
 
 interface StoredState {
@@ -115,7 +120,7 @@ interface StoredState {
   /** 05 연락 D02에서 분석을 끈 대화방 id. 목록·홈에서 빠짐 */
   analysisOff: string[];
   /** 05 연락 D03 관계 탭에서 저장한 관계 종류·설명 */
-  relations: Record<string, { relation: ContactRelation; note: string }>;
+  relations: Record<string, { relation: FriendRelation; note: string }>;
 }
 
 const emptyState = (): StoredState => ({
@@ -232,6 +237,7 @@ export const createDeviceConversationService = ({
   aiReplies,
   network,
   getMaskNames = async () => [],
+  friendLinks = loadFriendLinks,
 }: DeviceConversationDeps): ConversationService => {
   const readState = async (): Promise<StoredState> => {
     const raw = await storage.getItem(STATE_KEY);
@@ -279,20 +285,23 @@ export const createDeviceConversationService = ({
    *   상세 화면이 analyze를 한 번 부르게 함 (= 대화방을 열 때만 AI 호출).
    *   목록은 항상 "done"이라 목록을 보는 것만으로는 아무것도 보내지 않음.
    */
+  // 친구와 연결된 1:1은 person의 관계·별/하트, 아니면 대화방 단위로 저장한 관계 (#86 리뷰)
+  const linkOf = (key: string, rows: StoredNotification[], state: StoredState, links: FriendLinks) =>
+    linkConversation(
+      toConversation(key, rows),
+      rows.map(r => toMessage(key, r).accountId),
+      links,
+      state.relations[key]
+    );
+
   const summarize = async (
     key: string,
     rows: StoredNotification[],
     state: StoredState,
+    links: FriendLinks,
     forDetail = false
   ): Promise<ConversationSummary> => {
-    const savedRelation = state.relations[key];
-    const conversation: Conversation = {
-      ...toConversation(key, rows),
-      ...(savedRelation && {
-        relation: savedRelation.relation,
-        relationNote: savedRelation.note,
-      }),
-    };
+    const { conversation, accountAnalysisOff } = linkOf(key, rows, state, links);
     const last = rows[rows.length - 1];
     const handledAt = Math.max(state.replied[key] ?? 0, state.checked[key] ?? 0);
     const saved = await latestAiReply(key, last.messageTime);
@@ -305,6 +314,7 @@ export const createDeviceConversationService = ({
     }
     return {
       conversation,
+      accountAnalysisOff,
       lastMessage: toMessage(key, last),
       analysis,
       deferred: state.deferred[key],
@@ -373,12 +383,13 @@ export const createDeviceConversationService = ({
 
   /** 자동 요약에서 보낼 대화방: AI로 보낼 내용이 있고 마지막 메시지 이후 결과가 없는 것, 최근 연락부터 */
   const pendingKeys = async () => {
-    const [groups, state] = await Promise.all([loadGroups(), readState()]);
+    const [groups, state, links] = await Promise.all([loadGroups(), readState(), friendLinks()]);
     const since = Date.now() - AUTO_SUMMARY_DAYS * 24 * 60 * 60_000;
     const pending: { key: string; lastTime: number }[] = [];
     for (const [key, rows] of groups) {
-            // 분석을 끈 대화방(05 연락 D02)은 보내지 않음
+      // 분석을 끈 대화방(05 연락 D02)과 분석을 끈 친구 계정의 1:1(06 E03)은 보내지 않음
       if (state.analysisOff.includes(key)) continue;
+      if (linkOf(key, rows, state, links).accountAnalysisOff) continue;
       const last = rows[rows.length - 1];
       if (last.messageTime < since) continue;
       // 마지막 메시지 뒤에 답장했거나 확인만 한 대화는 보내지 않음 (새 메시지가 오면 다시 대상)
@@ -387,7 +398,6 @@ export const createDeviceConversationService = ({
       if (await latestAiReply(key, last.messageTime)) continue;
       const kind = toConversation(key, rows).kind;
       if (!canAskAi(rows, analyzeLocally(kind, rows, handledAt))) continue;
-      // TODO(#79 머지 후): 분석을 끈 친구(E03)는 빼기
       pending.push({ key, lastTime: last.messageTime });
     }
     return pending.sort((a, b) => b.lastTime - a.lastTime).map(p => p.key);
@@ -406,12 +416,16 @@ export const createDeviceConversationService = ({
       };
     },
     async list({ includeAnalysisOff = false } = {}) {
-      const [all, state] = await Promise.all([loadGroups(), readState()]);
+      const [all, state, links] = await Promise.all([loadGroups(), readState(), friendLinks()]);
+      // 분석: 대화방(D02)과 상대 계정(06 E03)이 모두 켜져 있을 때만
       const groups = includeAnalysisOff
         ? all
-        : all.filter(([key]) => !state.analysisOff.includes(key));
+        : all.filter(
+            ([key, rows]) =>
+              !state.analysisOff.includes(key) && !linkOf(key, rows, state, links).accountAnalysisOff
+          );
       const summaries = await Promise.all(
-        groups.map(([key, rows]) => summarize(key, rows, state))
+        groups.map(([key, rows]) => summarize(key, rows, state, links))
       );
       return summaries.sort((a, b) =>
         b.conversation.lastMessageAt.localeCompare(a.conversation.lastMessageAt)
@@ -436,9 +450,9 @@ export const createDeviceConversationService = ({
     },
 
     async get(key) {
-      const [rows, state] = await Promise.all([loadRows(key), readState()]);
+      const [rows, state, links] = await Promise.all([loadRows(key), readState(), friendLinks()]);
       const detail: ConversationDetail = {
-        ...(await summarize(key, rows, state, true)),
+        ...(await summarize(key, rows, state, links, true)),
         messages: rows.map(r => toMessage(key, r)),
         // TODO(캘린더): 메시지에서 일정 뽑기
         events: [],
