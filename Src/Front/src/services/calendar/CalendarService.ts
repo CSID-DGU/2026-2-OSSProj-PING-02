@@ -23,7 +23,11 @@ export interface CalendarService {
   update(id: string, input: EventInput): Promise<CalendarEvent>;
   remove(id: string): Promise<void>;
   // 05 연락 D03 관련 일정: 그 대화에서 찾았거나 그 사람이 인원에 있는 일정
-  listForConversation(conversationId: string): Promise<CalendarEvent[]>;
+  // + personId(연결된 친구)가 있으면 그 친구 생일 (날짜순)
+  listForConversation(
+    conversationId: string,
+    personId?: string
+  ): Promise<CalendarEvent[]>;
   // 05 연락 D03 "새 일정이 발견됐어요": 아직 추가·무시하지 않은 것만
   findSuggestions(conversationId: string): Promise<EventSuggestion[]>;
   dismissSuggestion(key: string): Promise<void>;
@@ -82,9 +86,10 @@ export const createCalendarService = ({
   const readDismissed = () =>
     readJson<string[]>(storage, CALENDAR_STORAGE_KEYS.dismissed, []);
 
-  // 친구 생일 → 일정 (친구 정보를 못 읽어도 저장한 일정은 보여 줌)
-  const birthdays = async (): Promise<CalendarEvent[]> => {
-    const list = await friends.list().catch(() => []);
+  // 친구 생일 → 일정 (친구 정보를 못 읽어도 저장한 일정은 보여 줌). personId가 있으면 그 친구만
+  const birthdays = async (personId?: string): Promise<CalendarEvent[]> => {
+    const all = await friends.list().catch(() => []);
+    const list = personId ? all.filter(f => f.person.id === personId) : all;
     const year = now().getFullYear();
     const stamp = new Date(0).toISOString();
     return list.flatMap(({ person }) => {
@@ -177,14 +182,17 @@ export const createCalendarService = ({
       await writeEvents(events);
     },
 
-    async listForConversation(conversationId) {
-      return (await readEvents())
-        .filter(
-          e =>
-            e.source?.conversationId === conversationId ||
-            e.people.some(p => p.id === conversationId)
-        )
-        .sort(byDate);
+    async listForConversation(conversationId, personId) {
+      const [stored, born] = await Promise.all([
+        readEvents(),
+        personId ? birthdays(personId) : Promise.resolve([]),
+      ]);
+      const related = stored.filter(
+        e =>
+          e.source?.conversationId === conversationId ||
+          e.people.some(p => p.id === conversationId)
+      );
+      return [...related, ...born].sort(byDate);
     },
 
     async findSuggestions(conversationId) {

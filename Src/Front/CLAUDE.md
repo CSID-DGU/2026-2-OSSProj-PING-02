@@ -158,18 +158,11 @@
 
 ## 다음 작업
 
-- **내일 할 일 (순서대로)**
-  1. **Figma 맞추기**
-     - #79 친구: 하위 탭 라벨 위치, 관계 설명 글자, 연결 해지 글자색, 상태 칩 색 토큰
-     - #59·#77·#80에서 시안 색을 "가장 가까운 토큰"으로 대체한 곳 다시 확인 (남은 TODO "디자이너 확인 필요" 목록·코드의 `TODO(Figma 스타일 확인)`)
-  2. **전체 합친 테스트 APK**: 로컬 브랜치 `test/all-in-one`에 열린 브랜치(#77·#79·#80 등)를 모두 merge → `cd android && ./gradlew assembleRelease` → 실기기 테스트 (push하지 않는 로컬 확인용. 에뮬레이터는 PC 메모리 부족으로 쓰지 않음)
-  3. **#77 머지 뒤 캘린더 D03 관련 일정 탭**: `feat/#80-calendar`에 main merge → 아래 "07 캘린더" 남은 것·"#77 머지 뒤 할 것" 반영
-
-- 진행: **07 캘린더** `feat/#80-calendar` (worktree `C:\dev\ping-calendar`, 시안 `docs/figma/calendar`). 끝난 것: F01 월 화면·F02 일정 상세(수정·삭제)·F03 새 일정 추가·인원 설정 시트, 홈 다가오는 일정 연결. 남은 것: **05 연락 D03 관련 일정 탭**(다가오는/지난 일정, "+ 일정 추가", "새 일정이 발견됐어요" 카드)은 #77 머지 뒤 main을 merge해서 붙이기 (서비스 `listForConversation`·`findSuggestions`·`dismissSuggestion`, 컴포넌트 `EventCard tone="dark"`·`NewEventSheet initialPeople`는 준비됨)
+- 진행: **07 캘린더** `feat/#80-calendar` (PR #92, worktree `C:\dev\ping-calendar`, 시안 `docs/figma/calendar`). F01 월 화면·F02 일정 상세(수정·삭제)·F03 새 일정 추가·인원 설정 시트, 홈 다가오는 일정, **05 연락 D03 관련 일정 탭**(`ConversationSchedule`: 새 일정 발견 카드 → 채운 새 일정 추가 시트/무시, 다가오는·지난(연도별) 일정 + 연결된 친구 생일, 카드는 탭 안 일정 상세, "+ 일정 추가"는 그 사람을 인원으로·인원은 한 줄 요약) 완료. 남은 것: 머지
   - 데이터(팀 확정): 백엔드에 일정 API가 없어 `services.calendar`가 사용자별 암호화 저장소(`userStorage`)에 저장. 친구 생일은 `services.friends`의 생일로 만든 읽기 전용 일정(연도가 없어 "생일"만, #79가 실제 데이터가 되면 따라감). 새 일정 발견은 `findEventsInMessages`(기기 안 규칙, `TODO(AI 일정)`: AI 응답에 일정이 생기면 이 함수만 교체)
   - 점 색 토큰 `eventOccasion` #295CB8 · `eventBirthday` #E2425C · `eventOther` = brandSprout (팀 확정). 직접 추가한 일정 종류는 제목 낱말로(`eventKindOf`)
   - core 변경(PR에 적기): `Calendar` size="month"·marks, 아이콘 `PlusIcon` + `AvatarDefaultIcon`·`SearchIcon`·`CloseIcon`(#79와 같은 정의, 머지할 때 한쪽만 남기기), 색 토큰 3개
-  - #77 머지 뒤 할 것: 캘린더 `TabScreen divider={false} background="surface"`, 일정 상세 앱바를 `TabScreen onBack`으로, "답장 보내기"는 연락 상세에서 답장하기 바로 시작, 인원 설정 "!"는 `isMustCare`
+  - #77 머지 뒤 맞춘 것: F01 앱바 구분선 없음·흰 바탕, F02 앱바 가운데 제목, F02 "답장 보내기" → `ConversationDetail` `startReply`로 답장하기 바로 시작, 인원 설정 "!"(`isMustCare`)
   - Figma와 다르게 간 부분(PR에 적기): 탭 첫 화면 뒤로가기 화살표 없음, + 버튼을 일정이 있는 날에도 보여 줌, "일정 삭제" 텍스트 버튼 + 확인 팝업, 생일 일정 "22살 생일" 대신 "생일"
 
 - **2026-11-29 상태 (내일 이어서)**
