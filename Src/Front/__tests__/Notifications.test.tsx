@@ -92,6 +92,7 @@ const friend = (
   person: { id, displayName: id, isFriend, frozen: false },
   accounts: [],
   lastContactAt,
+  attention: false,
 });
 
 const setup = ({
@@ -372,6 +373,22 @@ describe("C09 알림 센터 화면", () => {
       n => n.props.accessibilityValue?.text === "안 읽음" && typeof n.type === "string"
     ).length;
     expect(unreadAfter).toBe(unreadBefore - 1);
+  });
+
+  test("새 친구 카드를 누르면 친구 탭의 NEW 탭으로 (#79)", async () => {
+    const root = await renderApp();
+    await waitForText(root, "오늘은 어떻게 도와드릴까요?");
+    await pressByRole(root, "button", "알림");
+    await waitUntil(
+      () => root.findAll(n => typeof n.props.children === "string" && n.props.children.startsWith("새로운 발신자")).length > 0,
+      "새 친구 알림"
+    );
+    const text = root.find(
+      n => typeof n.type === "string" && typeof n.props.children === "string" && n.props.children.startsWith("새로운 발신자")
+    ).props.children as string;
+    await press(root, text);
+    await waitUntil(() => selectedTab(root).includes("NEW"), "NEW 탭");
+    expect(selectedTab(root)).toEqual(expect.arrayContaining(["친구", "NEW"]));
   });
 
   test("모두 읽으면 🔔 점이 사라짐", async () => {

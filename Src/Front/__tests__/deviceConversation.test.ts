@@ -14,6 +14,8 @@ import {
   type SavedAiReply,
 } from "../src/services";
 import { createMemoryStorage } from "../src/services/storage/memoryStorage";
+import type { FriendLinks } from "../src/services/friend/FriendService";
+import type { Person } from "../src/services/conversation/types";
 
 // 알림 수집 모듈이 로컬 DB에 저장한 메시지로 연락 화면 데이터를 만드는 서비스 테스트
 
@@ -461,6 +463,90 @@ describe("잘린 메시지 판별 (카카오톡)", () => {
     // messageId 없이 보완하면 그 대화의 잘린 메시지 전부
     await service.summarizePasted(key, "전체 내용");
     expect(await service.listTruncated(key)).toEqual([]);
+  });
+});
+
+// #86 리뷰: 관계·별/하트는 친구 정보(person) 기준, 계정 분석을 끄면 그 계정의 1:1만 빠짐
+describe("친구 정보와 연결", () => {
+  const person = (over: Partial<Person> = {}): Person => ({
+    id: "p-minji",
+    displayName: "민지",
+    isFriend: true,
+    frozen: false,
+    relation: "family",
+    favorite: true,
+    memo: "대학교 친구",
+    ...over,
+  });
+
+  const setupLinked = (rows: StoredNotification[], links: FriendLinks) => {
+    const storage = createMemoryStorage();
+    return createDeviceConversationService({
+      source: fakeSource(rows),
+      storage,
+      ai: createMockAiReplyService(),
+      aiReplies: createKeyValueAiReplyStore(storage),
+      friendLinks: async () => links,
+    });
+  };
+
+  test("친구 계정과 연결된 1:1은 person의 관계·별/하트·관계 설명을 쓴다", async () => {
+    const service = setupLinked([row({})], {
+      persons: [person()],
+      accounts: [{ id: "name:민지", personId: "p-minji" }],
+      analysisOff: [],
+    });
+    const [item] = await service.list();
+    expect(item.conversation).toMatchObject({
+      personId: "p-minji",
+      relation: "family",
+      favorite: true,
+      relationNote: "대학교 친구",
+    });
+  });
+
+  test("연결이 없는 대화·단톡은 대화방 단위로 저장한 관계를 쓴다", async () => {
+    const service = setupLinked(
+      [
+        row({}),
+        row({ conversationId: "g", isGroupConversation: true, conversationTitle: "동아리", sender: "민지" }),
+      ],
+      // 민지 계정이 친구와 연결돼 있어도 단톡은 대화방 관계
+      { persons: [person()], accounts: [{ id: "name:민지", personId: "p-minji" }], analysisOff: [] }
+    );
+    const group = toConversationKey(KAKAO, "g");
+    await service.saveRelation(group, { relation: "work", note: "동아리 운영진" });
+    const detail = await service.get(group);
+    expect(detail.conversation).toMatchObject({ relation: "work", relationNote: "동아리 운영진" });
+    expect(detail.conversation.favorite).toBeUndefined();
+  });
+
+  test("계정 분석을 끄면 그 계정의 1:1만 목록에서 빠진다", async () => {
+    const service = setupLinked(
+      [
+        row({}),
+        row({ conversationId: "g", isGroupConversation: true, conversationTitle: "동아리", sender: "민지" }),
+      ],
+      { persons: [person()], accounts: [{ id: "name:민지", personId: "p-minji" }], analysisOff: ["name:민지"] }
+    );
+    expect((await service.list()).map(i => i.conversation.title)).toEqual(["동아리"]);
+    expect(await service.list({ includeAnalysisOff: true })).toHaveLength(2);
+  });
+
+  test("D04 잘린 메시지 전체 목록도 분석을 끈 친구 계정의 1:1은 빼고, 연결된 친구의 관계를 쓴다", async () => {
+    const long = "가".repeat(KAKAO_TRUNCATED_MIN_LENGTH);
+    const rows = [
+      row({ text: long }),
+      row({ conversationId: "g", isGroupConversation: true, conversationTitle: "동아리", sender: "민지", text: long }),
+    ];
+    const on = setupLinked(rows, { persons: [person()], accounts: [{ id: "name:민지", personId: "p-minji" }], analysisOff: [] });
+    const direct = (await on.listTruncated()).find(i => i.conversation.kind === "direct");
+    expect(direct?.conversation).toMatchObject({ personId: "p-minji", relation: "family", favorite: true });
+
+    const off = setupLinked(rows, { persons: [person()], accounts: [{ id: "name:민지", personId: "p-minji" }], analysisOff: ["name:민지"] });
+    expect((await off.listTruncated()).map(i => i.conversation.title)).toEqual(["동아리"]);
+    // 그 대화만 볼 때(D03 안내)는 그대로
+    expect(await off.listTruncated(toConversationKey(KAKAO, "room-1"))).toHaveLength(1);
   });
 });
 

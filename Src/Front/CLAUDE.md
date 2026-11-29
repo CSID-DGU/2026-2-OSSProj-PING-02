@@ -78,6 +78,8 @@
 
 ## 데이터
 
+- **관계·별/하트·분석 끄기 (#86 리뷰, 팀 결정)**: 관계 타입은 `FriendRelation` 하나(예전 `ContactRelation` 합침). 친구(person)와 연결된 1:1은 person의 relation·favorite·memo가 기준이고 D03 관계 탭도 `services.friends.updateInfo`로 저장. 연결이 없는 대화(단톡·기관·아직 연결 안 된 기기 대화)만 대화방 단위 관계(`services.conversation.saveRelation`). 연결은 상대 계정(메시지 accountId)의 personId → 대화의 personId 순 (`services/conversation/personLink.ts`). 분석은 대화방(D02)과 상대 계정(06 E03)이 모두 켜져 있을 때만, 계정을 끄면 그 계정의 1:1만 빠짐(단톡 그대로). D02에서는 그 1:1이 체크 해제·누를 수 없음 + "친구 설정에서 분석을 껐어요"(`TODO(Figma 문구 확인)`, captionQuick), 전체 선택·저장은 그 줄의 대화방 설정을 그대로 둠. 연락 서비스는 `friendLinks`(index.ts가 `services.friends.getLinks`로 연결)로 읽어서 친구에서 바꾸면 바로 반영
+
 - [src/services/index.ts](src/services/index.ts)가 교체 지점: 인터페이스 + mock. 실제 API·네이티브 모듈이 준비되면 여기만 바꿈
 - mock 테스트 계정: **아이디 `malssiat` / 비밀번호 `abcd1234`** (이메일 `demo@malssiat.app`), 인증 코드 `123456`
 - 인증 API: [src/services/config.ts](src/services/config.ts) 한 곳에서 설정. 모드는 빌드별: **release 빌드는 항상 `http`(실서버)**, 테스트(jest)는 항상 `mock`, debug 빌드는 `DEV_API_MODE`(기본·커밋은 `"mock"`, 실서버로 확인할 때만 `"http"`). 팀 테스트용 APK: `cd android && ./gradlew assembleRelease` → `android/app/build/outputs/apk/release/app-release.apk` (Metro 없이 실행, debug 키 서명). `baseUrl`은 실서버 `https://malssiat-api.koreacentral.cloudapp.azure.com/v1`. `AUTH_FEATURES`(`emailVerification` false: 백엔드에 없음·화면 숨김 / `accountRecovery` true). 기준 문서는 백엔드 main의 `Doc/API_목록.md`
@@ -146,7 +148,9 @@
 - #59 공통 칩(`ChoiceGroup` chip)을 온보딩 11·02-4 시안 값으로 바꿈 (높이 28 · 바탕 seed100 · 테두리 brown700 · 가로 3 세로 4 · 글자 `captionChip` 10/13.5). 연락 말투·미루기·필터 칩도 같이 바뀜. 터치 영역은 세로로만 48dp
 - #59 글자 크기는 PNG로 재지 말고 Figma 텍스트 스타일 이름으로 확인 (06·10·11·12 반영 완료)
 - 04 연락: 앱바 햄버거·프로필 생략, "Label" 자리는 화면 이름, ○/● 카드는 `RadioCard`(Card 조합), 09-C는 ○ 3줄+버튼 2개 → 안내 줄 + ○ 2개 + 버튼 1개로 합침, 09-C 질문 있을 때 제목·설명(임시), 10 "복사하고 메신저 열기" 추가, 08 "친구 정보 보기" 텍스트 버튼 추가
-- 05 친구: 14 "연결된 계정" 카드(합치기·따로 보기)·얼려두기 버튼, 15 "직접 쓰기" 버튼, 15 두 번째 후보 "연락이 늦었어…" → 사과 없는 문장으로 바꿈, 16(잘린 메시지) "{앱} 열어서 복사하기" 추가, 관계 메모·생일 편집 시안 없음
+- 05 친구: 15 "직접 쓰기" 버튼, 15 두 번째 후보 "연락이 늦었어…" → 사과 없는 문장으로 바꿈, 16(잘린 메시지) "{앱} 열어서 복사하기" 추가 (#79에서 예전 14 상세의 합치기·따로 보기 카드·얼려두기·생일은 화면에서 뺌, 서비스는 남김)
+- #79 06 친구 시안 없는 부분(제안 확인받음): E02 "새 친구 추가하기" → 친구로 등록 후 기본 정보, "다른 친구에게 연결하기"·시트 "다른 친구에게 연결" → E04-1 시트, "연결 해지하기" → 확인 팝업 후 NEW로(계정 하나면 비활성), "연결 안 됨" 앱 줄 → 다른 NEW의 그 앱 계정 연결(시트 제목 "{앱} 계정 연결" 임시), "연결이 필요한 계정" 후보 줄 모양, 원문 ">" → 최근 대화(08), 원문 없을 때 문구, 상세 검색창 → 목록 검색칸 포커스, E04 "다른 사람이에요"는 다시 묻지 않음("모르겠어요"·X는 다음에 다시), E04 팝업은 공통 Dialog 배치와 달라 Modal + Button 조합(`components/friend/SameNamePopup`)
+- #79 상태 칩 색(토큰에 없음): 연결 안 됨 → `backgroundSubtle`/`textPrimary`, 연락처 기반 → `surfaceBrown`/`textSecondary`
 - 인증(백엔드 기준): 01-3 이메일 칸 도움말 "찾기에 쓰여요", 01-4 아이디 찾기는 이메일만 받고 메일로 아이디(다이얼로그에 아이디 표시 안 함), 01-5 비밀번호 찾기는 임시 비밀번호 대신 코드 + 새 비밀번호 2단계
 
 팀 결정 필요
@@ -168,7 +172,8 @@
 
 ## 다음 작업
 
-- **대기: #91 실기기 네이티브 기능** `feat/#91-native` (worktree `C:\dev\ping-native`, #77 위, push 완료 560632c). 끝난 것: 클립보드 읽기·바로 답장·나중에 답하기 알림·카톡 잘린 메시지 판별·인스타 from_me(알림 DB v7). 11-29 origin/main(#85·#94·#96·#97) merge 완료: #97 `updateState`(바뀐 게 없으면 안 씀)를 그대로 쓰고, #96 자동 요약은 마지막이 내 메시지(from_me)인 대화도 보내지 않음. PR 본문은 써 둠 → main 기준으로 올리기. 남은 것: 실기기 확인(PR 본문 목록), 카톡 기준 길이 99·100·101·150자 샘플로 다시 맞추기
+- **대기: #91 실기기 네이티브 기능** `feat/#91-native` (worktree `C:\dev\ping-native`, #77 위, push 완료 560632c). 끝난 것: 클립보드 읽기·바로 답장·나중에 답하기 알림·카톡 잘린 메시지 판별·인스타 from_me(알림 DB v7). 11-29 origin/main(#85·#94·#96·#97, #86) merge 완료: D04 잘린 메시지 목록도 분석 끈 친구 계정의 1:1은 빼고 친구 정보(관계·별)를 씀(#86 mock과 같게), #97 `updateState`(바뀐 게 없으면 안 씀)를 그대로 쓰고, #96 자동 요약은 마지막이 내 메시지(from_me)인 대화도 보내지 않음. PR 본문은 써 둠 → main 기준으로 올리기. 남은 것: 실기기 확인(PR 본문 목록), 카톡 기준 길이 99·100·101·150자 샘플로 다시 맞추기
+- 머지됨: **06 친구 최종 시안 반영** `feat/#79-friends` → PR #86 (분석 끈 1:1을 원문 ">"로 열 때 AI 요약 막기·단톡에서 분석 끈 친구 메시지 빼기는 real-friends PR에서)
 - **2026-11-29 상태 (내일 이어서)**
   - **push 대기 (로컬 커밋만)**: `feat/#77-contact`는 #85로 머지됨, `feat/real-friends` 17개(492dbd0까지, #79 6ed21fa merge 포함). `feat/#59-onboarding-contacts`는 push 완료(8a601fd, PR #87)
   - **PR용 스크린샷 완료** (실기기 갤럭시 S24, mock 데이터, gitignore): `docs/figma/screenshots/85-contact`(8) · `86-friends`(5) · `87-onboarding`(3) · `80-calendar`(4). 캘린더 F02는 친구 생일(읽기 전용) 화면, F03은 빈 폼(adb로 한글 입력 불가)
@@ -187,7 +192,7 @@
   - **11-28 시안 수정 반영** (`docs/figma/contact/수정_1128`, Figma 초록 표시): ① D03·D05·D04 메시지 카드(Frame 68) 앱 아이콘 37 · 계정 이름(`accountLabelOf`: 카톡·문자는 보낸 사람 이름, 인스타는 id가 사용자 이름 모양이면 "@아이디" 아니면 표시 이름 — 실기기 `NotificationDebug`에서 확인 필요) · 내용 · 시간 ② 보내기 팝업(`SendMessengerDialog`, 공통 Dialog + 메신저 3칸): 선택한·수정한·작성한 모두 설명 없음, 메신저는 하나만(기본 = 그 대화 앱, 같은 앱이면 대화방·다른 앱이면 첫 화면) ③ "답장을 보내셨나요?"(Frame 66, `ReplyConfirmDialog` + `stores/ReplyConfirmProvider`): 메신저 열기 때 기억 → 앱이 앞으로 오면 어느 화면이든 한 번 물어봄, 앱을 껐다 켜도 물어봄(`userStorage` `malssiat.pendingReplyConfirm`, 마지막 대화 하나). 보냈어요 → 답장함 + 토스트 "답장한 것으로 표시했어요" / 아직 보내지 않았어요 → 내일 오전 9시 미뤄둔 답장 + 토스트 / X·딤·뒤로가기 → 닫기만. "보냈다고 표시하기"(D03)는 삭제. 설명 글자 `bodyCompact` 13/15 (Figma Body/Small 행간 15, 디자이너 확인), "말씨앗 한 개가 심어져요"는 시안 그대로 `TODO(디자이너 확인)` (씨앗은 MVP 제외), 팝업은 `TODO(#90 머지 후 Dialog로 교체)` ④ "최근 대화" 계정별 나누기는 `TODO(06 친구)`만
   - 글자(팀 확정): 시트 칩 = `labelChip` 12/18 Medium(공통 pill 칩 전체), "날짜와 시간 직접 선택" = `captionRelaxed` 12/20 Regular
   - 구조: 상세는 한 화면(`ConversationDetail`), 답장 단계는 `useReplyFlow`(뒤로가기 한 단계씩). ReplyStance·ReplyTone·ReplyGroup 삭제, ReplyEdit은 친구 첫마디용으로만
-  - 꼭 챙길 연락·"!" = 별/하트 친구 + 직장 + 경조사 (관계·별은 mock, `TODO(06 친구)`). 관계 필터 단일 선택
+  - 꼭 챙길 연락·"!" = 별/하트 친구 + 직장 + 경조사. 관계 필터 단일 선택
   - 도움 수준별 버튼: 추천 선택(미루기·안 고름 포함) 복사/수정, 추천 수정 수정/직접 쓰기, 직접 쓰기는 처음부터 작성 상자
   - core 변경(PR에 적기): `UnderlineTabs` 글자 labelTab·칸 32+hitSlop, `ChoiceGroup` shape="pill"(글자 labelChip)·항목별 `disabled`, `DateTimeSheet` 시간 칩 pill·`minDateTime`(지난 시간 막기), `FooterLayout` background, `TextArea` typo, `TabScreen` onBack·divider·background, 토큰 labelNotice·labelMenu·titleProfile·bodyReply·labelChip·captionRelaxed, 아이콘 10개(Avatar·WarningBadge·SettingsSmall·Filter·Edit·Phone·Birthday·Copy·CalendarSmall·Close — Close는 #79·#80과 같은 정의), `Checkbox` `accessibilityRole`("radio"면 selected로 알림)
   - Figma와 다르게 간 부분(PR에 적기): D02 버튼 영역 흰 바탕(시안은 목록이 비침, 글자가 겹쳐 읽기 힘듦), D04 "{앱} 열어서 복사하기" 작은 텍스트 버튼(#72 대화방 바로 열기), D04 씨앗 1x 파일은 2x를 그대로 씀, 관계 메뉴 항목 높이 31(48dp 미만, 시안 우선), 직접 쓰기 시작 화면의 "나중에 답하기" 텍스트 버튼, "친구 정보 보기" 텍스트 버튼 유지, 보내기 팝업 메신저는 하나만 고름(시안은 체크 두 개가 켜진 모양 · 스크린리더는 라디오, `Checkbox` 간격 10은 공통 그대로·시안 8), 입장 설명 고정 문구(`TODO(디자이너 문구 확인)`), 로고 1x 파일은 2x를 그대로 씀
