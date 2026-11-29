@@ -28,4 +28,9 @@ export {
   BirthdayIcon,
   CopyIcon,
   PlusIcon,
+  PersonCircleIcon,
+  IdCardIcon,
+  BirthdayHatIcon,
+  CloseMdIcon,
+  ErrorCircleIcon,
 } from "./Icon";
