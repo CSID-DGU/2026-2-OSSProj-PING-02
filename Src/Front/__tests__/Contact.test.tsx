@@ -18,6 +18,8 @@ import {
   isDeferOptionAvailable,
 } from "../src/constants/contact";
 import {
+  closeApp,
+  comeBackToApp,
   findText,
   press,
   pressBack,
@@ -95,6 +97,30 @@ const rowNames = (root: Instance) =>
         n.props.accessibilityHint === "눌러서 자세히 봐요"
     )
     .map(n => String(n.props.accessibilityLabel).split(", ")[0]);
+
+const hasTextContaining = (root: Instance, part: string) =>
+  root.findAll(
+    n =>
+      typeof n.type === "string" &&
+      typeof n.props.children === "string" &&
+      n.props.children.includes(part)
+  ).length > 0;
+
+// 보내기 팝업의 메신저 고르기 (보기는 체크, 스크린리더는 라디오)
+const messengerChoice = (root: Instance) =>
+  Object.fromEntries(
+    ["카카오톡", "인스타그램", "문자 메신저"].map(label => [
+      label,
+      root
+        .findAll(
+          n =>
+            n.props.accessibilityRole === "radio" &&
+            typeof n.props.onPress === "function" &&
+            findText(n, label).length > 0
+        )
+        .at(-1)?.props.accessibilityState?.selected,
+    ])
+  );
 
 const repliedTo = async (id: string) =>
   (await services.conversation.list()).find(i => i.conversation.id === id)
@@ -174,9 +200,12 @@ describe("05 연락 D03 상세·답장", () => {
     expect(sendReply).toHaveBeenCalledWith("minji", "이번 주말은 어려워. 다음에 보자!");
     await waitForNoText(root, "최근 연락");
     expect(await repliedTo("minji")).toBe(true);
+    // 바로 보내기는 보내자마자 답장함이라 "답장을 보내셨나요?"를 묻지 않음
+    await comeBackToApp();
+    expect(findText(root, "답장을 보내셨나요?").length).toBe(0);
   }, 15000);
 
-  test("바로 답장이 안 되는 대화: 누르면 복사 + 메신저 열기 팝업, 연 뒤 보냈다고 표시하기", async () => {
+  test("바로 답장이 안 되는 대화: 누르면 복사 + 메신저 고르기 팝업, 돌아오면 답장을 보내셨나요 → 보냈어요", async () => {
     const root = await openDetail("하늘");
     const copyText = jest.spyOn(services.messenger, "copyText");
     const openApp = jest.spyOn(services.messenger, "openApp");
@@ -188,44 +217,141 @@ describe("05 연락 D03 상세·답장", () => {
 
     await waitForText(root, "선택한 답장을 지금 보내볼까요?");
     expect(copyText).toHaveBeenCalledTimes(1);
-    // "선택한" 팝업은 시안대로 설명 없음
-    expect(
-      root.findAll(
-        n =>
-          typeof n.type === "string" &&
-          typeof n.props.children === "string" &&
-          n.props.children.includes("메신저에 붙여넣어")
-      ).length
-    ).toBe(0);
-    expect(findText(root, "보냈다고 표시하기").length).toBe(0);
+    // 2026-11-28 시안: 설명 없이 메신저 3개, 기본은 그 대화의 앱(인스타그램)
+    expect(hasTextContaining(root, "메신저에 붙여넣어")).toBe(false);
+    expect(messengerChoice(root)).toEqual({
+      카카오톡: false,
+      인스타그램: true,
+      "문자 메신저": false,
+    });
 
     await press(root, "메신저 열기");
     await waitForNoText(root, "선택한 답장을 지금 보내볼까요?");
-    // 가능하면 그 대화방을 바로 열도록 대화 id도 넘김 (#72)
+    // 그 대화의 앱이면 그 대화방을 바로 열도록 대화 id도 넘김 (#72)
     expect(openApp).toHaveBeenCalledWith("INSTAGRAM", "haneul");
-    await press(root, "보냈다고 표시하기");
-    await waitForNoText(root, "최근 연락");
+    // 메신저에 있는 동안은 묻지 않고, 앱에 돌아오면 물어봄 ("보냈다고 표시하기" 버튼은 없어짐)
+    expect(findText(root, "답장을 보내셨나요?").length).toBe(0);
+    expect(findText(root, "보냈다고 표시하기").length).toBe(0);
+    await comeBackToApp();
+    await waitForText(root, "답장을 보내셨나요?");
+
+    await press(root, "보냈어요");
+    await waitForText(root, "답장한 것으로 표시했어요");
+    await waitForNoText(root, "답장을 보내셨나요?");
     expect(await repliedTo("haneul")).toBe(true);
+    // 상세에 그대로 남음
+    expect(findText(root, "최근 연락").length).toBe(1);
+    // 한 번 답하면 다시 돌아와도 묻지 않음
+    await comeBackToApp();
+    expect(findText(root, "답장을 보내셨나요?").length).toBe(0);
   });
 
-  test("작성 완료 + 메신저 열기 팝업은 복사 안내 설명, 닫기는 그대로 둔다", async () => {
+  test("메신저 열기 팝업: 작성한 답장도 설명 없음, 다른 메신저를 고르면 그 앱 첫 화면, 닫기는 그대로 둔다", async () => {
     await setHelpMode("write");
     services.messenger = createMockMessengerService({ directReplyIds: [] });
+    const openApp = jest.spyOn(services.messenger, "openApp");
     const root = await openDetail("시우");
     await waitForText(root, "보낼 답장을 처음부터 직접 작성해보세요.");
     await type(root, "답장 내용", "ㅋㅋ 귀엽다");
     await press(root, "작성 완료");
     await waitForText(root, "작성한 답장을 지금 보내볼까요?");
-    expect(
-      findText(
-        root,
-        "작성한 답장이 복사가 됐어요.\n메신저에 붙여넣어 답장을 보낼 수 있어요."
-      ).length
-    ).toBe(1);
+    expect(hasTextContaining(root, "메신저에 붙여넣어")).toBe(false);
+
+    // 닫기: 아무것도 열지 않고 입력은 그대로
     await press(root, "닫기");
     await waitForNoText(root, "작성한 답장을 지금 보내볼까요?");
     expect(inputValue(root, "답장 내용")).toBe("ㅋㅋ 귀엽다");
-    expect(findText(root, "보냈다고 표시하기").length).toBe(0);
+    expect(openApp).not.toHaveBeenCalled();
+    await comeBackToApp();
+    expect(findText(root, "답장을 보내셨나요?").length).toBe(0);
+
+    // 하나만 고름: 카카오톡을 누르면 인스타그램이 꺼짐 → 카카오톡 첫 화면 (대화 id 없음)
+    await press(root, "작성 완료");
+    await waitForText(root, "작성한 답장을 지금 보내볼까요?");
+    await pressByRole(root, "radio", "카카오톡");
+    expect(messengerChoice(root)).toEqual({
+      카카오톡: true,
+      인스타그램: false,
+      "문자 메신저": false,
+    });
+    await press(root, "메신저 열기");
+    expect(openApp).toHaveBeenCalledWith("KAKAOTALK", undefined);
+  });
+
+  test("답장을 보내셨나요: 아직 보내지 않았어요는 내일 오전 9시 미뤄둔 답장, X는 닫기만", async () => {
+    const root = await openDetail("하늘");
+    await press(root, "답장 추천 받기");
+    await waitForText(root, "어떤 말투로 전할까요?");
+    await pressByRole(root, "radio", "짧게");
+    await press(root, "선택한 답장 복사하기");
+    await waitForText(root, "선택한 답장을 지금 보내볼까요?");
+    await press(root, "메신저 열기");
+    await waitForNoText(root, "선택한 답장을 지금 보내볼까요?");
+
+    // X: 아무것도 바꾸지 않고 닫음, 다시 돌아와도 묻지 않음
+    await comeBackToApp();
+    await waitForText(root, "답장을 보내셨나요?");
+    expect(hasTextContaining(root, "말씨앗 한 개가 심어져요")).toBe(true);
+    await pressByRole(root, "button", "닫기");
+    await waitForNoText(root, "답장을 보내셨나요?");
+    expect(await repliedTo("haneul")).toBeFalsy();
+    await comeBackToApp();
+    expect(findText(root, "답장을 보내셨나요?").length).toBe(0);
+
+    // 다시 메신저를 열고 돌아와서 "아직 보내지 않았어요"
+    await press(root, "선택한 답장 복사하기");
+    await waitForText(root, "선택한 답장을 지금 보내볼까요?");
+    await press(root, "메신저 열기");
+    await waitForNoText(root, "선택한 답장을 지금 보내볼까요?");
+    await comeBackToApp();
+    await waitForText(root, "답장을 보내셨나요?");
+    await press(root, "아직 보내지 않았어요");
+    const remindAt = deferRemindAt("tomorrow", new Date());
+    await waitForText(root, `${formatDeferAt(remindAt, "tomorrow")}에 다시 알려드릴게요`);
+    const item = (await services.conversation.list()).find(
+      i => i.conversation.id === "haneul"
+    );
+    expect(item?.deferred?.remindAt).toBe(remindAt.toISOString());
+    expect(item?.replied).toBeFalsy();
+  });
+
+  test("답장을 보내셨나요: 앱을 완전히 껐다 켜도 물어본다", async () => {
+    let root = await openDetail("하늘");
+    await press(root, "답장 추천 받기");
+    await waitForText(root, "어떤 말투로 전할까요?");
+    await pressByRole(root, "radio", "짧게");
+    await press(root, "선택한 답장 복사하기");
+    await waitForText(root, "선택한 답장을 지금 보내볼까요?");
+    await press(root, "메신저 열기");
+    await waitForNoText(root, "선택한 답장을 지금 보내볼까요?");
+
+    await closeApp();
+    root = await renderApp();
+    await waitForText(root, "답장을 보내셨나요?");
+    await press(root, "보냈어요");
+    await waitForText(root, "답장한 것으로 표시했어요");
+    expect(await repliedTo("haneul")).toBe(true);
+
+    // 답한 뒤에는 다시 켜도 묻지 않음
+    await closeApp();
+    root = await renderApp();
+    await waitForText(root, "오늘의 도움 수준");
+    expect(findText(root, "답장을 보내셨나요?").length).toBe(0);
+  });
+
+  test("D03 요약 카드: 앱 아이콘 + 계정 이름 + 내용 + 시간 (Figma Frame 68)", async () => {
+    const root = await openDetail("하늘");
+    await waitUntil(
+      () =>
+        root.findAll(
+          n =>
+            typeof n.type === "string" &&
+            typeof n.props.accessibilityLabel === "string" &&
+            n.props.accessibilityLabel.startsWith("요약. 하늘. ") &&
+            n.props.accessibilityLabel.endsWith(". 인스타그램")
+        ).length > 0,
+      "요약 카드에 계정 이름"
+    );
   });
 
   test("바로 보내기가 실패하면 토스트로 알리고 상세에 남는다", async () => {

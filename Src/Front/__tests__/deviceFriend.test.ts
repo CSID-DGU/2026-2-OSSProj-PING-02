@@ -361,6 +361,8 @@ describe("친구 분석 끄기 (C8)", () => {
     const [item] = await conversation.list({ includeAnalysisOff: true });
     expect(item.lastMessage.text).toBe("이번 주말에 만날 수 있어?");
     expect(item.analysis).toMatchObject({ needsReply: false, tags: [] });
+    // D02: 그 줄은 체크 해제·누를 수 없음 표시
+    expect(item.accountAnalysisOff).toBe(true);
     expect((await friends.list())[0].attention).toBe(false);
     // 상세를 열어도 AI 요청(pending)이 없고, 답장 후보·긴 메시지 요약도 보내지 않음
     expect((await conversation.get(key)).analysis.status).toBe("done");
@@ -392,6 +394,24 @@ describe("친구 분석 끄기 (C8)", () => {
       .getReplyCandidates(toConversationKey(KAKAO, "group-1"), { tone: "short" })
       .catch(() => []);
     expect(sent).toHaveLength(1);
+    expect(sent[0].text).toContain("회의는 내일 3시");
+    expect(sent[0].text).not.toContain("비밀 이야기야");
+  });
+
+  test("자동 요약: 단톡에 끈 친구 메시지만 있으면 보내지 않고, 다른 사람 메시지가 있으면 그것만 보낸다", async () => {
+    const rows = [
+      row({ conversationId: "room-1", sender: "민지", text: "안녕", messageTime: Date.now() - 60_000 }),
+      row({ conversationId: "group-1", conversationTitle: "동아리", sender: "민지", isGroupConversation: true, isMention: true, text: "비밀 이야기야", messageTime: Date.now() - 50_000 }),
+    ];
+    const { friends, conversation, sent } = setupOff(rows);
+    const minji = (await friends.list()).find(f => f.person.displayName === "민지")!;
+    await friends.setAnalysis(minji.person.id, minji.accounts.map(a => a.id), false);
+
+    expect(await conversation.summarizePending()).toEqual({ sent: 0, failed: 0, remaining: 0 });
+    expect(sent).toHaveLength(0);
+
+    rows.push(row({ conversationId: "group-1", conversationTitle: "동아리", sender: "준호", isGroupConversation: true, isMention: true, text: "회의는 내일 3시", messageTime: Date.now() - 40_000 }));
+    expect((await conversation.summarizePending()).sent).toBe(1);
     expect(sent[0].text).toContain("회의는 내일 3시");
     expect(sent[0].text).not.toContain("비밀 이야기야");
   });

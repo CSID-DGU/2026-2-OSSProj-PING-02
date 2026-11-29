@@ -15,6 +15,18 @@ import type {
 // 연락·요약·답장 후보 (나중에 Kotlin 네이티브 모듈의 로컬 DB + 분석 파이프라인으로 교체)
 // - 원문은 기기 안, 기기 안 규칙 마스킹(utils/masking)으로 이름·전화번호를 가린 뒤 중간 서버를 거쳐 외부 AI로
 // - 자동 전송은 없음: 보내기는 MessengerService.sendReply를 사용자가 확인한 뒤에만
+// #93 자동 요약 한 번의 결과
+export interface AutoSummaryResult {
+  // AI 요약을 받아 저장한 대화방 수
+  sent: number;
+  // 보내지 못한 대화방 수 (다음 차례에 다시 시도)
+  failed: number;
+  // 이번에 한도(max) 때문에 못 보내고 남긴 대화방 수
+  remaining: number;
+  // 한도 초과·오프라인이면 나머지를 보내지 않고 멈춤
+  stoppedBy?: "rateLimited" | "offline";
+}
+
 export interface ConversationService {
   // 분석을 끈 대화방은 빠짐. includeAnalysisOff: 05 연락 D02 분석 대화방 관리처럼 모두 보여 줄 때
   list(options?: { includeAnalysisOff?: boolean }): Promise<ConversationSummary[]>;
@@ -32,6 +44,9 @@ export interface ConversationService {
   get(conversationId: string): Promise<ConversationDetail>;
   // 분석이 끝나지 않은(pending) 대화를 분석
   analyze(conversationId: string): Promise<Analysis>;
+  // #93 새 연락 자동 요약: AI 요약이 없거나 그 뒤에 새 메시지가 온 대화방을 최근 연락부터 AI로 보내 결과를 저장해 둠
+  // (앱을 열 때 + 백그라운드 1시간마다). 대화방을 열면 기다리지 않고 저장된 결과를 씀
+  summarizePending(options?: { max?: number }): Promise<AutoSummaryResult>;
   getReplyCandidates(
     conversationId: string,
     options: { tone: ReplyTone; stance?: ReplyStance }

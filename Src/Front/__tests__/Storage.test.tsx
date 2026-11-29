@@ -61,6 +61,109 @@ describe("암호화 기기 저장소", () => {
   });
 });
 
+// StrongBox 기기에서는 Keystore 작업 하나에 0.2초쯤 걸려서, 같은 칸은 한 번만 읽음
+describe("암호화 기기 저장소 메모리 캐시", () => {
+  const getMock = Keychain.getGenericPassword as jest.Mock;
+  const setMock = Keychain.setGenericPassword as jest.Mock;
+  const resetMock = Keychain.resetGenericPassword as jest.Mock;
+  const reads = () => getMock.mock.calls.length;
+  const keychainValue = async (service: string) => {
+    const saved = await Keychain.getGenericPassword({ service });
+    return saved ? saved.password : null;
+  };
+
+  test("같은 칸은 한 번만 읽고, 동시에 읽어도 Keystore는 한 번", async () => {
+    await Keychain.setGenericPassword("malssiat", "1", { service: "test.cache.a" });
+    const storage = createSecureKeyValueStorage("test.cache");
+    const before = reads();
+    const [x, y] = await Promise.all([storage.getItem("a"), storage.getItem("a")]);
+    expect([x, y]).toEqual(["1", "1"]);
+    expect(await storage.getItem("a")).toBe("1");
+    // 없는 칸도 없다는 것(null)을 기억
+    expect(await storage.getItem("none")).toBeNull();
+    expect(await storage.getItem("none")).toBeNull();
+    expect(reads() - before).toBe(2);
+  });
+
+  test("쓰면 메모리와 Keystore가 같이 바뀌고, 지운 칸은 다시 읽지 않는다", async () => {
+    const storage = createSecureKeyValueStorage("test.cache");
+    await storage.setItem("a", "2");
+    const before = reads();
+    expect(await storage.getItem("a")).toBe("2");
+    expect(reads()).toBe(before);
+    expect(await keychainValue("test.cache.a")).toBe("2");
+
+    await storage.removeItem("a");
+    const afterRemove = reads();
+    expect(await storage.getItem("a")).toBeNull();
+    expect(reads()).toBe(afterRemove);
+    expect(await keychainValue("test.cache.a")).toBeNull();
+  });
+
+  test("쓰기가 실패하면 메모리도 이전 값으로 되돌리고 오류를 그대로 던진다", async () => {
+    const storage = createSecureKeyValueStorage("test.cache");
+    await storage.setItem("a", "old");
+    setMock.mockRejectedValueOnce(new Error("keystore"));
+    await expect(storage.setItem("a", "new")).rejects.toThrow("keystore");
+    expect(await storage.getItem("a")).toBe("old");
+
+    resetMock.mockRejectedValueOnce(new Error("keystore"));
+    await expect(storage.removeItem("a")).rejects.toThrow("keystore");
+    expect(await storage.getItem("a")).toBe("old");
+  });
+
+  test("읽은 적 없는 칸의 쓰기가 실패하면 캐시에 남기지 않고 다음에 Keystore에서 읽는다", async () => {
+    await Keychain.setGenericPassword("malssiat", "saved", { service: "test.cache.b" });
+    const storage = createSecureKeyValueStorage("test.cache");
+    setMock.mockRejectedValueOnce(new Error("keystore"));
+    await expect(storage.setItem("b", "new")).rejects.toThrow("keystore");
+    const before = reads();
+    expect(await storage.getItem("b")).toBe("saved");
+    expect(reads() - before).toBe(1);
+  });
+
+  test("실패한 쓰기가 그 뒤에 성공한 쓰기를 되돌리지 않는다", async () => {
+    const storage = createSecureKeyValueStorage("test.cache");
+    await storage.setItem("a", "1");
+    let failFirst!: (error: Error) => void;
+    setMock.mockImplementationOnce(
+      () => new Promise((_, reject) => (failFirst = reject))
+    );
+    const first = storage.setItem("a", "2");
+    await storage.setItem("a", "3");
+    failFirst(new Error("keystore"));
+    await expect(first).rejects.toThrow("keystore");
+    expect(await storage.getItem("a")).toBe("3");
+  });
+
+  test("clearCache 뒤에는 Keystore에서 다시 읽고, 비우기 전에 시작한 읽기는 캐시에 넣지 않는다", async () => {
+    await Keychain.setGenericPassword("malssiat", "A의 값", { service: "test.cache.a" });
+    const storage = createSecureKeyValueStorage("test.cache");
+    expect(await storage.getItem("a")).toBe("A의 값");
+
+    // 다른 계정으로 바뀐 것처럼: 비우면 다시 읽음
+    await Keychain.setGenericPassword("malssiat", "B의 값", { service: "test.cache.a" });
+    storage.clearCache();
+    expect(await storage.getItem("a")).toBe("B의 값");
+
+    // 읽는 도중에 비우면 그 결과는 캐시에 남지 않음
+    storage.clearCache();
+    let finishRead!: () => void;
+    getMock.mockImplementationOnce(
+      () =>
+        new Promise(resolve => {
+          finishRead = () => resolve({ username: "malssiat", password: "B의 값" });
+        })
+    );
+    const pending = storage.getItem("a");
+    storage.clearCache();
+    finishRead();
+    await pending;
+    await Keychain.setGenericPassword("malssiat", "C의 값", { service: "test.cache.a" });
+    expect(await storage.getItem("a")).toBe("C의 값");
+  });
+});
+
 describe("AI 답장 저장소 (칸 하나에 묶음)", () => {
   const NOW = Date.UTC(2026, 10, 26);
   const DAY = 24 * 60 * 60 * 1000;
@@ -255,6 +358,24 @@ describe("앱 재시작·로그아웃", () => {
     expect(
       await services.aiReplies.listByConversation(CONVERSATION_ID)
     ).toHaveLength(1);
+  });
+
+  test("로그아웃하면 저장소 메모리 캐시를 비운다 (다른 사람 데이터가 메모리에 남지 않게)", async () => {
+    const key = `${STORAGE_KEYS.onboarding}.${USER_ID}`;
+    const root = await renderApp();
+    await waitForText(root, "오늘의 도움 수준");
+    // 앱이 읽어 둔 값 (메모리에 있음)
+    expect(await services.storage.getItem(key)).not.toBeNull();
+    // 메모리를 거치지 않고 Keystore만 바꿈 → 캐시가 남아 있으면 옛 값이 보임
+    await Keychain.setGenericPassword("malssiat", "keystore 값", {
+      service: `malssiat.kv.mock.${key}`,
+    });
+    expect(await services.storage.getItem(key)).not.toBe("keystore 값");
+
+    await pressByRole(root, "tab", "설정");
+    await press(root, "로그아웃 (개발용)");
+    await waitForText(root, "시작하기");
+    expect(await services.storage.getItem(key)).toBe("keystore 값");
   });
 });
 
