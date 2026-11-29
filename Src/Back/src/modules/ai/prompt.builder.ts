@@ -1,7 +1,8 @@
 import { Relation, Stance, STANCE_ORDER, Tone, TONE_ORDER } from './dto/ai-reply.dto';
 
 export interface ChatMessage {
-  role: 'system' | 'user';
+  // assistant 는 말투를 다시 요청할 때(#104) 첫 응답을 이어 붙이는 데만 쓴다
+  role: 'system' | 'user' | 'assistant';
   content: string;
 }
 
@@ -12,7 +13,7 @@ const STANCE: Record<Stance, { name: string; meaning: string }> = {
   [Stance.DECLINE]: { name: '거절', meaning: '부드럽고 정중하게 거절한다' },
 };
 
-/** 말투(답장 길이와 온도)의 이름과 뜻. 존댓말·반말은 관계(SPEECH)가 정하고, 여기서는 바꾸지 않는다. */
+/** 말투(답장 길이와 온도)의 이름과 뜻. 존댓말·반말은 관계(SPEECH)가 정하고, 여기서는 바꾸지 않는다 (POLITE 도 느낌일 뿐). */
 const TONE: Record<Tone, { name: string; meaning: string }> = {
   [Tone.SHORT]: { name: '짧게', meaning: '한 문장으로 간단히' },
   [Tone.WARM]: { name: '다정하게', meaning: '따뜻하고 친근한 느낌으로' },
@@ -22,21 +23,33 @@ const TONE: Record<Tone, { name: string; meaning: string }> = {
 /** 입장이 없는 답장(결정이 필요 없는 메시지)에 모델이 쓰는 값. 앱에는 보내지 않는다. */
 export const NO_STANCE = 'NONE';
 
-/** 관계에 따라 코드가 말투를 정한다. 모델이 고르게 두지 않는다. */
-const SPEECH: Record<Relation, { name: string; rule: string }> = {
+/**
+ * 관계에 따라 코드가 말투를 정한다. 모델이 고르게 두지 않는다.
+ * 답장은 서버가 문장 끝으로 다시 검사한다(speech-check.ts, #104).
+ */
+export const SPEECH: Record<Relation, { name: string; rule: string; example: string }> = {
   [Relation.FRIEND]: {
     name: '친구',
-    rule: '반말로 쓴다. 존댓말(~요, ~습니다)을 섞지 않는다.',
+    rule: '반말로 쓴다. 모든 문장을 반말(~어, ~야, ~게, ~자)로 끝내고, 존댓말(~요, ~습니다)을 한 문장도 섞지 않는다.',
+    example: '"응, 갈게!", "고마워 ㅎㅎ", "이번엔 어려울 것 같아"',
   },
   [Relation.SUPERIOR]: {
     name: '윗사람',
-    rule: '존댓말(~요, ~습니다)로 정중하게 쓴다. 반말을 섞지 않는다.',
+    rule: '존댓말로 정중하게 쓴다. 모든 문장을 존댓말(~요, ~습니다, ~세요)로 끝내고, 반말을 한 문장도 섞지 않는다.',
+    example: '"네, 갈게요!", "감사합니다 ㅎㅎ", "이번엔 어려울 것 같아요"',
   },
   [Relation.INSTITUTION]: {
     name: '기관',
-    rule: '격식체(~습니다, ~입니다)로 쓴다. 반말과 구어체를 쓰지 않는다.',
+    rule: '격식체로 쓴다. 모든 문장을 ~습니다, ~입니다로 끝내고, 반말과 구어체를 쓰지 않는다.',
+    example: '"확인했습니다.", "참석하겠습니다.", "일정 확인 후 연락드리겠습니다."',
   },
 };
+
+/** 사용자 메시지와 시스템 지시 양쪽에 넣는 말투 규칙 한 줄 (#104: 사용자 메시지에만 한 줄로 두니 반말이 섞였다). */
+export function speechRuleLine(relation: Relation): string {
+  const speech = SPEECH[relation];
+  return `말투 규칙(모든 답장 9개·3개에 똑같이 적용): ${speech.rule} 예: ${speech.example}`;
+}
 
 /**
  * 서버가 요구하는 출력 형식 (OpenRouter·Claude 공통). 개수(9 또는 3)와 조합은 서버(parseReply)가 검사한다.
@@ -79,7 +92,9 @@ const SYSTEM_PROMPT = [
   'summary는 한국어 한 문장이고, 주어는 메시지를 보낸 사람이다. 예: "상대가 금요일 저녁 식사를 제안했어요."',
   'needsDecision은 사용자가 수락·보류·거절을 정해야 하는 메시지인지다. 제안·초대·부탁·질문이면 true, 안부·인사·축하·정보 전달이면 false다.',
   `입장(stance): ${stanceList}.`,
-  `말투(tone): ${toneList}. 말투는 길이와 느낌만 바꾸고, 존댓말·반말은 사용자 메시지의 말투 규칙을 따른다.`,
+  `말투(tone): ${toneList}.`,
+  '말투(tone)는 길이와 느낌만 바꾼다. 존댓말·반말·격식체는 관계에 따른 말투 규칙이 정하고, 모든 답장(SHORT·WARM·POLITE 전부)에 똑같이 적용한다.',
+  'POLITE(공손하게)도 느낌일 뿐이다. 말투 규칙이 반말이면 POLITE 답장도 반말로, 존댓말이면 SHORT 답장도 존댓말로 쓴다.',
   `needsDecision이 true면 replies는 9개다. 입장 ${STANCE_ORDER.join(' → ')} 각각에 대해 말투 ${TONE_ORDER.join(' → ')} 순서로 쓴다. 각 답장은 그 입장만 분명히 밝힌다.`,
   `needsDecision이 false면 replies는 3개다. 말투 ${TONE_ORDER.join(' → ')} 순서로 쓰고, stance는 모두 "${NO_STANCE}"로 쓴다.`,
   '각 답장(text)은 사용자가 상대에게 보낼 한두 문장(100자 이하)이다.',
@@ -100,6 +115,7 @@ export function buildMessages(input: {
   needsDecision?: boolean;
 }): ChatMessage[] {
   const speech = SPEECH[input.relation];
+  const speechRule = speechRuleLine(input.relation);
   // 앱이 정해서 보냈으면 그 값을 쓰게 하고, 보내지 않았으면 모델이 판단한다
   const task =
     input.needsDecision === undefined
@@ -110,7 +126,7 @@ export function buildMessages(input: {
 
   const user = [
     `보낸 사람과의 관계: ${speech.name}`,
-    `말투: ${speech.rule}`,
+    speechRule,
     task,
     '<message>',
     sanitize(input.text),
@@ -118,7 +134,8 @@ export function buildMessages(input: {
   ].join('\n');
 
   return [
-    { role: 'system', content: SYSTEM_PROMPT },
+    // 말투 규칙은 시스템 지시 끝에도 한 번 더 둔다 (관계마다 다르지만 사용자 입력은 들어가지 않는다)
+    { role: 'system', content: `${SYSTEM_PROMPT}\n이번 답장의 ${speechRule}` },
     { role: 'user', content: user },
   ];
 }
