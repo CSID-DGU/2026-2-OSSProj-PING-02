@@ -414,3 +414,41 @@ describe("친구 정보와 연결", () => {
     expect(await service.list({ includeAnalysisOff: true })).toHaveLength(2);
   });
 });
+
+// 쓰기마다 Keystore 작업이 들어서(StrongBox 기기는 0.2초쯤) 바뀐 게 없으면 쓰지 않음
+describe("저장 횟수", () => {
+  test("대화 상태가 그대로면(미룬 게 없는데 취소 등) 대화 상태 칸에 쓰지 않는다", async () => {
+    const base = createMemoryStorage();
+    const writes: string[] = [];
+    const storage = {
+      ...base,
+      setItem: async (key: string, value: string) => {
+        writes.push(key);
+        await base.setItem(key, value);
+      },
+    };
+    const service = createDeviceConversationService({
+      source: fakeSource([row({})]),
+      storage,
+      ai: createMockAiReplyService(),
+      aiReplies: createKeyValueAiReplyStore(storage),
+    });
+    const id = toConversationKey(KAKAO, "room-1");
+    const stateWrites = () =>
+      writes.filter(k => k === "malssiat.deviceConversationState").length;
+
+    // 미룬 게 없는데 미룬 것 취소 → 바뀐 게 없으니 쓰지 않음
+    await service.cancelDeferred(id);
+    expect(stateWrites()).toBe(0);
+
+    await service.deferReply(id, "2026-12-01T00:00:00.000Z");
+    expect(stateWrites()).toBe(1);
+    await service.cancelDeferred(id);
+    expect(stateWrites()).toBe(2);
+    await service.cancelDeferred(id);
+    expect(stateWrites()).toBe(2);
+
+    await service.markReplied(id);
+    expect(stateWrites()).toBe(3);
+  });
+});
