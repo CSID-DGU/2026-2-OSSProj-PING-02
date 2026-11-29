@@ -58,7 +58,14 @@
 - 새 상세 화면은 `TabStackParamList` + `createTabStack`에 추가. `RouteProp<AppParamList, "...">`
 - 목록으로 돌아가기는 `navigation.popToTop()` (예전 `popTo("Home")` 대신). 다른 탭으로: `navigate("Home", { screen: "contacts" })`. 로그아웃처럼 앱 전체를 바꿀 때는 `getRootNavigation(navigation).reset(...)`
 - 뒤로가기: 탭 안 스택 → 홈이 아닌 탭이면 홈 탭(`backBehavior="initialRoute"`) → 앱 종료. 선택된 탭을 다시 누르면 그 탭 첫 화면으로. 키보드가 올라오면 탭바 숨김
-- 앱바 오른쪽 🔔(`NotificationBell`): 탭 첫 화면(`TabScreen`)과 탭 안 `AuthLayout` 화면에 자동으로 붙음. 알림 센터는 자리만
+- 앱바 오른쪽 🔔(`NotificationBell`): 탭 첫 화면(`TabScreen`)과 탭 안 `AuthLayout` 화면에 자동으로 붙음. 안 읽은 알림이 있으면 점(`BellIcon dot`, 접근성 값 "안 읽은 알림 있음")
+- **C09 알림 센터 (#61)** `pages/main/Notifications`: 서버 알림 API가 없어 `services.notifications`(`services/notification/NotificationService.ts`)가 연락·친구 정보로 알림을 만들고 읽음 기록만 `userStorage` 한 칸(`malssiat.notifications.read`)에 둠. 최근 7일, 시안 3종만(팀 확정)
+  - 새 연락: 답장 필요 + 답장·미루기 안 함 + 마지막 메시지가 상대 것 (본문은 분석 요약, 없으면 "{이름} 님에게서 새 연락이 왔어요." `TODO(Figma 문구 확인)`). 새 메시지가 오면 새 알림
+  - 새 친구: 친구 목록의 NEW(`isFriend` false, #79부터 목록에 옴)를 모아 하나. 새 발신자가 늘면 다시 안 읽음
+  - 미뤄둔 답장: 다시 볼 때가 지난 것, 본문 "오늘 아침/오후/저녁에 다시 보기로 한 연락이에요."
+  - 누르면 그 알림만 읽음 → 새 연락·미뤄둔 답장은 연락 상세(단톡 09-C), 새 친구는 친구 탭(#79 머지 후 NEW 탭으로 `TODO`). 빈 상태·오류는 Notice(시안 없음)
+  - 하루 요약·알림 수집 중단·일정 알림은 시안 문구가 없어 아직 없음
+- 앱바 제목: 최종 시안의 탭 안 상세 화면은 모두 ← + **가운데 제목** + 🔔 (Figma `Appbar_back`). `TabScreen`·`Header titleAlign="center"`, `AuthLayout`은 `titleAlign="center"`(#61). 예전 #44 화면(왼쪽 정렬)은 각 영역 최종 시안 반영 때 맞춤
 - 탭 안 `AuthLayout`은 아래 안전 영역을 빼고(탭바가 맡음) 버튼 아래 여백 12dp
 
 ## UX 원칙
@@ -80,29 +87,28 @@
 - 개발 옵션 (services/index.ts): 권한 `DEV_PERMISSION_SCENARIO = "deny"`로 거부 흐름, 네트워크 `"none"`(오프라인이면 AI 답장을 부르지 않음)
 - 온보딩 단계는 `constants/onboarding.ts`의 `ONBOARDING_STEPS`. 없어진 단계(#59: `ModelDownload`·`BatteryOptimization`)가 저장돼 있으면 `resolveSavedStep`이 그다음 단계로 이어 줌
 - **연락 데이터는 기기 알림(로컬 DB)**: `services/conversation/deviceConversationService.ts`가 Kotlin 알림 수집 모듈(#42)의 메시지로 연락 목록·상세를 만듦. 네이티브 모듈이 없으면(Jest) mock을 씀. 화면만 작업하면서 예시 대화를 보려면 `services/index.ts`의 `USE_DEVICE_CONVERSATIONS = false` (커밋 전에 되돌리기)
-  - 목록 분석(질문·멘션·답장 필요)은 기기 안 규칙만. **AI는 대화방을 열 때 그 방 하나만 한 번** 부르고 결과를 저장해 답장 화면에서 다시 씀. 기관·번호 발신자, 안내 문구(`isPlaceholder`)만 있는 대화는 보내지 않음
+  - 목록 분석(질문·멘션·답장 필요)은 기기 안 규칙만. AI 결과는 대화방마다 한 번 받아 저장해 답장 화면에서 다시 씀. 기관·번호 발신자, 안내 문구(`isPlaceholder`)만 있는 대화는 보내지 않음
+  - **새 연락 자동 요약 (#93, 팀 확정)**: 대화방을 열기 전에 미리 AI 요약·답장 후보를 받아 둠 (`ConversationService.summarizePending`, `services/conversation/autoSummary.ts`)
+    - 백그라운드: 알림 리스너가 새 메시지를 저장하면 1시간 묶음 시작 → 1시간이 되면(그사이 메시지는 같은 묶음) `AutoSummaryScheduler`가 `AutoSummaryTaskService`(Headless JS `MalssiatAutoSummary`, `index.js`)를 띄움. 화면이 없으면 저장 토큰으로 세션을 복구해 `userStorage`·마스킹 이름을 맞춘 뒤 보냄
+    - 앱을 열 때: 1시간이 안 됐어도 바로 (`useAutoSummary`, `MainTabs`에 들어올 때·다시 앞으로 올 때)
+    - 대상: 마지막 메시지 뒤 AI 결과가 없는 대화방, 최근 연락부터 한 번에 최대 8개(`AUTO_SUMMARY_MAX`, 서버 분당 10회 아래), 마지막 메시지가 7일 안, 답장·확인 뒤 새 메시지가 없는 대화와 분석을 끈 대화방(#77 D02)은 뺌. 429·오프라인이면 멈추고 다음 차례에. 결과가 저장되면 `onChange`로 목록이 다시 읽음
+    - 백그라운드 서비스 시작이 막히면(Android 8+ 제한) 그 묶음은 건너뛰고 앱을 열 때 보냄
+    - TODO: 분석을 끈 친구(#79)는 머지 후 빼기, AI 전송 동의(`AI_TRANSFER`) 확인은 지금처럼 아직 없음
+    - 아직 보내지 못한 대화방은 예전처럼 대화방을 열 때 보냄
   - **자동 갱신 (#71)**: 알림 리스너가 새 메시지를 저장하면 `NotificationEvents` → `NotificationStoreModule`이 JS 이벤트(`malssiat.notificationsSaved`, 내용 없음)를 보냄 → `ConversationService.onChange` → `useConversations`가 화면이 보이는 동안 0.5초 안의 이벤트를 묶어 다시 읽음. 앱이 앞으로 올 때도 다시 읽음. 로딩 표시 없이 내용만 바뀌고 AI는 부르지 않음. 연락 탭 목록은 `maintainVisibleContentPosition`으로 보던 자리 유지. 당겨서 새로고침은 없음
   - **알림 수집 켜기 (#83)**: 알림 리스너는 알림 접근 허용 + 수집 앱 목록(`services.collection`, 네이티브 `MonitoredAppsStore`)에 있는 앱만 저장. 온보딩 04가 알림 접근 설정을 실제로 열고(`devicePermissionService`의 `notificationListener`), 05 연동 앱이 수집 목록이 됨(`collectPackagesFor`, 문자는 삼성·Google 메시지 둘 다). `OnboardingProvider`가 진행 상황을 읽을 때·연동 앱을 바꿀 때 맞추고(연동 앱이 비면 그대로), 로그인하지 않은 상태면 비움(쌓인 알림은 그대로). 개발용 `NotificationDebug` 화면에서 직접 바꿀 수도 있음(다음 로그인 때 연동 앱 기준으로 다시 맞춰짐)
   - 알림 DB는 SQLCipher로 암호화돼 있음 (암호는 Android Keystore로 감싸 보관, 예전 평문 DB는 처음 열 때 옮김). DB는 다시 열 수 없는 게 확실할 때(키 없음·영구 무효·AEADBadTag, SQLITE_NOTADB·CORRUPT)만 지우고, 일시적인 실패는 지우지 않고 다시 시도. 메시지는 보관 기간(기본 30일)이 지나면 지움 → `NotificationStore.get/setRetentionDays`. 자세한 내용은 README "알림 수집"
-- **복사하고 메신저 열기 (#69)**: `services.messenger`는 Kotlin `Messenger` 모듈(`android/.../messenger/MessengerModule.kt`, JS `src/native/Messenger.ts`) 위의 `deviceMessengerService`. 네이티브 모듈이 없으면(Jest) mock
-  - 복사는 `ClipboardManager`(라이브러리 없음). 앱 열기 순서: 알림에 담긴 동작으로 그 대화방(`ConversationIntents`, 메모리에만, 앱 재시작하면 남은 알림으로 다시 채움) → 알림 보낸 앱 첫 화면 → (첫마디) 문자는 기본 문자 앱, 나머지는 `LINKED_APP_OPTIONS` 패키지. 못 열면 `APP_NOT_INSTALLED`
-  - 복사가 되면 앱이 안 열려도 "복사했어요" 안내를 보여 줌. 바로 답장(RemoteInput)은 아직 없음 → `canReplyDirectly`는 `false`
-- AI 마스킹 이름: `services.maskNames`(로그인한 사용자 이름 + 성 뺀 이름, `SessionProvider`가 로그인·로그아웃 때 바꿈)를 `getMaskNames`로 넘김. 친구 이름은 연락처 연동(#70) 뒤
 - 연락 mock (`services/conversation`): 목록 `{ empty: true }` / `{ failList: true }`, 메신저 `createMockMessengerService({ directReplyIds, failSend })`. 바로 답장 가능한 대화는 `mockConversationData.ts`의 `DIRECT_REPLY_IDS` (하늘·대학교 친구들은 불가)
 - **기기 저장소 (앱을 껐다 켜도 남음)**: `services.storage`는 keychain 암호화 저장소(`storage/secureKeyValueStorage.ts`, 키마다 한 칸, 모드별 `malssiat.kv.mock|http.<키>`). 새 패키지·네이티브 빌드 없음
   - 온보딩 진행 상황·선택 값(연동 앱·받을 알림·친구·AI 메모리): `services.storage`에 사용자 id를 붙인 키 (`OnboardingProvider`)
   - 연락 상태(답장함·확인함·나중에 답하기)·AI 답장 결과: `services.userStorage`(사용자별로 나눔). `SessionProvider`가 세션을 바꿀 때 `setUserId`로 사용자를 지정, 로그인 전·로그아웃 뒤에는 읽어도 없고 쓰기는 버림
   - 로그아웃해도 지우지 않음 (같은 계정으로 다시 로그인하면 이어서 씀)
   - **칸(키)마다 Keystore 키가 따로 생김** → 키 이름에 대화방 id처럼 늘어나는 값을 넣지 말고 칸 하나에 묶음. AI 답장은 사용자당 `malssiat.aiReplies` 한 칸(30일·대화방당 5개·전체 100개, 예전 대화방별 칸은 처음 읽을 때 옮기고 지움). #47(SQLCipher 알림 DB)이 머지되면 그 DB로 옮김 (`AiReplyStore.ts` TODO)
+  - **메모리 캐시 (#95)**: StrongBox 기기(갤럭시 S24 등)는 칸 하나 읽고 쓸 때마다 Keystore 작업이 0.2초쯤, 차례로만 돌아 화면 로딩이 1~2분 걸렸음 → `services.storage`가 읽은 값을 메모리에 두고(같은 칸 동시 읽기는 한 번, 쓰기 실패면 되돌림), 로그아웃·다른 계정으로 바뀌면 `SessionProvider`가 `clearCache`. 연락 상태(`updateState`)는 바뀐 게 없으면 쓰지 않음. 테스트는 `test-utils`가 테스트마다·`closeApp` 때 캐시를 비움
   - 온보딩 진행 상황을 못 읽으면 다시 시도(0.5·1.5·3초), 그래도 못 읽으면 저장하지 않음 (저장된 완료 상태를 덮어쓰지 않게)
 - mock 회원·친구 편집 등 mock 서비스 안의 데이터는 여전히 메모리라 앱을 완전히 끄면 초기화됨 (자동 로그인은 테스트 계정만 복구, 새로 가입한 mock 계정은 로그인 화면으로)
 - 서버·외부 AI로 보내는 대화는 반드시 `maskPii`를 거친 `text`만 보냄. `mapping`(자리표시↔원래 값)은 기기 밖으로 보내지 않고, 답장은 `unmaskPii`로 되돌림
-- **기기 연락처 (#70)**: `services.contacts`는 Kotlin `Contacts` 모듈(`android/.../contacts/ContactsModule.kt`, JS `src/native/Contacts.ts`)로 `ContactsContract`에서 id·이름·전화번호만 읽음(대표 번호 하나, 가나다순). 네이티브 모듈이 없으면(Jest) mock 42명. 연락처와 고른 친구는 기기에만 두고 서버로 보내지 않음
-  - 권한: `services.permission`은 연락처(`READ_CONTACTS`)가 실제(`devicePermissionService`, RN `PermissionsAndroid` + `Linking.openSettings`), 알림 접근은 #83에서 실제(`NotificationStore` 설정 화면), 앱 알림은 아직 mock. "다시 묻지 않음"은 요청 결과로만 알 수 있어 켜질 때까지 `blocked`로 기억
-- AI 답장은 화면에서 `requestAiReply`(src/services/ai)만 부르면 됨: 관계 규칙 판별 → 마스킹 → `services.ai` 호출 → 되돌리기 → `services.aiReplies`에 로컬 저장. `services.ai`는 API 모드가 `http`면 실서버(`createHttpAiReplyService`, 인증과 같은 `httpClient`로 토큰 갱신), 아니면 mock
-  - **결정 여부는 AI가 판단**: 응답의 `needsDecision`이 true면 답장 9개(입장 `ACCEPT/HOLD/DECLINE` × 말투 `SHORT/WARM/POLITE`), false면 말투 3개. AI 결과가 있으면 그 판단으로 `question` 태그를 정해 답장 화면 갈래(09-A 입장 먼저 / 09-B 말투 바로)가 AI를 따름. 목록처럼 AI 결과가 없을 때만 기기 규칙(`classifyNeedsDecision`)
-  - **갈래가 엇갈리면 (#81)**: AI 분석 전에 기기 규칙으로 들어간 화면과 AI 판단이 다르면 `getReplyCandidates`가 `REPLY_STEP_MISMATCH`를 던지고, `ReplyStance`/`ReplyTone`이 `navigation.replace`로 반대쪽 화면으로 감(뒤로가기는 이전 화면). 단톡(`ReplyGroup`)은 분석 전에도 "답장 만들기"를 누를 수 있어 이 경로로 처리
-  - **응답 형식 검사 (#81)**: `parseAiReplyResponse`가 9개(입장×말투 빠짐·겹침 없이)/3개(입장 없음)와 빈 문장을 확인. 서버 응답이 JSON이 아니거나 틀리면 저장하지 않고 `AI_RESPONSE_INVALID`. 예전 형식(`label`)으로 저장된 결과는 없는 것으로 보고 다시 받음. AI 요청의 401 갱신은 `httpClient.refreshAfterUnauthorized`(이미 갱신됐으면 다시 갱신하지 않음)
+- AI 답장은 화면에서 `requestAiReply`(src/services/ai)만 부르면 됨: 관계·결정 여부 규칙 판별 → 마스킹 → `services.ai` 호출 → 되돌리기 → `services.aiReplies`에 로컬 저장. 지금 `services.ai`는 mock
 
 ## 팀 Git 규칙
 
@@ -123,7 +129,7 @@
   - 스위치 켜짐 #F7D876 = `brandSeed`(seed300), 꺼짐 #644B40 = `brandBrown`(brown600) (#59에서 시안이 생겨 회색 → 갈색, core 수정)
   - 밑줄 탭 바탕선 ≈#F3EEEB → `borderDefault`(neutral200), 선택 밑줄 ≈#3A2B27 → `textPrimary`, 시트 손잡이 → `borderDefault`
 - #44 달력 날짜 칸은 시안대로 세로 32(선택 원 지름 32). 줄이 붙어 있어 터치 영역은 세로 약 36dp(줄 간격 절반씩 `hitSlop`)로 48dp 미만, 디자이너 요청으로 시안 우선
-- #44 Figma와 다르게 간 부분: 시간 드롭다운 폭 88→148dp("오전 10시 30분"), 시간 칩은 알약 대신 `ChoiceGroup` option 모양, 🔔 SVG 없음(임시 `BellIcon`), 상세 화면 앱바 제목은 지금처럼 왼쪽 정렬(시안은 가운데), 알림 센터 시안 없음
+- #44 Figma와 다르게 간 부분: 시간 드롭다운 폭 88→148dp("오전 10시 30분"), 시간 칩은 알약 대신 `ChoiceGroup` option 모양, 🔔는 `BellIcon`(C09 시안 bell SVG와 같은 모양)
 - 연동 앱 아이콘 2x·3x (지금 60px 한 장), 탭바 아이콘 SVG 5개, 홈·탭바 시안
 - Figma와 다르게 간 부분: 온보딩 뒤로가기 화살표 추가, 04 "나중에 할게요"·권한 안내 상자 유지 (05 버튼 "다음"은 디자이너 확인 완료, #59)
 - #59 Figma와 다르게 간 부분 (PR 본문에 적기): 11 "먼저 꺼내지 않을 이야기" 칩은 상자 폭에 맞춰 자연스럽게 줄바꿈 (시안은 첫 줄 5개, 앱은 화면 폭에 따라 6~7개), 06 "전체 알림"은 항목이 모두 켜져 있으면 켜짐으로 표시 (시안은 꺼짐 모양), 06-1은 안드로이드 시스템 팝업이라 시안 문구·모양을 쓸 수 없음
@@ -147,13 +153,36 @@
 네이티브·API 연결
 - 권한(앱 알림)·바로 답장: Kotlin 모듈로 교체 (클립보드·메신저 열기는 #69, 연락처·연락처 권한은 #70, 알림 접근·수집 앱 목록은 #83에서 구현. 모델 다운로드·배터리 최적화는 #59에서 온보딩에서 뺌)
 - 연락: `MessengerService`의 `canReplyDirectly`·`sendReply`(바로 답장, 정책 확인 후), 11 다시 볼 때 로컬 알림 예약, 잘린 메시지 클립보드 읽기·공유 인텐트
-- 친구: `services.friends`(`FriendService`)를 기기 안 암호화 DB의 person·account로 교체, 15 첫마디 후보는 가린 메모로 외부 AI
 - 저장소: 친구 목록·대화 상태가 커지면 기기 안 암호화 DB로 (로그인 토큰·온보딩·연락 상태·AI 답장은 keychain 완료)
 
 ## 다음 작업
 
 - 진행: **온보딩 07~09 연락처** `feat/#59-onboarding-contacts` (worktree `C:\dev\ping-59`). 07 연락처 책 그림·08 불러오는 중(막대가 천천히 차다가 다 받으면 꽉 채우고 09, 실패하면 이 화면에 Notice + 다시 불러오기, 실패 때만 화살표)·09 친구 선택(검색은 목록만 거름, 전체 선택은 전체 기준, 0명이면 저장 비활성 + 아래 건너뛰기, 연락처가 없으면 예전 안내 유지). 아이콘(`SearchIcon`·`AvatarDefaultIcon` 등 6개)·`FriendAvatar`는 #79와 같은 코드. 남은 것: 실기기 APK로 시안 비교
 - 머지됨: **온보딩 최종 시안 반영 + AI 모델·배터리 단계 제거** `feat/#59-onboarding` (PR #76, squash). 03·04·05·06·06-1·10·11·11-1·12. 11은 공통 `TextArea`(core/ui/field) 사용, 칩은 여러 개 선택 + "직접 입력"을 고르면 입력칸, 비어 있으면 저장하기도 11-1 시트
+- **2026-11-29 상태 (내일 이어서)**
+  - **push 대기 (로컬 커밋만)**: `feat/#77-contact` 2개(33009c4 11-28 시안 수정 · 3a30475 답장 확인 팝업 글자), `feat/real-friends` 17개(492dbd0까지, #79 6ed21fa merge 포함). `feat/#59-onboarding-contacts`는 push 완료(8a601fd, PR #87)
+  - **PR용 스크린샷 완료** (실기기 갤럭시 S24, mock 데이터, gitignore): `docs/figma/screenshots/85-contact`(8) · `86-friends`(5) · `87-onboarding`(3) · `80-calendar`(4). 캘린더 F02는 친구 생일(읽기 전용) 화면, F03은 빈 폼(adb로 한글 입력 불가)
+  - **분석 끄기 팀 확정 (#86 PR 주의사항)**: 계정 분석을 끄면 그 계정의 1:1은 연락 목록에서 빠지고 분석·AI 요청 없음(`ANALYSIS_OFF`). 단톡은 목록·분석 그대로, 분석 끈 친구가 보낸 메시지만 AI 요청에서 뺌
+  - **real-friends ↔ #79 합치는 방법** (real-friends·test/all-in-one에 적용함): 친구 정보는 `friendLinks`(`FriendService.getLinks`) 하나로, `deviceFriendService.getLinks` 추가. 연락은 메시지 id(`name:민지`)와 `accountIdOf` 모양(`KAKAOTALK:name:민지`)을 함께 봐서 연결. `getPersonLookup`·`getAnalysisOffLookup` 연결은 뺌
+  - **`test/all-in-one`** (`C:\dev\ping-apk-latest`, 로컬 전용·push 안 함): #77·real-friends·#80(586e707)·#59-contacts·#91(560632c)·#79(6ed21fa) merge, 테스트 360개 통과. 충돌 정리 기록은 각 merge 커밋 메시지·이 섹션. 폰에는 arm64 debug APK 설치, Metro는 꺼 둠 (다시 볼 때 `ping-apk-latest`에서 `yarn start` + `adb reverse tcp:8081 tcp:8081`)
+  - **기기 저장소 캐시 fix**: 다른 창(B)이 `fix/#번호-storage-cache`로 main에 PR (test/all-in-one에는 34f6458로 먼저 들어가 있음)
+  - **모아 둔 버그 (안 고침)**: 인스타 1:1 상대가 내 아이디(#91에서 수정됨), 보냈다고 표시하기 피드백(→ 11-28 답장 확인 팝업으로 대체), 메신저 열기가 앱 첫 화면(알림이 남아 있을 때 `adb logcat | grep "START u0"`로 확인 필요)
+
+- **#77 머지됨 (PR #85)**: #81 갈래 엇갈림은 `useReplyFlow`로 옮김(연락 테스트 "갈래 엇갈림" 2개), #72 openApp에 대화 id 넘김, #74 목록 스크롤 위치 유지, autoRefresh 테스트는 새 D01 머리말을 기다리게 바꿈. 남은 것: 클립보드 읽기(readText)는 #91에서 구현됨, 실기기 시안 비교는 스크린샷으로 대신함
+
+- 진행: **05 연락 최종 시안 반영** `feat/#77-contact` (시안 `docs/figma/contact`). 끝난 것: D01 목록·D02 분석 대화방 관리·D03 상세(최근 연락·관계·관련 일정 빈 상태)·답장 단계·D05 단체방, 아이콘 교체. D01·D02·D03 에뮬레이터 비교 완료. 연락 본문 바탕 흰색(`TabScreen`·`FooterLayout` `background="surface"`), 나중에 답하기 시트(`DeferSheet`, ReplyDefer 삭제)·보내기 팝업 완료, D04 긴 메시지 보완 완료 (시트·팝업·D04 에뮬레이터 비교는 06 작업이 끝난 뒤, 사용자가 알려 줌). "친구 정보 보기"·"미뤄두기 그만하기"는 삭제(팀 확정)
+  - D04(팀 확정): D01 안내·홈 빠른 기능 → 모든 대화의 잘린 메시지를 시작 화면부터 / D03 안내 → 그 대화만 2단계부터. 씨앗(`SeedProgress`, seed-gray·seed-color, 1x는 2x 복사)은 지금 보완하는 건까지 색, 많으면 줄바꿈. "붙여넣기"는 `services.messenger.readClipboard`(mock, `TODO(네이티브)`), 확인 완료 → `listTruncated`/`summarizePasted(…, messageId)`로 보완 표시 → 다음 건, 끝나면 토스트 + 돌아감. 없으면 안내 상자. "{앱} 열어서 복사하기"는 #72 기능이라 작은 텍스트 버튼으로 유지. 글자: 제목 titleSubsection, 설명 bodyCompact, 카드 이름 titleSection, 본문 captionDense, 시간 captionHero (`SummaryBlock` variant="message")
+  - mock 잘린 메시지 5건: 민지·서연 선배·상담센터·하늘·대학교 친구들(첫 메시지). 클립보드 mock은 `createMockMessengerService({ clipboard })`
+  - 나중에 답하기(팀 확정): 칩 오늘 저녁(오후 6시, 지나면 못 고름)·내일(기본)·3일 뒤·1주일 뒤(오전 9시), 버튼 "{칩} 다시 알려주기", 토스트 "오늘/내일/11월 30일 오전 9시에 다시 알려드릴게요"(직접 선택은 항상 날짜), 저장 후 상세에 남음. 직접 선택에서 취소·뒤로가기면 첫 시트로
+  - 보내기 팝업(팀 확정): `canReplyDirectly`면 "…바로 보내볼까요?"+바로 보내기 → 토스트 "답장을 보냈어요"+목록 / 실패 토스트 "보내지 못했어요. 복사해서 메신저에서 보내 주세요" (바로 보내기 팝업은 예전 시안 그대로). 아니면 누를 때 복사 → `SendMessengerDialog`(아래). 닫기는 그대로. 토스트 문구는 `TODO(Figma 문구 확인)`
+  - **11-28 시안 수정 반영** (`docs/figma/contact/수정_1128`, Figma 초록 표시): ① D03·D05·D04 메시지 카드(Frame 68) 앱 아이콘 37 · 계정 이름(`accountLabelOf`: 카톡·문자는 보낸 사람 이름, 인스타는 id가 사용자 이름 모양이면 "@아이디" 아니면 표시 이름 — 실기기 `NotificationDebug`에서 확인 필요) · 내용 · 시간 ② 보내기 팝업(`SendMessengerDialog`, 공통 Dialog + 메신저 3칸): 선택한·수정한·작성한 모두 설명 없음, 메신저는 하나만(기본 = 그 대화 앱, 같은 앱이면 대화방·다른 앱이면 첫 화면) ③ "답장을 보내셨나요?"(Frame 66, `ReplyConfirmDialog` + `stores/ReplyConfirmProvider`): 메신저 열기 때 기억 → 앱이 앞으로 오면 어느 화면이든 한 번 물어봄, 앱을 껐다 켜도 물어봄(`userStorage` `malssiat.pendingReplyConfirm`, 마지막 대화 하나). 보냈어요 → 답장함 + 토스트 "답장한 것으로 표시했어요" / 아직 보내지 않았어요 → 내일 오전 9시 미뤄둔 답장 + 토스트 / X·딤·뒤로가기 → 닫기만. "보냈다고 표시하기"(D03)는 삭제. 설명 글자 `bodyCompact` 13/15 (Figma Body/Small 행간 15, 디자이너 확인), "말씨앗 한 개가 심어져요"는 시안 그대로 `TODO(디자이너 확인)` (씨앗은 MVP 제외), 팝업은 `TODO(#90 머지 후 Dialog로 교체)` ④ "최근 대화" 계정별 나누기는 `TODO(06 친구)`만
+  - 글자(팀 확정): 시트 칩 = `labelChip` 12/18 Medium(공통 pill 칩 전체), "날짜와 시간 직접 선택" = `captionRelaxed` 12/20 Regular
+  - 구조: 상세는 한 화면(`ConversationDetail`), 답장 단계는 `useReplyFlow`(뒤로가기 한 단계씩). ReplyStance·ReplyTone·ReplyGroup 삭제, ReplyEdit은 친구 첫마디용으로만
+  - 꼭 챙길 연락·"!" = 별/하트 친구 + 직장 + 경조사 (관계·별은 mock, `TODO(06 친구)`). 관계 필터 단일 선택
+  - 도움 수준별 버튼: 추천 선택(미루기·안 고름 포함) 복사/수정, 추천 수정 수정/직접 쓰기, 직접 쓰기는 처음부터 작성 상자
+  - core 변경(PR에 적기): `UnderlineTabs` 글자 labelTab·칸 32+hitSlop, `ChoiceGroup` shape="pill"(글자 labelChip)·항목별 `disabled`, `DateTimeSheet` 시간 칩 pill·`minDateTime`(지난 시간 막기), `FooterLayout` background, `TextArea` typo, `TabScreen` onBack·divider·background, 토큰 labelNotice·labelMenu·titleProfile·bodyReply·labelChip·captionRelaxed, 아이콘 10개(Avatar·WarningBadge·SettingsSmall·Filter·Edit·Phone·Birthday·Copy·CalendarSmall·Close — Close는 #79·#80과 같은 정의), `Checkbox` `accessibilityRole`("radio"면 selected로 알림)
+  - Figma와 다르게 간 부분(PR에 적기): D02 버튼 영역 흰 바탕(시안은 목록이 비침, 글자가 겹쳐 읽기 힘듦), D04 "{앱} 열어서 복사하기" 작은 텍스트 버튼(#72 대화방 바로 열기), D04 씨앗 1x 파일은 2x를 그대로 씀, 관계 메뉴 항목 높이 31(48dp 미만, 시안 우선), 직접 쓰기 시작 화면의 "나중에 답하기" 텍스트 버튼, "친구 정보 보기" 텍스트 버튼 유지, 보내기 팝업 메신저는 하나만 고름(시안은 체크 두 개가 켜진 모양 · 스크린리더는 라디오, `Checkbox` 간격 10은 공통 그대로·시안 8), 입장 설명 고정 문구(`TODO(디자이너 문구 확인)`), 로고 1x 파일은 2x를 그대로 씀
+
 - 진행: **공통 컴포넌트 + 탭 안 스택** `feat/#44-common` (시안: Figma "05 연락 Screens", "06 친구 Screens"). 다음은 새 컴포넌트로 연락·친구 새 시안 화면 반영
 - 대기: `feat/#45-real-server` (서버 확인 대기, 건드리지 않음)
 
@@ -161,6 +190,7 @@
 - 머지됨: **05 친구** 13 목록·14 상세·15 첫마디 + 16 시안을 잘린 메시지 화면에 적용 → `feat/#30-friends` (PR #37)
 - 머지됨: 하단 탭바·홈(임시)·04 연락 전체(07·08·09-A·B·C·10·11·12·잘린 메시지) → `feat/#29-contacts` (PR #31)
 - 다음 후보: 캘린더·설정 탭 (시안·이슈 확인부터. 이슈 초안을 쓰고 번호를 받은 뒤 브랜치 생성)
+- 진행: **C09 알림 센터** `feat/#61-notification-center` (Figma 04 HOME Screens "C09 / 알림 센터"). 화면·🔔 점·테스트 완료, 실기기 시안 비교 남음
 - 머지 순서 주의: CLAUDE.md는 브랜치마다 고치므로 뒤에 머지하는 쪽에서 충돌이 날 수 있음 (두 쪽 내용을 합치면 됨)
 - 시안: `docs/figma/home` (04 연락은 와이어프레임 → 구조·문구만 따르고 색·컴포넌트는 design-system), `docs/figma/friends` (05 친구 Screens 13~16, 디자인 화면이 기준), `docs/figma/auth` (01 인증)
 - 친구 mock: `createMockFriendService({ empty: true })` / `({ failList: true })`. 민지는 카카오톡+인스타그램이 합쳐진 상태, 문자 "김민지"는 합치기 후보, 지연은 얼려둔 관계
