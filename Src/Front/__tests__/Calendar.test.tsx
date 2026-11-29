@@ -160,7 +160,12 @@ describe("07 캘린더 F01", () => {
         ).length > 0,
       "검색 결과 민지"
     );
-    await pressByRole(root, "checkbox", "민지, 민지가 이번 주말에 만날 수 있는지 물었어요.");
+    // 민지는 꼭 챙길 연락(별 친구) → 이름 앞 "!"를 읽어 줌
+    await pressByRole(
+      root,
+      "checkbox",
+      "민지, 꼭 챙길 연락, 민지가 이번 주말에 만날 수 있는지 물었어요."
+    );
     await press(root, "선택하기");
     await waitForText(root, "@민지");
 
@@ -227,7 +232,18 @@ describe("07 캘린더 F02 일정 상세", () => {
     await waitForText(root, "답장 보내기");
     await press(root, "원문 연락 확인하러 가기");
     await waitForText(root, "최근 연락");
+    // 원문 확인은 답장하기 시작 전 그대로
+    expect(findText(root, "답장 추천 받기").length).toBe(1);
 
+    await pressBack();
+    await waitForText(root, "일정 상세");
+    // 답장 보내기: 연락 상세에서 답장하기를 바로 시작 (민지는 질문이라 입장부터)
+    await press(root, "답장 보내기");
+    await waitForText(root, "어떻게 답하고 싶으세요?");
+    expect(findText(root, "답장 추천 받기").length).toBe(0);
+    // 뒤로가기는 답장 단계를 한 단계씩 → 시작 단계 → 일정 상세
+    await pressBack();
+    await waitForText(root, "답장 추천 받기");
     await pressBack();
     await waitForText(root, "일정 상세");
     await pressBack();

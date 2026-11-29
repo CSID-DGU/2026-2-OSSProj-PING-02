@@ -27,7 +27,8 @@ import type { AppParamList } from "@routes/types";
 // - 원문 연락·답장 보내기는 메시지에서 찾은 일정만 (팀 확정). 직접 추가한 일정은 두 버튼을 숨김
 // - 친구 생일 일정은 친구 정보에서 만든 것이라 고치거나 지울 수 없음 (수정하기 없음)
 // - 수정 중 ←·안드로이드 뒤로가기: 고친 내용을 버리고 보기로
-// TODO(#77 머지 뒤): 앱바를 TabScreen onBack(가운데 제목)으로, "답장 보내기"는 연락 상세에서 답장하기를 바로 시작
+// 앱바: 가운데 "캘린더" + 🔔 (탭 안 상세 화면, #61 알림 센터와 같은 AuthLayout titleAlign="center")
+// "답장 보내기"는 연락 상세에서 답장하기를 바로 시작, "원문 연락 확인하러 가기"는 연락 상세만
 const CalendarEventDetail = () => {
   const { params } = useRoute<RouteProp<AppParamList, "CalendarEvent">>();
   const { eventId } = params;
@@ -36,7 +37,7 @@ const CalendarEventDetail = () => {
 
   if (state.status !== "ready") {
     return (
-      <AuthLayout title="캘린더">
+      <AuthLayout title="캘린더" titleAlign="center">
         <LoadState
           status={state.status}
           loadingLabel="일정을 불러오는 중"
@@ -107,15 +108,17 @@ const Detail = ({ initial }: { initial: CalendarEvent }) => {
   };
 
   const source = event.source;
-  const openSource = () =>
+  const openSource = (startReply = false) =>
     source &&
     navigation.navigate("ConversationDetail", {
       conversationId: source.conversationId,
+      startReply,
     });
 
   return (
     <AuthLayout
       title="캘린더"
+      titleAlign="center"
       onBack={editing ? cancelEdit : undefined}
       gap={12}
       paddingBottom={24}
@@ -159,11 +162,11 @@ const Detail = ({ initial }: { initial: CalendarEvent }) => {
                   variant="secondary"
                   fullWidth
                   typo="labelButtonCompact"
-                  onPress={openSource}
+                  onPress={() => openSource(true)}
                 >
                   답장 보내기
                 </Button>
-                <Button variant="text" onPress={openSource}>
+                <Button variant="text" onPress={() => openSource()}>
                   원문 연락 확인하러 가기
                 </Button>
               </>
