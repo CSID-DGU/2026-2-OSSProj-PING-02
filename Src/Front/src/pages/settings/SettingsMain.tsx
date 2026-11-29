@@ -87,8 +87,8 @@ const SettingsMain = () => {
   return (
     <SettingsLayout
       title="설정"
-      // 시안 H01에 뒤로가기가 있음: 탭 첫 화면이라 홈 탭으로 (안드로이드 뒤로가기와 같음)
-      onBack={() => navigation.navigate("Home", { screen: "home" })}
+      // 시안 H01에는 뒤로가기가 있지만 다른 탭 첫 화면과 같게 화살표를 뺌 (#100). 안드로이드 뒤로가기는 홈 탭으로
+      hideBack
     >
       {user && (
         <ProfileCard
