@@ -158,7 +158,7 @@
 - 권한(앱 알림)·바로 답장: Kotlin 모듈로 교체 (클립보드·메신저 열기는 #69, 연락처·연락처 권한은 #70, 알림 접근·수집 앱 목록은 #83에서 구현. 모델 다운로드·배터리 최적화는 #59에서 온보딩에서 뺌)
 - 연락: `MessengerService`의 `canReplyDirectly`·`sendReply`(바로 답장, 정책 확인 후), 11 다시 볼 때 로컬 알림 예약, 잘린 메시지 클립보드 읽기·공유 인텐트
 - 친구: `services.friends`(`FriendService`)를 기기 안 암호화 DB의 person·account로 교체, 15 첫마디 후보는 가린 메모로 외부 AI
-- 저장소: 온보딩 진행 상황·AI 답장 결과는 AsyncStorage/암호화 저장소(지금 메모리 `services.storage`), 친구 목록은 기기 안 암호화 DB (로그인 토큰은 keychain 완료)
+- 저장소: 친구 목록·대화 상태가 커지면 기기 안 암호화 DB로 (로그인 토큰·온보딩·연락 상태·AI 답장은 keychain 완료)
 
 ## 다음 작업
 
@@ -169,7 +169,9 @@
   - #77 머지 뒤 맞춘 것: F01 앱바 구분선 없음·흰 바탕, F02 앱바 가운데 제목, F02 "답장 보내기" → `ConversationDetail` `startReply`로 답장하기 바로 시작, 인원 설정 "!"(`isMustCare`)
   - Figma와 다르게 간 부분(PR에 적기): 탭 첫 화면 뒤로가기 화살표 없음, + 버튼을 일정이 있는 날에도 보여 줌, "일정 삭제" 텍스트 버튼 + 확인 팝업, 생일 일정 "22살 생일" 대신 "생일"
 
+- 머지됨: **온보딩 07~09 연락처** `feat/#59-onboarding-contacts` (PR #87) (worktree `C:\dev\ping-59`). 07 연락처 책 그림·08 불러오는 중(막대가 천천히 차다가 다 받으면 꽉 채우고 09, 실패하면 이 화면에 Notice + 다시 불러오기, 실패 때만 화살표)·09 친구 선택(검색은 목록만 거름, 전체 선택은 전체 기준, 0명이면 저장 비활성 + 아래 건너뛰기, 연락처가 없으면 예전 안내 유지). 아이콘(`SearchIcon`·`AvatarDefaultIcon` 등 6개)·`FriendAvatar`는 #79와 같은 코드. 남은 것: 실기기 APK로 시안 비교
 - 진행: **06 친구 최종 시안 반영** `feat/#79-friends` (worktree `C:\dev\ping-friends`). 끝난 것: E01 목록, 아이콘·캐릭터 에셋, 글자 토큰, E05 첫마디 보내기(`FriendList` 공용 + `FirstWordsPick`, 홈 카드·도움 수준·NEW 빈 상태에서 진입), E02·E03 상세(기본 정보 자동 저장 · 연결 계정 · 원문 관리) + E03-3/4 연결 관리 시트 + E04 동일 인물 팝업 + E04-1 친구에게 연결 시트. 공통: `ChoiceGroup` pill(#77 9aa7e3b와 같은 코드), `TabScreen`·`FooterLayout` background·`TextArea` typo(#77 520748a·9aa7e3b와 같은 코드), `UnderlineTabs` typo·`BottomSheet` titleTypo·height, 글자 `titleSheet`. 에뮬레이터 비교 완료(바탕 흰색, E04-1 시트 60% 고정, 하위 탭 위치·관계 설명 글자(D03과 같은 captionRegular)·"연결 해지하기" 색은 그대로 두기로 함). 11-29 origin/main(#85·#94·#96·#97) merge: 목록·자동 요약(#96) 모두 분석 끈 친구 계정의 1:1을 뺌. 남은 것: 빨간 점 실제 데이터(TODO(API))
+- 머지됨: **온보딩 최종 시안 반영 + AI 모델·배터리 단계 제거** `feat/#59-onboarding` (PR #76, squash). 03·04·05·06·06-1·10·11·11-1·12. 11은 공통 `TextArea`(core/ui/field) 사용, 칩은 여러 개 선택 + "직접 입력"을 고르면 입력칸, 비어 있으면 저장하기도 11-1 시트
 - **2026-11-29 상태 (내일 이어서)**
   - **push 대기 (로컬 커밋만)**: `feat/#77-contact`는 #85로 머지됨, `feat/real-friends` 17개(492dbd0까지, #79 6ed21fa merge 포함). `feat/#59-onboarding-contacts`는 push 완료(8a601fd, PR #87)
   - **PR용 스크린샷 완료** (실기기 갤럭시 S24, mock 데이터, gitignore): `docs/figma/screenshots/85-contact`(8) · `86-friends`(5) · `87-onboarding`(3) · `80-calendar`(4). 캘린더 F02는 친구 생일(읽기 전용) 화면, F03은 빈 폼(adb로 한글 입력 불가)
@@ -193,7 +195,6 @@
   - core 변경(PR에 적기): `UnderlineTabs` 글자 labelTab·칸 32+hitSlop, `ChoiceGroup` shape="pill"(글자 labelChip)·항목별 `disabled`, `DateTimeSheet` 시간 칩 pill·`minDateTime`(지난 시간 막기), `FooterLayout` background, `TextArea` typo, `TabScreen` onBack·divider·background, 토큰 labelNotice·labelMenu·titleProfile·bodyReply·labelChip·captionRelaxed, 아이콘 10개(Avatar·WarningBadge·SettingsSmall·Filter·Edit·Phone·Birthday·Copy·CalendarSmall·Close — Close는 #79·#80과 같은 정의), `Checkbox` `accessibilityRole`("radio"면 selected로 알림)
   - Figma와 다르게 간 부분(PR에 적기): D02 버튼 영역 흰 바탕(시안은 목록이 비침, 글자가 겹쳐 읽기 힘듦), D04 "{앱} 열어서 복사하기" 작은 텍스트 버튼(#72 대화방 바로 열기), D04 씨앗 1x 파일은 2x를 그대로 씀, 관계 메뉴 항목 높이 31(48dp 미만, 시안 우선), 직접 쓰기 시작 화면의 "나중에 답하기" 텍스트 버튼, "친구 정보 보기" 텍스트 버튼 유지, 보내기 팝업 메신저는 하나만 고름(시안은 체크 두 개가 켜진 모양 · 스크린리더는 라디오, `Checkbox` 간격 10은 공통 그대로·시안 8), 입장 설명 고정 문구(`TODO(디자이너 문구 확인)`), 로고 1x 파일은 2x를 그대로 씀
 
-- 진행: **온보딩 최종 시안 반영 + AI 모델·배터리 단계 제거** `feat/#59-onboarding`. 끝난 것: 모델·배터리 제거, 03·04·05·06·06-1·10·11·11-1·12 (에뮬레이터 360×800dp로 시안과 비교). 남은 것: 07(아이콘)·08·09는 민재 #73 머지 후 + 에셋(연락처 책 PNG·아바타·돋보기 SVG)과 함께. 11은 공통 `TextArea`(core/ui/field, #59 추가) 사용, 칩은 여러 개 선택 + "직접 입력"을 고르면 입력칸, 비어 있으면 저장하기도 11-1 시트
 - 진행: **공통 컴포넌트 + 탭 안 스택** `feat/#44-common` (시안: Figma "05 연락 Screens", "06 친구 Screens"). 다음은 새 컴포넌트로 연락·친구 새 시안 화면 반영
 - 대기: `feat/#45-real-server` (서버 확인 대기, 건드리지 않음)
 
