@@ -9,6 +9,7 @@ import com.facebook.react.defaults.DefaultReactHost.getDefaultReactHost
 import com.malssiat.messenger.MessengerPackage
 import com.malssiat.notification.bridge.NotificationStorePackage
 import com.malssiat.contacts.ContactsPackage
+import com.malssiat.reminder.ReminderPackage
 
 class MainApplication : Application(), ReactApplication {
 
@@ -22,6 +23,7 @@ class MainApplication : Application(), ReactApplication {
           add(ContactsPackage())
           add(NotificationStorePackage())
           add(MessengerPackage())
+          add(ReminderPackage())
         },
     )
   }

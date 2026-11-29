@@ -90,6 +90,13 @@ data class NotificationEntity(
     @ColumnInfo(name = "is_placeholder", defaultValue = "0")
     val isPlaceholder: Boolean = false,
 
+    /**
+     * 내가 보낸 메시지인지 (알림에서 바로 답장했거나 메신저가 내 답장을 알림에 다시 담은 경우).
+     * MessagingStyle에서 person이 없거나 사용자 본인(style.user)과 같은 사람이면 나.
+     */
+    @ColumnInfo(name = "from_me", defaultValue = "0")
+    val fromMe: Boolean = false,
+
     /** 앱이 붙여 준 메시지 고유 ID (카카오톡 chatLogId). 없으면 null */
     @ColumnInfo(name = "message_id")
     val messageId: String?,

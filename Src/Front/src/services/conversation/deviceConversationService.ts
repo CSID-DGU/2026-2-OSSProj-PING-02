@@ -11,6 +11,7 @@ import type { AiReplyStore, SavedAiReply } from "../ai/AiReplyStore";
 import { classifyNeedsDecision, looksLikeInstitution } from "../ai/classifyMessage";
 import { requestAiReply, type ConversationMessage } from "../ai/requestAiReply";
 import type { NetworkService } from "../network/NetworkService";
+import type { ReminderService } from "../reminder/ReminderService";
 import type { FriendLinks } from "../friend/FriendService";
 import { loadFriendLinks, type FriendLinksSource } from "../friend/friendLinks";
 import type { KeyValueStorage } from "../storage/KeyValueStorage";
@@ -107,6 +108,11 @@ export interface DeviceConversationDeps {
   network?: NetworkService;
   /** 가릴 이름 (사용자 본인·친구 이름·별명). 보낸 사람 이름은 requestAiReply가 자동으로 더함 */
   getMaskNames?: () => Promise<string[]>;
+  /**
+   * 나중에 답하기 알림 예약 (#91). 미루면 예약, 답장함·확인함·미룬 것 취소면 지움.
+   * 예약이 실패해도 미루기 저장은 그대로 둠 (목록의 "나중에 답하기" 표시는 남음)
+   */
+  reminders?: ReminderService;
   /** 친구 정보(관계·별/하트·분석 끈 계정, #86 리뷰). 기본은 services.friends (friendLinks) */
   friendLinks?: FriendLinksSource;
 }
@@ -121,6 +127,8 @@ interface StoredState {
   analysisOff: string[];
   /** 05 연락 D03 관계 탭에서 저장한 관계 종류·설명 */
   relations: Record<string, { relation: FriendRelation; note: string }>;
+  /** D04 붙여넣기로 보완한 잘린 메시지 id (알림 DB 행 id, 최근 RESOLVED_LIMIT개) */
+  resolvedTruncated: string[];
 }
 
 const emptyState = (): StoredState => ({
@@ -129,7 +137,31 @@ const emptyState = (): StoredState => ({
   deferred: {},
   analysisOff: [],
   relations: {},
+  resolvedTruncated: [],
 });
+
+const KAKAO = "com.kakao.talk";
+/**
+ * 카카오톡이 알림에서 자르는 긴 메시지의 기준 길이 (#91, 실기기 샘플 2026-11).
+ * 원래 104자보다 긴 메시지가 알림에는 끝 표시(…) 없이 104자로 왔음 → 100자 이상이면 잘린 것으로 봄.
+ * TODO(샘플로 기준 길이 확인): 99·100·101·150자 메시지 샘플로 정확한 기준 길이를 다시 맞추기
+ */
+export const KAKAO_TRUNCATED_MIN_LENGTH = 100;
+const RESOLVED_LIMIT = 500;
+
+/**
+ * 알림에서 잘린 긴 메시지인지 (#91 판별 규칙, 팀 확정)
+ * - 카카오톡: 본문이 기준 길이 이상이면 잘린 것 (알림에 잘림 표시·전용 키가 없어서 길이로만 판단)
+ *   끝이 "…"(말줄임표 한 글자)면 길이와 상관없이 잘린 것으로 봄 (보조). 사용자가 흔히 쓰는 "..."는 보지 않음
+ * - 내 메시지·안내 문구("사진을 보냈습니다." 등)·사진 등 글자가 아닌 메시지는 제외
+ * - 다른 앱은 아직 판별하지 않음 (샘플 없음)
+ */
+export const isTruncatedInNotification = (row: StoredNotification) =>
+  row.packageName === KAKAO &&
+  !row.fromMe &&
+  !row.isPlaceholder &&
+  row.contentType === "text" &&
+  (row.text.length >= KAKAO_TRUNCATED_MIN_LENGTH || row.text.endsWith("…"));
 
 // 화면에서 쓰는 대화방 id: "패키지::대화방ID" (대화방 ID는 앱마다 겹칠 수 있어 앱을 붙임)
 const SEPARATOR = "::";
@@ -147,28 +179,36 @@ const iso = (ms: number) => new Date(ms).toISOString();
 const byTimeAsc = (a: StoredNotification, b: StoredNotification) =>
   a.messageTime - b.messageTime || a.id - b.id;
 
-const toMessage = (key: string, row: StoredNotification): Message => ({
+const toMessage = (
+  key: string,
+  row: StoredNotification,
+  resolved: ReadonlySet<string> = new Set()
+): Message => ({
   id: String(row.id),
   conversationId: key,
-  // 보낸 사람 구분용. 나(null)는 알림에 거의 오지 않아 아직 구분하지 않음
-  // TODO(알림 수집): 내가 알림에서 바로 답장한 메시지를 from_me로 저장하면 null로
-  accountId: row.senderId ?? `name:${row.sender}`,
+  // 보낸 사람 구분용. 나는 null (#91 from_me: 알림에서 바로 답장한 메시지 등)
+  accountId: row.fromMe ? null : row.senderId ?? `name:${row.sender}`,
   senderName: row.sender,
   text: row.text,
   receivedAt: iso(row.messageTime),
-  // TODO(알림 수집): 카카오톡이 알림에서 자른 긴 메시지 판별 규칙
-  truncated: false,
+  // 알림에서 잘린 긴 메시지 (D04 붙여넣기로 보완했으면 더 이상 잘린 것이 아님)
+  truncated: isTruncatedInNotification(row) && !resolved.has(String(row.id)),
 });
 
 const toConversation = (key: string, rows: StoredNotification[]): Conversation => {
   const last = rows[rows.length - 1];
   const group = rows.some(r => r.isGroupConversation);
+  // 1:1 방 이름을 모를 때는 상대 이름으로. 내가 보낸 메시지의 이름(나)은 쓰지 않음 (#91)
+  const lastOther = [...rows].reverse().find(r => !r.fromMe);
+  const titled = [...rows].reverse().find(r => r.conversationTitle);
   return {
     id: key,
     app: PACKAGE_TO_APP[last.packageName],
     kind: group ? "group" : "direct",
     // 이름을 모르는 단톡방은 앱 이름으로 대신 보여 줌
-    title: last.conversationTitle || (group ? `${last.appName} 단체방` : last.sender),
+    title:
+      titled?.conversationTitle ||
+      (group ? `${last.appName} 단체방` : (lastOther ?? last).sender),
     // TODO(친구): senderId로 친구와 연결
     personId: null,
     lastMessageAt: iso(last.messageTime),
@@ -188,12 +228,16 @@ export const analyzeLocally = (
   aiSummary?: string,
   aiNeedsDecision?: boolean
 ): Analysis => {
-  const fresh = rows.filter(r => r.messageTime > handledAt);
+  // 내가 보낸 메시지(#91 from_me)는 답장한 것으로 봄: 그보다 앞선 메시지와 내 메시지는 분석하지 않음
+  // (바로 답장 뒤 메신저가 내 답장을 알림에 다시 담아도 "답장 필요"로 돌아가지 않게)
+  const myLast = rows.reduce((t, r) => (r.fromMe ? Math.max(t, r.messageTime) : t), 0);
+  const handled = Math.max(handledAt, myLast);
+  const fresh = rows.filter(r => !r.fromMe && r.messageTime > handled);
   const recentTexts = fresh
     .filter(r => !r.isPlaceholder)
     .slice(-5)
     .map(r => r.text);
-  const lastSender = rows[rows.length - 1]?.sender ?? "";
+  const lastSender = [...rows].reverse().find(r => !r.fromMe)?.sender ?? "";
 
   const tags: AnalysisTag[] = [];
   const decision =
@@ -237,8 +281,13 @@ export const createDeviceConversationService = ({
   aiReplies,
   network,
   getMaskNames = async () => [],
+  reminders,
   friendLinks = loadFriendLinks,
 }: DeviceConversationDeps): ConversationService => {
+  // 알림 예약은 덤: 실패해도 상태 저장·화면 흐름은 그대로
+  const cancelReminder = (key: string) =>
+    reminders?.cancel(key).catch(() => {}) ?? Promise.resolve();
+
   const readState = async (): Promise<StoredState> => {
     const raw = await storage.getItem(STATE_KEY);
     if (!raw) return emptyState();
@@ -315,7 +364,7 @@ export const createDeviceConversationService = ({
     return {
       conversation,
       accountAnalysisOff,
-      lastMessage: toMessage(key, last),
+      lastMessage: toMessage(key, last, new Set(state.resolvedTruncated)),
       analysis,
       deferred: state.deferred[key],
       replied: (state.replied[key] ?? 0) >= last.messageTime,
@@ -342,7 +391,12 @@ export const createDeviceConversationService = ({
     const messages: ConversationMessage[] = rows
       .filter(r => !r.isPlaceholder)
       .slice(-AI_MESSAGE_LIMIT)
-      .map(r => ({ sender: r.sender, text: r.text }));
+      // 내 메시지는 보낸 사람 "나" + fromMe (관계·결정 판단에서 빠짐, 내 인스타 아이디도 보내지 않음, #91)
+      .map(r =>
+        r.fromMe
+          ? { sender: "나", text: r.text, fromMe: true }
+          : { sender: r.sender, text: r.text }
+      );
     if (messages.length === 0) {
       throw new ServiceError(
         CONVERSATION_ERROR_CODE.analysisFailed,
@@ -392,9 +446,10 @@ export const createDeviceConversationService = ({
       if (linkOf(key, rows, state, links).accountAnalysisOff) continue;
       const last = rows[rows.length - 1];
       if (last.messageTime < since) continue;
-      // 마지막 메시지 뒤에 답장했거나 확인만 한 대화는 보내지 않음 (새 메시지가 오면 다시 대상)
+      // 마지막 메시지 뒤에 답장했거나 확인만 한 대화, 마지막이 내 메시지(#91 from_me)인 대화는 보내지 않음
+      // (새 메시지가 오면 다시 대상)
       const handledAt = Math.max(state.replied[key] ?? 0, state.checked[key] ?? 0);
-      if (handledAt >= last.messageTime) continue;
+      if (handledAt >= last.messageTime || last.fromMe) continue;
       if (await latestAiReply(key, last.messageTime)) continue;
       const kind = toConversation(key, rows).kind;
       if (!canAskAi(rows, analyzeLocally(kind, rows, handledAt))) continue;
@@ -453,7 +508,7 @@ export const createDeviceConversationService = ({
       const [rows, state, links] = await Promise.all([loadRows(key), readState(), friendLinks()]);
       const detail: ConversationDetail = {
         ...(await summarize(key, rows, state, links, true)),
-        messages: rows.map(r => toMessage(key, r)),
+        messages: rows.map(r => toMessage(key, r, new Set(state.resolvedTruncated))),
         // TODO(캘린더): 메시지에서 일정 뽑기
         events: [],
       };
@@ -538,13 +593,29 @@ export const createDeviceConversationService = ({
         }));
     },
 
-    // 지금은 알림에서 잘린 메시지를 판별하지 않아 항상 없음 (위 truncated: false)
-    // TODO(알림 수집): 판별 규칙이 생기면 잘린 메시지를 돌려주고, summarizePasted에서 보완 표시
-    async listTruncated() {
-      return [];
+    // D04: 알림에서 잘린 메시지 (최근 순). conversationId가 없으면 분석을 끈 방은 빠짐
+    async listTruncated(conversationId) {
+      const [state, links] = await Promise.all([readState(), friendLinks()]);
+      const resolved = new Set(state.resolvedTruncated);
+      const groups: (readonly [string, StoredNotification[]])[] = conversationId
+        ? [[conversationId, await loadRows(conversationId)]]
+        : // 전체 목록은 연락 목록과 같게: 분석을 끈 대화방(D02)·친구 계정(06 E03)의 1:1은 뺌
+          (await loadGroups()).filter(
+            ([key, rows]) =>
+              !state.analysisOff.includes(key) && !linkOf(key, rows, state, links).accountAnalysisOff
+          );
+      return groups
+        .flatMap(([key, rows]) => {
+          const { conversation } = linkOf(key, rows, state, links);
+          return rows
+            .map(r => toMessage(key, r, resolved))
+            .filter(m => m.truncated)
+            .map(message => ({ conversation, message }));
+        })
+        .sort((a, b) => b.message.receivedAt.localeCompare(a.message.receivedAt));
     },
 
-    async summarizePasted(key, text) {
+    async summarizePasted(key, text, messageId) {
       const trimmed = text.trim();
       if (!trimmed) {
         throw new ServiceError(CONVERSATION_ERROR_CODE.analysisFailed, "요약할 내용이 없습니다.");
@@ -559,6 +630,15 @@ export const createDeviceConversationService = ({
         },
         { ai, store: aiReplies, network }
       );
+      // 보완한 잘린 메시지 표시 (messageId가 없으면 그 대화의 잘린 메시지 전부)
+      const done = rows
+        .filter(r => isTruncatedInNotification(r) && (!messageId || String(r.id) === messageId))
+        .map(r => String(r.id));
+      if (done.length > 0) {
+        await updateState(s => {
+          s.resolvedTruncated = [...new Set([...s.resolvedTruncated, ...done])].slice(-RESOLVED_LIMIT);
+        });
+      }
       return saved.summary;
     },
 
@@ -567,6 +647,7 @@ export const createDeviceConversationService = ({
         s.checked[key] = Date.now();
         delete s.deferred[key];
       });
+      await cancelReminder(key);
     },
 
     async markReplied(key) {
@@ -574,6 +655,7 @@ export const createDeviceConversationService = ({
         s.replied[key] = Date.now();
         delete s.deferred[key];
       });
+      await cancelReminder(key);
     },
 
     async deferReply(key, remindAt) {
@@ -590,6 +672,12 @@ export const createDeviceConversationService = ({
       await updateState(s => {
         s.deferred[key] = item;
       });
+      // 날짜 없이 보관하면 예약하지 않고, 예전 예약이 있으면 지움
+      if (remindAt) {
+        await reminders?.schedule(key, remindAt).catch(() => {});
+      } else {
+        await cancelReminder(key);
+      }
       return item;
     },
 
@@ -597,6 +685,7 @@ export const createDeviceConversationService = ({
       await updateState(s => {
         delete s.deferred[key];
       });
+      await cancelReminder(key);
     },
 
     async getSmallAction() {
