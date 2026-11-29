@@ -59,6 +59,8 @@ const done = (
   ...rest,
 });
 
+// 관계·별/하트: 친구와 연결된 1:1(personId)은 친구 mock(mockFriendData)의 person 값을 씀 (#86 리뷰)
+//   여기 적힌 relation은 친구와 연결되지 않은 대화(기관·단톡)의 대화방 단위 기본값
 export const SEEDS: Seed[] = [
   {
     conversation: {
@@ -68,8 +70,6 @@ export const SEEDS: Seed[] = [
       title: "민지",
       personId: "p-minji",
       lastMessageAt: ago(60),
-      relation: "friend",
-      favorite: true,
     },
     messages: [
       msg(
@@ -97,7 +97,6 @@ export const SEEDS: Seed[] = [
       title: "김서연 선배",
       personId: "p-seoyeon",
       lastMessageAt: ago(60 * 5),
-      relation: "friend",
     },
     messages: [
       msg(
@@ -174,7 +173,6 @@ export const SEEDS: Seed[] = [
       title: "하늘",
       personId: "p-haneul",
       lastMessageAt: ago(60 * 24 * 5),
-      relation: "friend",
     },
     messages: [
       msg(
@@ -203,7 +201,6 @@ export const SEEDS: Seed[] = [
       title: "준호",
       personId: "p-junho",
       lastMessageAt: ago(60 * 26),
-      relation: "family",
     },
     messages: [msg("junho", 1, "준호", "생일 축하해! 잘 지내지?", 60 * 26)],
     analysis: done("junho", {
@@ -222,7 +219,6 @@ export const SEEDS: Seed[] = [
       title: "예린",
       personId: "p-yerin",
       lastMessageAt: ago(10),
-      relation: "friend",
     },
     messages: [
       msg(
@@ -252,7 +248,6 @@ export const SEEDS: Seed[] = [
       title: "시우",
       personId: "p-siwoo",
       lastMessageAt: ago(60 * 8),
-      relation: "friend",
     },
     messages: [msg("siwoo", 1, "시우", "ㅋㅋㅋ 이거 봐 [사진]", 60 * 8)],
     // 분석 실패: 요약 없이 기본 카드만
