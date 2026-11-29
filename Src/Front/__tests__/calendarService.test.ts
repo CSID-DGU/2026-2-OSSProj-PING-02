@@ -239,6 +239,37 @@ describe("CalendarService", () => {
     expect(await service.findSuggestions("c1")).toEqual([]);
   });
 
+  test("새 일정 발견: 그 대화에 같은 날짜·시간·장소 일정이 이미 저장돼 있으면 안 나옴 (#100)", async () => {
+    const { service } = setup([
+      "11월 29일 오후 1시 충무로역 4번 출구에서 청모!",
+      "12월 12일 결혼식이야",
+      "12월 20일 오후 7시 모임",
+    ]);
+    // 이 대화 사람을 인원으로 직접 추가한 같은 일정 (원문 메시지 없음, 장소 앞뒤 빈칸은 저장 때 지워짐)
+    await service.add({
+      title: "청모",
+      date: new Date(2026, 10, 29, 13).toISOString(),
+      place: " 충무로역 4번 출구 ",
+      people: [{ id: "c1", name: "박소현" }],
+    });
+    // 하루 종일 일정도 같은 날이면 같은 일정
+    await service.add({
+      title: "결혼식",
+      date: new Date(2026, 11, 12).toISOString(),
+      allDay: true,
+      people: [{ id: "c1", name: "박소현" }],
+    });
+    // 다른 대화의 같은 시간 일정은 상관없음
+    await service.add({
+      title: "다른 모임",
+      date: new Date(2026, 11, 20, 19).toISOString(),
+      people: [{ id: "c2", name: "이채은" }],
+    });
+    expect((await service.findSuggestions("c1")).map(s => s.title)).toEqual([
+      "박소현 모임",
+    ]);
+  });
+
   test("없는 일정은 EVENT_NOT_FOUND", async () => {
     const { service } = setup();
     const error = await service.get("nope").catch(e => e);

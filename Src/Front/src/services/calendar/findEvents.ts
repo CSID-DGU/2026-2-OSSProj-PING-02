@@ -133,8 +133,17 @@ const findOne = (m: MessageForEvents) => {
   return { suggestion, hasKind: rule !== undefined };
 };
 
-const sameEventKey = (s: EventSuggestion) =>
-  JSON.stringify([s.date, s.allDay, s.place ?? null]);
+// 같은 일정인지 (날짜·시간·장소). 저장된 일정과 비교할 때도 씀 (#100)
+export const sameEventKey = (e: {
+  date: string;
+  allDay?: boolean;
+  place?: string;
+}) =>
+  JSON.stringify([
+    new Date(e.date).toISOString(),
+    e.allDay ?? false,
+    e.place?.trim() || null,
+  ]);
 
 export const findEventsInMessages = (
   messages: MessageForEvents[]
