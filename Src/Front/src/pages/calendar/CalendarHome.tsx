@@ -19,7 +19,7 @@ import { services, type CalendarEvent } from "@services";
 // - 오른쪽 아래 + 버튼: 새 일정 추가 시트 (고른 날로 시작)
 //   TODO(디자이너 공유): F01(일정 있음) 시안에는 + 버튼이 안 보이지만 빈 상태 문구가 가리키는 버튼이라 늘 보여 줌
 // - 탭 첫 화면이라 왼쪽 위 뒤로가기 없음 (팀 확정, D01·E01과 같음). 안드로이드 뒤로가기는 홈 탭
-// TODO(#77 머지 뒤): TabScreen divider={false} background="surface" (시안: 앱바 구분선 없음, 흰 바탕)
+// 앱바 구분선 없음 · 흰 바탕 (시안, 05 연락과 같음)
 const CalendarHome = ({ title }: { title: string }) => {
   const theme = useTheme();
   const navigation = useAuthNavigation();
@@ -57,7 +57,7 @@ const CalendarHome = ({ title }: { title: string }) => {
   );
 
   return (
-    <TabScreen title={title}>
+    <TabScreen title={title} divider={false} background="surface">
       <Surface>
         <ScrollView contentContainerStyle={styles.content}>
           <CalendarCard>

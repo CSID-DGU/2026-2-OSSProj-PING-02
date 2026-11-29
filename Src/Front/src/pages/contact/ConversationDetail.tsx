@@ -78,7 +78,7 @@ const messengerDialogTitle = (kind: ReplySendKind) =>
 const ConversationDetail = () => {
   const navigation = useAuthNavigation();
   const { params } = useRoute<RouteProp<AppParamList, "ConversationDetail">>();
-  const { conversationId } = params;
+  const { conversationId, startReply = false } = params;
   const { state, retry, reload } = useConversationDetail(conversationId);
 
   const goBack = () => navigation.goBack();
@@ -100,6 +100,7 @@ const ConversationDetail = () => {
     <DetailBody
       key={conversationId}
       detail={state.detail}
+      startReply={startReply}
       onReload={reload}
       onLeave={goBack}
     />
@@ -108,11 +109,17 @@ const ConversationDetail = () => {
 
 interface DetailBodyProps {
   detail: Detail;
+  startReply: boolean;
   onReload: () => void;
   onLeave: () => void;
 }
 
-const DetailBody = ({ detail, onReload, onLeave }: DetailBodyProps) => {
+const DetailBody = ({
+  detail,
+  startReply,
+  onReload,
+  onLeave,
+}: DetailBodyProps) => {
   const navigation = useAuthNavigation();
   const toast = useToast();
   const replyConfirm = useReplyConfirm();
@@ -145,6 +152,15 @@ const DetailBody = ({ detail, onReload, onLeave }: DetailBodyProps) => {
     needsStance: analysis.tags.includes("question"),
     startWithWrite: mode === "write",
   });
+
+  // 07 캘린더 F02 "답장 보내기"로 왔으면 답장하기를 바로 시작 (처음 한 번만)
+  // 직접 쓰기 모드면 이미 작성 상자부터라 그대로
+  const autoStarted = useRef(false);
+  useEffect(() => {
+    if (!startReply || autoStarted.current) return;
+    autoStarted.current = true;
+    if (flow.step.kind === "start") flow.start();
+  }, [startReply, flow]);
 
   // 1:1 친구: 전화번호·생일·연결된 메신저 (TODO(06 친구): 기기 연락처와 연결)
   useEffect(() => {
