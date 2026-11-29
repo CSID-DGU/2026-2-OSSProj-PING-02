@@ -27,12 +27,19 @@ const fakeNative = ({
   rooms = [] as string[],
   defaultSms = null as string | null,
   failCopy = false,
+  clipboard = "" as string | Error,
+  replyRooms = [] as string[],
+  failSend = false,
 } = {}) => {
   const calls: string[] = [];
   const native: MessengerNative = {
     async copyText(text) {
       if (failCopy) throw Object.assign(new Error("x"), { code: "COPY_FAILED" });
       calls.push(`copy:${text}`);
+    },
+    async readText() {
+      if (clipboard instanceof Error) throw clipboard;
+      return clipboard;
     },
     async openApp(pkg) {
       if (!installed.includes(pkg)) {
@@ -47,6 +54,16 @@ const fakeNative = ({
     },
     async getDefaultSmsPackage() {
       return defaultSms;
+    },
+    async canReply(pkg, id) {
+      return replyRooms.includes(`${pkg}::${id}`);
+    },
+    async sendReply(pkg, id, text) {
+      if (!replyRooms.includes(`${pkg}::${id}`)) {
+        throw Object.assign(new Error("x"), { code: "REPLY_UNAVAILABLE" });
+      }
+      if (failSend) throw Object.assign(new Error("x"), { code: "SEND_FAILED" });
+      calls.push(`reply:${pkg}::${id}:${text}`);
     },
   };
   return { native, calls };
@@ -63,6 +80,30 @@ describe("복사", () => {
     const { native } = fakeNative({ failCopy: true });
     const error = await createDeviceMessengerService(native).copyText("x").catch(e => e);
     expect(getErrorCode(error)).toBe(CONVERSATION_ERROR_CODE.copyFailed);
+  });
+});
+
+describe("붙여넣기 (#91 클립보드 읽기)", () => {
+  test("네이티브 클립보드 글자를 그대로 돌려준다", async () => {
+    const { native } = fakeNative({ clipboard: "긴 메시지 전체 내용" });
+    expect(await createDeviceMessengerService(native).readClipboard()).toBe(
+      "긴 메시지 전체 내용"
+    );
+  });
+
+  test("클립보드가 비어 있으면 빈 글자 (오류 아님)", async () => {
+    const { native } = fakeNative({ clipboard: "" });
+    expect(await createDeviceMessengerService(native).readClipboard()).toBe("");
+  });
+
+  test("읽기가 실패하면 PASTE_FAILED", async () => {
+    const { native } = fakeNative({
+      clipboard: Object.assign(new Error("x"), { code: "READ_FAILED" }),
+    });
+    const error = await createDeviceMessengerService(native)
+      .readClipboard()
+      .catch(e => e);
+    expect(getErrorCode(error)).toBe(CONVERSATION_ERROR_CODE.pasteFailed);
   });
 });
 
@@ -128,13 +169,59 @@ describe("메신저 열기", () => {
   });
 });
 
-describe("바로 답장 (아직 없음)", () => {
-  test("바로 답장은 쓸 수 없다고 알려서 화면이 버튼을 숨긴다", async () => {
-    const { native } = fakeNative();
+describe("바로 답장 (#91 알림 RemoteInput)", () => {
+  const room = toConversationKey(KAKAO, "room-1");
+
+  test("알림 답장 동작이 남아 있는 대화방만 바로 답장할 수 있다", async () => {
+    const { native } = fakeNative({ replyRooms: [`${KAKAO}::room-1`] });
     const service = createDeviceMessengerService(native);
-    expect(await service.canReplyDirectly("x")).toBe(false);
-    const error = await service.sendReply("x", "좋아").catch(e => e);
+    expect(await service.canReplyDirectly(room)).toBe(true);
+    expect(await service.canReplyDirectly(toConversationKey(KAKAO, "room-2"))).toBe(false);
+    // mock 대화 id 등 기기 대화방 키가 아니면 네이티브에 묻지 않고 false
+    expect(await service.canReplyDirectly("mock-1")).toBe(false);
+  });
+
+  test("확인 여부를 묻다 실패하면 false (메신저 열기 팝업으로)", async () => {
+    const { native } = fakeNative();
+    native.canReply = async () => {
+      throw new Error("x");
+    };
+    expect(await createDeviceMessengerService(native).canReplyDirectly(room)).toBe(false);
+  });
+
+  test("그 대화방 알림의 답장 동작으로 글자를 보낸다", async () => {
+    const { native, calls } = fakeNative({ replyRooms: [`${KAKAO}::room-1`] });
+    await createDeviceMessengerService(native).sendReply(room, "이번 주말은 어려워");
+    expect(calls).toEqual([`reply:${KAKAO}::room-1:이번 주말은 어려워`]);
+  });
+
+  test("알림이 사라졌으면 REPLY_UNAVAILABLE", async () => {
+    const { native, calls } = fakeNative();
+    const error = await createDeviceMessengerService(native)
+      .sendReply(room, "좋아")
+      .catch(e => e);
     expect(getErrorCode(error)).toBe(CONVERSATION_ERROR_CODE.replyUnavailable);
+    expect(calls).toEqual([]);
+  });
+
+  test("기기 대화방이 아니면 보내지 않고 REPLY_UNAVAILABLE", async () => {
+    const { native, calls } = fakeNative({ replyRooms: [`${KAKAO}::room-1`] });
+    const error = await createDeviceMessengerService(native)
+      .sendReply("mock-1", "좋아")
+      .catch(e => e);
+    expect(getErrorCode(error)).toBe(CONVERSATION_ERROR_CODE.replyUnavailable);
+    expect(calls).toEqual([]);
+  });
+
+  test("그 밖의 실패는 SEND_FAILED", async () => {
+    const { native } = fakeNative({
+      replyRooms: [`${KAKAO}::room-1`],
+      failSend: true,
+    });
+    const error = await createDeviceMessengerService(native)
+      .sendReply(room, "좋아")
+      .catch(e => e);
+    expect(getErrorCode(error)).toBe(CONVERSATION_ERROR_CODE.sendFailed);
   });
 });
 

@@ -7,7 +7,12 @@ import { createHttpAuthService } from "./auth/httpAuthService";
 import { createTokenStore } from "./auth/tokenStore";
 import { API_CONFIG, AUTH_FEATURES } from "./config";
 import { createHttpClient } from "./http/httpClient";
-import { Linking, PermissionsAndroid, type Permission } from "react-native";
+import {
+  Linking,
+  PermissionsAndroid,
+  Platform,
+  type Permission,
+} from "react-native";
 import {
   createDeviceContactsService,
   createMockContactsService,
@@ -45,6 +50,12 @@ import {
   createMockCollectionService,
 } from "./collection/CollectionService";
 import Messenger, { isMessengerAvailable } from "@native/Messenger";
+import Reminders, { isRemindersAvailable } from "@native/Reminders";
+import {
+  createDeviceReminderService,
+  createMockReminderService,
+} from "./reminder/ReminderService";
+import { parseConversationKey } from "./conversation/deviceConversationService";
 
 // 서비스 교체 지점
 // API·네이티브 모듈이 준비되면 여기서 mock 대신 실제 구현을 넣으면 됨. 화면 코드는 바꿀 필요 없음
@@ -129,6 +140,27 @@ const ai = httpClient
 // AI 답장 결과는 사용자별 저장소에 (#48)
 const aiReplies = createKeyValueAiReplyStore(userStorage);
 
+// 나중에 답하기 알림 예약 (Kotlin Reminders 모듈, #91). 네이티브 모듈이 없으면(Jest) mock
+const isDeviceConversationKey = (id: string) => {
+  try {
+    parseConversationKey(id);
+    return true;
+  } catch {
+    return false;
+  }
+};
+const reminders = isRemindersAvailable()
+  ? createDeviceReminderService(
+      Reminders,
+      {
+        needsRuntimePermission: Platform.OS === "android" && Number(Platform.Version) >= 33,
+        check: p => PermissionsAndroid.check(p as Permission),
+        request: p => PermissionsAndroid.request(p as Permission),
+      },
+      isDeviceConversationKey
+    )
+  : createMockReminderService();
+
 const conversation =
   USE_DEVICE_CONVERSATIONS && isNotificationStoreAvailable()
     ? createDeviceConversationService({
@@ -139,6 +171,7 @@ const conversation =
         network,
         // TODO(친구): 친구 이름·별명도 넘겨 마스킹 (연락처 연동 #70 이후)
         getMaskNames: async () => maskNames.get(),
+        reminders,
       })
     : // 빈 상태·오류 확인: createMockConversationService({ empty: true }) / ({ failList: true })
       createMockConversationService();
@@ -169,6 +202,7 @@ export const services = {
   messenger: isMessengerAvailable()
     ? createDeviceMessengerService(Messenger)
     : createMockMessengerService(),
+  reminders,
   friends,
   // C09 알림 센터 (#61): 연락·친구 정보로 만든 알림 + 읽음 기록(사용자별 저장소)
   notifications: createNotificationService({
@@ -224,3 +258,5 @@ export * from "./ai/AiReplyStore";
 export * from "./ai/classifyMessage";
 export * from "./ai/requestAiReply";
 export * from "./ai/maskNames";
+export * from "./reminder/ReminderService";
+export * from "./reminder/reminderLaunch";
