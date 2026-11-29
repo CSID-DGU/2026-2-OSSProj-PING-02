@@ -1,5 +1,6 @@
 import { MOCK_DEMO_ACCOUNT } from "../src/services/auth/mockAuthService";
 import { services, STORAGE_KEYS } from "../src/services";
+import { selectUpcomingEvent } from "../src/utils/home";
 import {
   findText,
   press,
@@ -8,7 +9,6 @@ import {
   renderApp,
   waitForNoText,
   waitForText,
-  waitUntil,
   type Instance,
 } from "../test-utils/app";
 
@@ -61,9 +61,10 @@ describe("홈·연락", () => {
       ).length
     ).toBe(1);
 
-    // 다가오는 일정: 가장 가까운 일정 (내일 상담 예약)
+    // 다가오는 일정: 캘린더(#80)의 가장 가까운 일정. 저장한 일정이 없으면 mock 친구 생일 중 가장 가까운 것
     await waitForText(root, "다가오는 일정");
-    expect(findText(root, "상담 예약").length).toBe(1);
+    const nearest = selectUpcomingEvent(await services.calendar.list())!;
+    expect(findText(root, nearest.title).length).toBeGreaterThan(0);
 
     expect(findText(root, "지금 확인하면 좋은 것").length).toBe(1);
     expect(findText(root, "오랜만에 안부 전하기").length).toBe(1);
@@ -126,7 +127,25 @@ describe("홈·연락", () => {
     await waitForText(root, "오늘은 어떻게 도와드릴까요?");
   });
 
-  test("모드 화면의 버튼은 고른 줄에 따라 연락 탭·친구 탭으로 간다", async () => {
+  test("모드 화면에서 안부 줄을 고르면 첫마디 보내기(친구 고르기)로 간다", async () => {
+    const root = await renderApp();
+    await waitForText(root, "오늘은 어떻게 도와드릴까요?");
+    await pressByRole(root, "button", "상태 바꾸기");
+    await waitForText(root, "오늘은 어느 정도 도움이 필요하세요?");
+    await press(root, "이대로 시작");
+    await waitForText(root, "한 줄 뼈대부터 시작해요");
+    await waitForText(root, "꼭 챙길 연락 3개");
+    await pressByRole(
+      root,
+      "radio",
+      "오랜만에 안부 전하기, 먼저 연락하고 싶은 친구에게 보낼 말을 추천받아요"
+    );
+    await press(root, "추천 답장 수정하기");
+    await waitForText(root, "첫마디 보내기");
+    expect(selectedTab(root)).toEqual(["홈"]);
+  });
+
+  test("모드 화면의 버튼은 고른 줄에 따라 연락 탭으로 간다", async () => {
     const root = await renderApp();
     await waitForText(root, "오늘은 어떻게 도와드릴까요?");
     await pressByRole(root, "button", "상태 바꾸기");
@@ -156,13 +175,16 @@ describe("홈·연락", () => {
   });
 
   // 탭 안 스택 (#44): 상세 화면에서도 탭바가 보이고 🔔가 있음
+  // 하단 탭바만 봄 (연락 목록의 밑줄 탭도 role이 tab)
+  const BOTTOM_TABS = ["홈", "연락", "친구", "캘린더", "설정"];
   const selectedTab = (root: Instance) =>
     root
       .findAll(
         n =>
           typeof n.type === "string" &&
           n.props.accessibilityRole === "tab" &&
-          n.props.accessibilityState?.selected
+          n.props.accessibilityState?.selected &&
+          BOTTOM_TABS.includes(n.props.accessibilityLabel)
       )
       .map(n => n.props.accessibilityLabel);
 
@@ -170,23 +192,23 @@ describe("홈·연락", () => {
     const root = await renderApp();
     await waitForText(root, "오늘의 도움 수준");
     await pressByRole(root, "tab", "연락");
-    await waitForText(root, "편한 순서대로 천천히 살펴봐도 괜찮아요.");
+    await waitForText(root, "인식에 실패한 장문 메시지가 있어요");
     await waitForText(root, "민지");
     await pressByRole(root, "button", "민지");
-    await waitForText(root, "민지와의 연락");
+    await waitForText(root, "최근 연락");
     expect(selectedTab(root)).toEqual(["연락"]);
 
-    // 앱바 🔔 → 알림 센터(자리만), 뒤로가기로 상세에 돌아옴
+    // 앱바 🔔 → 알림 센터(C09, #61), 뒤로가기로 상세에 돌아옴
     await pressByRole(root, "button", "알림");
-    await waitForText(root, "알림 센터를 준비하고 있어요");
+    await waitForText(root, "새 연락이 도착했어요");
     expect(selectedTab(root)).toEqual(["연락"]);
     await pressBack();
-    await waitForNoText(root, "알림 센터를 준비하고 있어요");
-    expect(findText(root, "민지와의 연락").length).toBe(1);
+    await waitForNoText(root, "새 연락이 도착했어요");
+    expect(findText(root, "최근 연락").length).toBe(1);
 
     // 선택된 탭을 다시 누르면 그 탭 첫 화면(목록)으로
     await pressByRole(root, "tab", "연락");
-    await waitForNoText(root, "민지와의 연락");
+    await waitForNoText(root, "최근 연락");
     expect(selectedTab(root)).toEqual(["연락"]);
 
     // 홈이 아닌 탭에서 뒤로가기 → 홈 탭
@@ -198,14 +220,10 @@ describe("홈·연락", () => {
     const root = await renderApp();
     await waitForText(root, "하늘이 안부를 물었어요.");
     await pressByRole(root, "button", "하늘, 하늘이 안부를 물었어요.");
-    await waitUntil(
-      () => findText(root, "답장 후보 살펴보기").length > 0 ||
-        findText(root, "직접 답장 쓰기").length > 0,
-      "연락 상세 표시"
-    );
+    await waitForText(root, "최근 연락");
     expect(selectedTab(root)).toEqual(["홈"]);
     await pressBack();
-    await waitForNoText(root, "직접 답장 쓰기");
+    await waitForNoText(root, "최근 연락");
     expect(selectedTab(root)).toEqual(["홈"]);
     expect(findText(root, "오늘 챙길 연락").length).toBe(1);
   });

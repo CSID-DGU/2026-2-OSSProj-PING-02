@@ -224,9 +224,41 @@ UI의 기본 서체는 `Pretendard`입니다. `조선굴림체`는 서비스명�
 | `labelToast` | Pretendard Medium | `13/20` | 오류 토스트 문구 |
 | `labelDataRow` | Pretendard Medium | `12/24` | 저장된 데이터 상세 줄 이름 ("수집 원문 개수") |
 | `labelButtonSmall` | Pretendard Medium | `12/17` | 저장된 데이터 상자 안 작은 버튼 (높이 40, 시안 행간 normal) |
-| `labelChip` | Pretendard Regular | `12/22` | 내 정보 "재설정"·비밀번호 "확인" 작은 노란 버튼 |
+| `labelChipRegular` | Pretendard Regular | `12/22` | 내 정보 "재설정"·비밀번호 "확인" 작은 노란 버튼 |
 
 - 설정 프로필 카드의 아이디·생년월일은 `captionHero`(11/17), 메뉴 제목·설명은 `labelForm`·`captionRegular`, 저장된 데이터 줄 값은 `labelLink`(11/17), 삭제 팝업 설명은 `bodyCompact`(13/15)를 그대로 씀
+
+#79 06 친구 최종 시안에서 추가·사용한 스타일
+
+| 코드 토큰 | 서체·굵기 | 크기/행간 | 사용처 |
+|---|---|---:|---|
+| `titleSection` | Pretendard SemiBold | `14/20` | 친구 목록 줄 이름 (05 연락 목록과 같음) |
+| `captionHero` | Pretendard Regular | `11/17` | 친구 목록 시간 (05 연락 목록과 같음) |
+| `labelRelationChip` | Pretendard SemiBold | `11/13` | 친구 목록 관계 칩 NEW·친구·가족·직장·기타, 친구 상세 하위 탭 (추가) |
+| `captionSearch` | Pretendard Regular | `12/22` | 친구 검색창 글자·placeholder (추가) |
+| `bodySmallMedium` | Pretendard Medium | `13/20` | 친구 NEW·관계 탭 빈 상태 문구 (추가) |
+| `titleSheet` | Pretendard Bold | `16/28` | 친구 연결 관리 시트 제목 (추가) |
+#77 연락 최종 시안(05 연락 D01·D02)에서 추가·사용한 스타일
+
+| 코드 토큰 | 서체·굵기 | 크기/행간 | 사용처 |
+|---|---|---:|---|
+| `labelNotice` | Pretendard SemiBold | `12/19` | D01 "인식에 실패한 장문 메시지가 있어요" (추가) |
+| `labelMenu` | Pretendard Medium | `10/20` | D01 관계 필터 메뉴 항목 (추가) |
+| `titleSection` | Pretendard SemiBold | `14/20` | 연락 목록 이름 |
+| `captionDense` | Pretendard Regular | `11/12` | 연락 목록 요약 |
+| `captionHero` | Pretendard Regular | `11/17` | 연락 목록 시간 |
+| `captionQuick` | Pretendard Regular | `10/15` | 장문 안내 설명 |
+| `labelLink` | Pretendard Medium | `11/17` | "관계 ∨" 필터 |
+| `labelTab` | Pretendard Medium | `11/16` | 밑줄 탭 (Navigation/Label, 선택 textPrimary · 기본 textSecondary) |
+| `labelButtonCompact` | Pretendard Medium | `13/13` | D02 "변경 사항 저장하기"·"전체 선택", D03 버튼 (Figma 행간 자동) |
+| `titleProfile` | Pretendard Bold | `16/26` | D03 프로필 카드 이름 (추가) |
+| `bodyReply` | Pretendard Regular | `12/21` | D03 답장 입력 글자 (`TextArea` `typo`) (추가) |
+| `titleHomeSection` | Pretendard Bold | `16/22` | D03 섹션 제목 "요약"·"답장하기"·"관계 종류" |
+| `captionRegular` | Pretendard Regular | `12/17` | D03 요약 본문, 선택 상자 설명, 후보 말풍선 |
+| `labelForm` | Pretendard Medium | `13/18` | D03 선택 상자 제목 (수락·짧게) |
+| `labelField` | Pretendard SemiBold | `12/18` | D03 답장 입력 라벨 "선택한 답장" |
+| `labelChip` | Pretendard Medium | `12/18` | Local "Delay Chip"(`ChoiceGroup` pill): 나중에 답하기·시간·관계 종류 칩 (추가) |
+| `captionRelaxed` | Pretendard Regular | `12/20` | D03 나중에 답하기 시트 "날짜와 시간 직접 선택" 줄 (추가) |
 
 - **예외: 일정 카드 날짜.** 조선굴림체는 서비스명·브랜드 문구에만 쓰지만, 홈 일정 카드의 날짜 원("11월"·"22")은 시안대로 조선굴림체를 씀 (#53 팀 확정). Figma에서 로고와 같은 폰트로 지정돼 있고, 숫자 폭(약 0.46em)도 굴림 계열 반각 숫자와 일치
 

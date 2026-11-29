@@ -363,7 +363,7 @@ const Chip = styled.TouchableOpacity`
 `;
 
 const ChipText = styled.Text`
-  ${({ theme }) => theme.fonts.labelChip};
+  ${({ theme }) => theme.fonts.labelChipRegular};
   color: ${({ theme }) => theme.colors.textBrand};
 `;
 

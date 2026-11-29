@@ -1,0 +1,319 @@
+import type { StoredNotification } from "../src/native/NotificationStore";
+import {
+  AUTO_SUMMARY_MAX,
+  createDeviceConversationService,
+  toConversationKey,
+  type DeviceMessageSource,
+} from "../src/services/conversation/deviceConversationService";
+import {
+  AI_ERROR_CODE,
+  createKeyValueAiReplyStore,
+  NETWORK_ERROR,
+  runAutoSummary,
+  ServiceError,
+  type AiReplyRequest,
+  type AiReplyService,
+  type AuthUser,
+  type AutoSummaryDeps,
+} from "../src/services";
+import { createMemoryStorage } from "../src/services/storage/memoryStorage";
+
+// #93 새 연락 자동 요약: 앱을 열 때·백그라운드 1시간마다 쌓인 대화방을 AI로 보내 결과를 저장해 둠
+
+const KAKAO = "com.kakao.talk";
+const MIN = 60_000;
+let nextId = 1;
+const now = Date.now();
+
+const row = (over: Partial<StoredNotification>): StoredNotification => ({
+  id: nextId++,
+  packageName: KAKAO,
+  appName: "카카오톡",
+  conversationId: "room-1",
+  conversationTitle: "민지",
+  messageId: null,
+  isMention: false,
+  contentType: "text",
+  isPlaceholder: false,
+  senderId: null,
+  sender: "민지",
+  text: "주말에 볼 수 있어?",
+  isGroupConversation: false,
+  messageTime: now - 10 * MIN,
+  savedAt: now - 10 * MIN,
+  ...over,
+});
+
+const fakeSource = (rows: StoredNotification[]) => {
+  const listeners = new Set<() => void>();
+  const source: DeviceMessageSource = {
+    getNotifications: async () => [...rows].reverse(),
+    getConversationMessages: async (pkg, id) =>
+      rows.filter(r => r.packageName === pkg && r.conversationId === id).reverse(),
+    onSaved: listener => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+  };
+  return { source, rows };
+};
+
+// 응답은 기다림 없이 바로 (mock AI의 0.8초 지연 없이). 형식은 지금 서버 응답(#65)과 같음
+const fastReply = async (req: AiReplyRequest) => ({
+  summary: `요약: ${req.text.split("\n").pop()}`,
+  needsDecision: false,
+  replies: (["SHORT", "WARM", "POLITE"] as const).map(tone => ({ tone, text: `${tone} 답장` })),
+});
+
+const spyAi = (fail?: (req: AiReplyRequest, index: number) => Error | null) => {
+  const calls: AiReplyRequest[] = [];
+  const ai: AiReplyService = {
+    reply: async req => {
+      calls.push(req);
+      const error = fail?.(req, calls.length - 1);
+      if (error) throw error;
+      return fastReply(req);
+    },
+  };
+  return { ai, calls };
+};
+
+const setup = (rows: StoredNotification[], ai: AiReplyService) => {
+  const storage = createMemoryStorage();
+  const { source } = fakeSource(rows);
+  const service = createDeviceConversationService({
+    source,
+    storage,
+    ai,
+    aiReplies: createKeyValueAiReplyStore(storage),
+  });
+  return service;
+};
+
+const key = (room: string) => toConversationKey(KAKAO, room);
+
+beforeEach(() => {
+  nextId = 1;
+});
+
+describe("summarizePending (기기 연락)", () => {
+  test("요약이 없는 대화방을 최근 연락부터 보내고, 대화방을 열면 기다리지 않고 요약이 있다", async () => {
+    const { ai, calls } = spyAi();
+    const service = setup(
+      [
+        row({ conversationId: "old", conversationTitle: "준호", sender: "준호", text: "생일 축하해!", messageTime: now - 50 * MIN }),
+        row({ conversationId: "new", conversationTitle: "민지", sender: "민지", messageTime: now - 5 * MIN }),
+      ],
+      ai
+    );
+
+    const result = await service.summarizePending();
+
+    expect(result).toEqual({ sent: 2, failed: 0, remaining: 0 });
+    expect(calls).toHaveLength(2);
+    // 최근 연락(민지)이 먼저. 이름은 가려서 보냄
+    expect(calls[0].text).not.toContain("민지");
+    const detail = await service.get(key("new"));
+    expect(detail.analysis.status).toBe("done"); // 열어도 다시 보내지 않음
+    expect(detail.analysis.summary).toBeTruthy();
+    await service.analyze(key("new"));
+    expect(calls).toHaveLength(2);
+  });
+
+  test("이미 요약한 대화방은 새 메시지가 오기 전까지 다시 보내지 않고, 새 메시지가 오면 다시 보냄", async () => {
+    const { ai, calls } = spyAi();
+    const rows = [row({ conversationId: "a", messageTime: now - 30 * MIN })];
+    const service = setup(rows, ai);
+
+    await service.summarizePending();
+    expect(await service.summarizePending()).toEqual({ sent: 0, failed: 0, remaining: 0 });
+    expect(calls).toHaveLength(1);
+
+    rows.push(row({ conversationId: "a", text: "몇 시가 좋아?", messageTime: Date.now() + 1 }));
+    expect((await service.summarizePending()).sent).toBe(1);
+    expect(calls).toHaveLength(2);
+  });
+
+  test("보내지 않는 대화: 7일보다 오래된 대화, 안내 문구만 있는 대화, 기관·번호 발신자, 답장·확인한 뒤 새 메시지가 없는 대화", async () => {
+    const { ai, calls } = spyAi();
+    const service = setup(
+      [
+        row({ conversationId: "old", messageTime: now - 8 * 24 * 60 * MIN }),
+        row({ conversationId: "photo", text: "사진을 보냈습니다.", isPlaceholder: true }),
+        row({ conversationId: "bank", conversationTitle: "국민건강보험", sender: "국민건강보험", text: "[국민건강보험] 고지서가 발송되었습니다." }),
+        row({ conversationId: "done", messageTime: now - 20 * MIN }),
+      ],
+      ai
+    );
+    await service.markReplied(key("done"));
+
+    expect(await service.summarizePending()).toEqual({ sent: 0, failed: 0, remaining: 0 });
+    expect(calls).toHaveLength(0);
+  });
+
+  test("마지막이 내 메시지(#91 from_me)인 대화는 보내지 않고, 상대가 다시 보내면 보냄", async () => {
+    const { ai, calls } = spyAi();
+    const rows = [
+      row({ conversationId: "a", messageTime: now - 30 * MIN }),
+      row({ conversationId: "a", sender: "나", fromMe: true, text: "좋아!", messageTime: now - 20 * MIN }),
+    ];
+    const service = setup(rows, ai);
+
+    expect(await service.summarizePending()).toEqual({ sent: 0, failed: 0, remaining: 0 });
+    expect(calls).toHaveLength(0);
+
+    rows.push(row({ conversationId: "a", text: "몇 시가 좋아?", messageTime: now - 10 * MIN }));
+    expect((await service.summarizePending()).sent).toBe(1);
+  });
+
+  test("분석을 끈 대화방(D02)과 분석을 끈 친구 계정의 1:1(06 E03)은 보내지 않고, 단톡은 보냄", async () => {
+    const { ai, calls } = spyAi();
+    const storage = createMemoryStorage();
+    const service = createDeviceConversationService({
+      source: fakeSource([
+        row({ conversationId: "minji", messageTime: now - 5 * MIN }),
+        row({ conversationId: "off", conversationTitle: "준호", sender: "준호", messageTime: now - 6 * MIN }),
+        row({ conversationId: "group", conversationTitle: "동아리", sender: "서연", isGroupConversation: true, messageTime: now - 7 * MIN }),
+      ]).source,
+      storage,
+      ai,
+      aiReplies: createKeyValueAiReplyStore(storage),
+      friendLinks: async () => ({
+        persons: [{ id: "p-minji", displayName: "민지", isFriend: true, frozen: false }],
+        accounts: [{ id: "name:민지", personId: "p-minji" }],
+        analysisOff: ["name:민지"],
+      }),
+    });
+    await service.setAnalysisOffIds([key("off")]);
+
+    expect(await service.summarizePending()).toEqual({ sent: 1, failed: 0, remaining: 0 });
+    expect(calls).toHaveLength(1);
+    expect((await service.get(key("group"))).analysis.summary).toBeTruthy();
+  });
+
+  test(`한 번에 최대 ${AUTO_SUMMARY_MAX}개(서버 분당 한도 아래), 남은 것은 다음 차례에`, async () => {
+    const { ai, calls } = spyAi();
+    const rows = Array.from({ length: AUTO_SUMMARY_MAX + 2 }, (_, i) =>
+      row({ conversationId: `r${i}`, conversationTitle: `친구${i}`, sender: `친구${i}`, messageTime: now - (i + 1) * MIN })
+    );
+    const service = setup(rows, ai);
+
+    expect(await service.summarizePending()).toEqual({ sent: AUTO_SUMMARY_MAX, failed: 0, remaining: 2 });
+    expect(await service.summarizePending()).toEqual({ sent: 2, failed: 0, remaining: 0 });
+    expect(calls).toHaveLength(AUTO_SUMMARY_MAX + 2);
+  });
+
+  test("한도 초과(429)·오프라인이면 나머지를 보내지 않고 멈춤, 다른 실패는 건너뛰고 계속", async () => {
+    const rows = ["a", "b", "c"].map((id, i) =>
+      row({ conversationId: id, conversationTitle: id, sender: id, messageTime: now - (i + 1) * MIN })
+    );
+
+    const limited = spyAi((_, i) =>
+      i === 1 ? new ServiceError(AI_ERROR_CODE.rateLimited, "한도") : null
+    );
+    expect(await setup(rows, limited.ai).summarizePending()).toEqual({
+      sent: 1,
+      failed: 0,
+      remaining: 2,
+      stoppedBy: "rateLimited",
+    });
+
+    const offline = spyAi(() => new ServiceError(NETWORK_ERROR, "오프라인"));
+    expect(await setup(rows, offline.ai).summarizePending()).toEqual({
+      sent: 0,
+      failed: 0,
+      remaining: 3,
+      stoppedBy: "offline",
+    });
+
+    const flaky = spyAi((_, i) => (i === 0 ? new ServiceError("AI_UPSTREAM_UNAVAILABLE", "잠시") : null));
+    expect(await setup(rows, flaky.ai).summarizePending()).toEqual({ sent: 2, failed: 1, remaining: 0 });
+  });
+
+  test("동시에 불러도 한 번만 돌고, 결과가 저장되면 목록 구독자에게 알림", async () => {
+    const { ai, calls } = spyAi();
+    const service = setup([row({ conversationId: "a" })], ai);
+    const changed = jest.fn();
+    const unsubscribe = service.onChange(changed);
+
+    const [first, second] = await Promise.all([
+      service.summarizePending(),
+      service.summarizePending(),
+    ]);
+    expect(first).toEqual(second);
+    expect(calls).toHaveLength(1);
+    expect(changed).toHaveBeenCalledTimes(1);
+
+    unsubscribe();
+  });
+});
+
+describe("runAutoSummary (앱 열기·백그라운드)", () => {
+  const user: AuthUser = {
+    id: "u1",
+    loginId: "malssiat",
+    name: "김민지",
+  } as AuthUser;
+
+  const deps = (over: Partial<Record<string, unknown>> = {}) => {
+    let userId: string | null = (over.userId as string | null) ?? null;
+    const summarizePending = jest.fn(async () => ({ sent: 1, failed: 0, remaining: 0 }));
+    const restoreSession = jest.fn(async () => {
+      if (over.restoreFails) throw new ServiceError(NETWORK_ERROR, "오프라인");
+      return user;
+    });
+    const setUserName = jest.fn();
+    const d: AutoSummaryDeps = {
+      conversation: { summarizePending },
+      auth: { restoreSession },
+      tokens: {
+        get: () => null,
+        load: async () =>
+          over.noToken ? null : { accessToken: "a", refreshToken: "r" } as never,
+      },
+      userStorage: {
+        getUserId: () => userId,
+        setUserId: id => {
+          userId = id;
+        },
+      },
+      maskNames: { setUserName },
+    };
+    return { d, summarizePending, restoreSession, setUserName, getUserId: () => userId };
+  };
+
+  test("앱이 켜져 있어 사용자가 정해져 있으면 세션 복구 없이 바로 보냄", async () => {
+    const { d, summarizePending, restoreSession } = deps({ userId: "u1" });
+    expect(await runAutoSummary(d)).toEqual({
+      status: "done",
+      result: { sent: 1, failed: 0, remaining: 0 },
+    });
+    expect(restoreSession).not.toHaveBeenCalled();
+    expect(summarizePending).toHaveBeenCalledTimes(1);
+  });
+
+  test("화면 없이 깨어나면 저장된 토큰으로 세션을 복구해 사용자 저장소·마스킹 이름을 맞춘 뒤 보냄", async () => {
+    const { d, summarizePending, setUserName, getUserId } = deps();
+    expect((await runAutoSummary(d)).status).toBe("done");
+    expect(getUserId()).toBe("u1");
+    expect(setUserName).toHaveBeenCalledWith("김민지");
+    expect(summarizePending).toHaveBeenCalledTimes(1);
+  });
+
+  test("로그인하지 않았거나 세션 복구에 실패하면 보내지 않음", async () => {
+    const noToken = deps({ noToken: true });
+    expect(await runAutoSummary(noToken.d)).toEqual({ status: "signedOut" });
+    expect(noToken.summarizePending).not.toHaveBeenCalled();
+
+    const offline = deps({ restoreFails: true });
+    expect(await runAutoSummary(offline.d)).toEqual({ status: "signedOut" });
+    expect(offline.summarizePending).not.toHaveBeenCalled();
+    expect(offline.getUserId()).toBeNull();
+  });
+
+  test("요약 중 오류가 나도 앱을 멈추지 않음", async () => {
+    const { d, summarizePending } = deps({ userId: "u1" });
+    summarizePending.mockRejectedValueOnce(new Error("DB"));
+    expect(await runAutoSummary(d)).toEqual({ status: "failed" });
+  });
+});

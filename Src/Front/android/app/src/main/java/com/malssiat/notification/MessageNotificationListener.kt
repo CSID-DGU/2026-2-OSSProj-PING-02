@@ -32,6 +32,8 @@ class MessageNotificationListener : NotificationListenerService() {
 
     override fun onListenerConnected() {
         super.onListenerConnected()
+        // 프로세스가 다시 시작됐으면 진행 중이던 자동 요약 1시간 묶음을 이어 간다 (#93)
+        AutoSummaryScheduler.resume(this)
         // 권한을 켜기 전부터 알림창에 남아 있던 알림도 한 번 저장해 둔다 (이미 저장된 메시지는 중복으로 걸러짐).
         val active = runCatching { activeNotifications }.getOrNull() ?: return
         active.forEach(::handle)
@@ -39,6 +41,11 @@ class MessageNotificationListener : NotificationListenerService() {
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
         sbn?.let(::handle)
+    }
+
+    /** 알림이 사라지면(지움·메신저에서 읽음) 바로 답장도 못 쓰게 한다 (#91) */
+    override fun onNotificationRemoved(sbn: StatusBarNotification?) {
+        sbn?.let { ReplyActions.removeByNotification(it.key) }
     }
 
     override fun onDestroy() {
@@ -58,6 +65,15 @@ class MessageNotificationListener : NotificationListenerService() {
                 ConversationIntents.put(sbn.packageName, id, intent)
             }
         }
+        // 확인 팝업의 "바로 보내기"에 쓸 알림 답장 동작 (#91). 새 알림에 없으면 예전 것도 지운다
+        val replyAction = ReplyActions.findReplyAction(sbn.notification)
+        parsed.map { it.conversationId }.distinct().forEach { id ->
+            if (replyAction != null) {
+                ReplyActions.put(sbn.packageName, id, sbn.key, replyAction)
+            } else {
+                ReplyActions.remove(sbn.packageName, id)
+            }
+        }
         // 보관 기간보다 오래된 메시지(알림창에 오래 남아 있던 알림 등)는 저장하지 않는다.
         val items = parsed.filterNot { retention.isExpired(it.messageTime) }
         if (items.isEmpty()) return
@@ -69,6 +85,8 @@ class MessageNotificationListener : NotificationListenerService() {
                         Log.d(TAG, "${sbn.packageName}: ${saved}건 저장")
                         // 목록 화면이 열려 있으면 다시 읽게 알림 (#71). 이미 저장된 메시지(중복)만이면 보내지 않음
                         NotificationEvents.notifySaved()
+                        // 새 연락 자동 요약 1시간 묶음 시작 (#93)
+                        AutoSummaryScheduler.onMessagesSaved(this@MessageNotificationListener)
                     }
                 }
                 .onFailure { Log.e(TAG, "알림 저장 실패", it) }

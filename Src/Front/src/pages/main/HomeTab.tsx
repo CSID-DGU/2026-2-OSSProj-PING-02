@@ -12,7 +12,8 @@ import {
   GroupChatIcon,
   PersonAddIcon,
 } from "@core/ui/icon";
-import { formatTime, isSameDay, minutesOfDay, WEEKDAYS } from "@core/ui/calendar";
+import { isSameDay } from "@core/ui/calendar";
+import EventCard from "@components/calendar/EventCard";
 import HomeHero from "@components/home/HomeHero";
 import NotificationBell from "@components/main/NotificationBell";
 import Notice from "@components/onboarding/Notice";
@@ -22,7 +23,7 @@ import { useAuthNavigation } from "@hooks/useAuthNavigation";
 import { useOpenConversation } from "@hooks/useConversationDetail";
 import { useConversations } from "@hooks/useConversations";
 import { useHomeHelp } from "@hooks/useHomeHelp";
-import { services, type ContactEvent, type ConversationSummary } from "@services";
+import { services, type CalendarEvent, type ConversationSummary } from "@services";
 import {
   selectGroupSummary,
   selectMustCheck,
@@ -93,12 +94,12 @@ const HomeTab = ({ onOpenTab }: HomeTabProps) => {
 
 // 다가오는 일정: 화면에 올 때마다 다시 읽음 (실패하면 섹션을 숨김)
 const useUpcomingEvents = () => {
-  const [event, setEvent] = useState<ContactEvent | undefined>();
+  const [event, setEvent] = useState<CalendarEvent | undefined>();
   useFocusEffect(
     useCallback(() => {
       let alive = true;
-      services.conversation
-        .listEvents()
+      services.calendar
+        .list()
         .then(list => alive && setEvent(selectUpcomingEvent(list)))
         .catch(() => alive && setEvent(undefined));
       return () => {
@@ -124,7 +125,7 @@ const LoadingState = () => {
 // ── C01 기본 홈
 interface FilledHomeProps {
   items: ConversationSummary[];
-  event?: ContactEvent;
+  event?: CalendarEvent;
   onOpen: (item: ConversationSummary) => void;
   onOpenTab: (key: MainTabKey) => void;
 }
@@ -199,7 +200,12 @@ const FilledHome = ({ items, event, onOpen, onOpenTab }: FilledHomeProps) => {
             <s.SectionTitle accessibilityRole="header">다가오는 일정</s.SectionTitle>
             <SectionLink label="캘린더" onPress={() => onOpenTab("calendar")} />
           </s.SectionHeader>
-          <EventCard event={event} onPress={() => onOpenTab("calendar")} />
+          <EventCard
+            event={event}
+            tone={isSameDay(new Date(event.date), new Date()) ? "dark" : "default"}
+            top={13}
+            onPress={() => onOpenTab("calendar")}
+          />
         </>
       )}
 
@@ -208,7 +214,7 @@ const FilledHome = ({ items, event, onOpen, onOpenTab }: FilledHomeProps) => {
           지금 확인하면 좋은 것
         </s.SectionTitle>
       </s.SectionHeader>
-      <ReconnectCard top={13} onPress={() => onOpenTab("friends")} />
+      <ReconnectCard top={13} />
       <QuickActions onOpenTab={onOpenTab} />
     </>
   );
@@ -225,7 +231,7 @@ const EmptyHome = ({ onOpenTab }: { onOpenTab: (key: MainTabKey) => void }) => (
     <s.EmptyDescription>
       새 알림이 오면 필요한 연락부터 조용히 정리해드릴게요.
     </s.EmptyDescription>
-    <ReconnectCard top={15.5} onPress={() => onOpenTab("friends")} />
+    <ReconnectCard top={15.5} />
     <QuickActions onOpenTab={onOpenTab} />
   </>
 );
@@ -251,46 +257,16 @@ const RowChevron = () => {
   return <ChevronRightIcon size={21} color={theme.colors.iconSubtle} />;
 };
 
-// 일정 카드 (Card/일정 카드: 오늘이면 진한 갈색 원 버전)
-const EventCard = ({ event, onPress }: { event: ContactEvent; onPress: () => void }) => {
-  const date = new Date(event.date);
-  const today = isSameDay(date, new Date());
-  const when = `${WEEKDAYS[date.getDay()]}요일 ${formatTime(minutesOfDay(date))}`;
-  const description = event.place ? `${when} ${event.place}` : when;
-  return (
-    <s.RowCard
-      $variant={today ? "lineToday" : "line"}
-      $height={78}
-      $top={13}
-      $left={13}
-      onPress={onPress}
-      accessibilityRole="button"
-      accessibilityLabel={`${date.getMonth() + 1}월 ${date.getDate()}일 ${event.title}, ${description}`}
-    >
-      <s.DateCircle $today={today}>
-        <s.DateMonth $today={today}>{`${date.getMonth() + 1}월`}</s.DateMonth>
-        <s.DateDay $today={today}>{date.getDate()}</s.DateDay>
-      </s.DateCircle>
-      <s.RowTexts $left={12}>
-        <s.RowTitle numberOfLines={1}>{event.title}</s.RowTitle>
-        <s.RowDescription $top={5} numberOfLines={1}>
-          {description}
-        </s.RowDescription>
-      </s.RowTexts>
-      <RowChevron />
-    </s.RowCard>
-  );
-};
-
-// 오랜만에 안부 전하기 (C08) → 친구 탭
-const ReconnectCard = ({ top, onPress }: { top: number; onPress: () => void }) => {
+// 오랜만에 안부 전하기 (C08) → 06 친구 E05 첫마디 보내기 (홈 탭 안에 쌓임)
+const ReconnectCard = ({ top }: { top: number }) => {
   const theme = useTheme();
+  const navigation = useAuthNavigation();
   return (
     <s.RowCard
       $variant="white"
       $top={top}
       $left={24}
-      onPress={onPress}
+      onPress={() => navigation.navigate("FirstWordsPick")}
       accessibilityRole="button"
       accessibilityLabel="오랜만에 안부 전하기"
     >
@@ -308,14 +284,20 @@ const ReconnectCard = ({ top, onPress }: { top: number; onPress: () => void }) =
 };
 
 // 빠른 기능 2개 (C08)
-const QuickActions = ({ onOpenTab }: { onOpenTab: (key: MainTabKey) => void }) => (
+const QuickActions = ({ onOpenTab }: { onOpenTab: (key: MainTabKey) => void }) => {
+  const navigation = useAuthNavigation();
+  return (
   <>
     <s.SectionHeader>
       <s.SectionTitle accessibilityRole="header">빠른 기능</s.SectionTitle>
     </s.SectionHeader>
     <s.CardRow $top={12.5}>
-      {/* TODO(05 연락): 긴 메시지 붙여넣기 동작은 05 연락 작업 때 정함 (팀 확정: 지금은 버튼만) */}
-      <s.QuickCard accessibilityRole="button" accessibilityLabel="긴 메시지 붙여넣기">
+      {/* 05 연락 D04 긴 메시지 보완 (모든 대화의 잘린 메시지) */}
+      <s.QuickCard
+        onPress={() => navigation.navigate("TruncatedMessage")}
+        accessibilityRole="button"
+        accessibilityLabel="긴 메시지 붙여넣기"
+      >
         <ClipboardIcon />
         <s.QuickTitle>긴 메시지 붙여넣기</s.QuickTitle>
         <s.QuickDescription>요약과 답장 방향을 바로 확인해요</s.QuickDescription>
@@ -331,6 +313,7 @@ const QuickActions = ({ onOpenTab }: { onOpenTab: (key: MainTabKey) => void }) =
       </s.QuickCard>
     </s.CardRow>
   </>
-);
+  );
+};
 
 export default HomeTab;

@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { View } from "react-native";
 import styled from "styled-components/native";
 import { ChoiceGroup } from "@core/ui/choice";
@@ -62,11 +63,16 @@ const AiMemoryForm = ({
   sectionInset = 6,
   boxOutset = 4,
 }: AiMemoryFormProps) => {
+  // 사용자가 "직접 입력"을 켤 때만 포커스 (저장된 내용으로 화면을 열 때는 키보드를 띄우지 않음, #87)
+  const [focusCustom, setFocusCustom] = useState(false);
+
   const isSelected = (chip: Chip) =>
     chip === CUSTOM_TOPIC ? value.custom : value.topics.includes(chip);
 
   const toggleChip = (chip: Chip) => {
     if (chip === CUSTOM_TOPIC) {
+      // 켜면 나타난 입력칸에 바로 포커스 + 키보드 (빈 입력칸은 거의 보이지 않아 안 열린 것처럼 보였음, 실기기 버그)
+      setFocusCustom(!value.custom);
       onChange({ ...value, custom: !value.custom });
       return;
     }
@@ -106,6 +112,8 @@ const AiMemoryForm = ({
           maxLength={MEMORY_MAX_LENGTH}
           minHeight={167}
           showInput={value.custom}
+          // 입력칸은 켤 때 새로 그려지므로 autoFocus가 그때 한 번 적용됨 (placeholder는 시안에 없어 넣지 않음)
+          autoFocus={focusCustom}
           accessibilityLabel="먼저 꺼내지 않을 이야기 직접 입력"
         >
           <Chips>

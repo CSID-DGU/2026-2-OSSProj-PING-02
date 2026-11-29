@@ -7,7 +7,12 @@ import { createHttpAuthService } from "./auth/httpAuthService";
 import { createTokenStore } from "./auth/tokenStore";
 import { API_CONFIG, AUTH_FEATURES } from "./config";
 import { createHttpClient } from "./http/httpClient";
-import { Linking, PermissionsAndroid, type Permission } from "react-native";
+import {
+  Linking,
+  PermissionsAndroid,
+  Platform,
+  type Permission,
+} from "react-native";
 import {
   createDeviceContactsService,
   createMockContactsService,
@@ -19,11 +24,18 @@ import {
   createMockMessengerService,
 } from "./conversation/mockConversationService";
 import { createMockFriendService } from "./friend/mockFriendService";
+import { createDeviceFriendService } from "./friend/deviceFriendService";
+import type { FriendService } from "./friend/FriendService";
+import { setFriendLinksSource } from "./friend/friendLinks";
+import { createNotificationService } from "./notification/NotificationService";
 import { createMockNetworkService } from "./network/NetworkService";
 import {
   createMockPermissionService,
   type MockPermissionScenario,
 } from "./permission/mockPermissionService";
+import { createCalendarService } from "./calendar/CalendarService";
+import type { ConversationDetail } from "./conversation/types";
+import type { FriendSummary } from "./friend/FriendService";
 import { createKeychainStorage } from "./storage/keychainStorage";
 import { createSecureKeyValueStorage } from "./storage/secureKeyValueStorage";
 import { createUserScopedStorage } from "./storage/userScopedStorage";
@@ -47,6 +59,12 @@ import {
   createMockRawMessageService,
 } from "./rawMessages/RawMessageService";
 import Messenger, { isMessengerAvailable } from "@native/Messenger";
+import Reminders, { isRemindersAvailable } from "@native/Reminders";
+import {
+  createDeviceReminderService,
+  createMockReminderService,
+} from "./reminder/ReminderService";
+import { parseConversationKey } from "./conversation/deviceConversationService";
 
 // 서비스 교체 지점
 // API·네이티브 모듈이 준비되면 여기서 mock 대신 실제 구현을 넣으면 됨. 화면 코드는 바꿀 필요 없음
@@ -59,8 +77,8 @@ import Messenger, { isMessengerAvailable } from "@native/Messenger";
 // 개발 옵션: 권한 거부 → 다시 묻지 않음 → 설정 열기 흐름을 보려면 "deny"
 const DEV_PERMISSION_SCENARIO: MockPermissionScenario = "allow";
 
-// 권한: 연락처는 실제(PermissionsAndroid, #70), 알림 접근은 실제(NotificationStore 설정 화면, #83),
-// 앱 알림은 아직 mock. 네이티브 모듈이 없으면(Jest) 모두 mock
+// 권한: 연락처·앱 알림은 실제(PermissionsAndroid, #70·#88), 알림 접근은 실제(NotificationStore 설정 화면, #83).
+// 네이티브 모듈이 없으면(Jest) 모두 mock
 const mockPermission = createMockPermissionService(DEV_PERMISSION_SCENARIO);
 const permission = isContactsAvailable()
   ? createDevicePermissionService(
@@ -75,7 +93,8 @@ const permission = isContactsAvailable()
             isGranted: () => NotificationStore.isPermissionGranted(),
             openSettings: () => NotificationStore.openPermissionSettings(),
           }
-        : undefined
+        : undefined,
+      typeof Platform.Version === "number" ? Platform.Version : Number(Platform.Version)
     )
   : mockPermission;
 
@@ -131,6 +150,24 @@ const ai = httpClient
 // AI 답장 결과는 사용자별 저장소에 (#48)
 const aiReplies = createKeyValueAiReplyStore(userStorage);
 
+// 나중에 답하기 알림 예약 (Kotlin Reminders 모듈, #91). 네이티브 모듈이 없으면(Jest) mock
+const isDeviceConversationKey = (id: string) => {
+  try {
+    parseConversationKey(id);
+    return true;
+  } catch {
+    return false;
+  }
+};
+const reminders = isRemindersAvailable()
+  ? createDeviceReminderService(
+      Reminders,
+      // 앱 알림 권한은 온보딩 06-1과 같은 permission 서비스로 (#88·#91)
+      permission,
+      isDeviceConversationKey
+    )
+  : createMockReminderService();
+
 const conversation =
   USE_DEVICE_CONVERSATIONS && isNotificationStoreAvailable()
     ? createDeviceConversationService({
@@ -139,11 +176,28 @@ const conversation =
         ai,
         aiReplies,
         network,
-        // TODO(친구): 친구 이름·별명도 넘겨 마스킹 (연락처 연동 #70 이후)
-        getMaskNames: async () => maskNames.get(),
+        // AI로 보내기 전에 가릴 이름: 사용자 본인 + 친구 이름·별명·계정 이름 (대화방·보낸 사람 이름은 서비스가 더함)
+        getMaskNames: async () => [
+          ...maskNames.get(),
+          ...(await friends.getMaskNames().catch(() => [])),
+        ],
+        // 친구 연결·관계·별/하트·분석 끈 계정은 friendLinks(services.friends.getLinks, #79 #86 리뷰)로 읽음
+        reminders,
       })
     : // 빈 상태·오류 확인: createMockConversationService({ empty: true }) / ({ failList: true })
       createMockConversationService();
+
+// 친구: 기기 알림의 보낸 사람 + 온보딩 09에서 고른 연락처, 사용자별 기기 저장소 (실기기)
+// 네이티브 알림 모듈이 없으면(Jest) 예시 친구 mock
+// 빈 상태·오류 확인: createMockFriendService({ empty: true }) / ({ failList: true })
+const friends: FriendService =
+  USE_DEVICE_CONVERSATIONS && isNotificationStoreAvailable()
+    ? createDeviceFriendService({
+        storage: userStorage,
+        conversation,
+        getRetentionDays: () => NotificationStore.getRetentionDays(),
+      })
+    : createMockFriendService();
 
 const createAuthService = () =>
   httpClient
@@ -172,8 +226,24 @@ export const services = {
   messenger: isMessengerAvailable()
     ? createDeviceMessengerService(Messenger)
     : createMockMessengerService(),
-  // 빈 상태·오류 확인: createMockFriendService({ empty: true }) / ({ failList: true })
-  friends: createMockFriendService(),
+  reminders,
+  friends,
+  // 07 캘린더 일정 (#80): 사용자별 암호화 저장소에 저장 (백엔드에 일정 API 없음) + 친구 생일
+  // 친구·연락은 부를 때 services에서 찾음 (테스트·개발 옵션으로 바꿔 끼워도 같이 따라감)
+  calendar: createCalendarService({
+    storage: userStorage,
+    friends: { list: (): Promise<FriendSummary[]> => services.friends.list() },
+    conversation: {
+      get: (id: string): Promise<ConversationDetail> =>
+        services.conversation.get(id),
+    },
+  }),
+  // C09 알림 센터 (#61): 연락·친구 정보로 만든 알림 + 읽음 기록(사용자별 저장소)
+  notifications: createNotificationService({
+    conversation,
+    friends,
+    storage: userStorage,
+  }),
   storage,
   userStorage,
   ai,
@@ -182,6 +252,10 @@ export const services = {
 };
 
 export type Services = typeof services;
+
+// 연락이 읽는 친구 정보(관계·별/하트·분석 끈 계정)는 지금의 services.friends에서 (#86 리뷰)
+// (테스트가 services.friends를 바꿔 끼워도 따라가게 함수로 연결)
+setFriendLinksSource(() => services.friends.getLinks());
 
 // 개발 빌드 + mock일 때만 화면에 보여 주는 안내 (실제 API에서는 보이지 않음)
 // verificationCode: 비밀번호 재설정 코드(그리고 숨겨 둔 가입 이메일 인증 코드)
@@ -207,13 +281,20 @@ export * from "./network/NetworkService";
 export * from "./contacts/ContactsService";
 export * from "./conversation/types";
 export * from "./conversation/ConversationService";
+export * from "./conversation/autoSummary";
 export * from "./collection/CollectionService";
 export * from "./rawMessages/RawMessageService";
 export * from "./friend/FriendService";
+export * from "./notification/NotificationService";
 export * from "./storage/KeyValueStorage";
 export * from "./storage/userScopedStorage";
 export * from "./ai/AiReplyService";
 export * from "./ai/AiReplyStore";
 export * from "./ai/classifyMessage";
 export * from "./ai/requestAiReply";
+export * from "./calendar/types";
+export * from "./calendar/CalendarService";
+export { eventKindOf, findEventsInMessages } from "./calendar/findEvents";
 export * from "./ai/maskNames";
+export * from "./reminder/ReminderService";
+export * from "./reminder/reminderLaunch";

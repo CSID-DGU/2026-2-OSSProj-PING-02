@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { Modal, Pressable, StyleSheet } from "react-native";
 import styled from "styled-components/native";
 import { Button } from "../button";
-import { CloseIcon, SuccessIcon } from "../icon";
+import { CloseMdIcon, SuccessIcon } from "../icon";
 import { useKeyboardHeight } from "../sheet/useKeyboardHeight";
 
 // Figma: Dialog / 아이디 찾기 완료, Dialog / 임시 비밀번호 발송 완료
@@ -143,7 +143,7 @@ export const Dialog = ({
                 // 아이콘 20dp, 터치 영역 48dp
                 hitSlop={14}
               >
-                <CloseIcon />
+                <CloseMdIcon />
               </CloseIconButton>
             </CloseRow>
           )}

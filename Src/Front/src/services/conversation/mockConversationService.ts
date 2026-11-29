@@ -1,4 +1,6 @@
 import { delay, ServiceError } from "../common";
+import type { FriendLinks } from "../friend/FriendService";
+import { loadFriendLinks, type FriendLinksSource } from "../friend/friendLinks";
 import {
   CONVERSATION_ERROR_CODE,
   type ConversationService,
@@ -11,11 +13,13 @@ import {
   REPLY_TEXTS,
   SEEDS,
 } from "./mockConversationData";
+import { linkConversation, type RoomRelation } from "./personLink";
 import type {
   Analysis,
   ConversationDetail,
   ConversationSummary,
   DeferredReply,
+  Message,
   ReplyCandidate,
   ReplyTone,
 } from "./types";
@@ -26,6 +30,8 @@ interface MockOptions {
   failList?: boolean;
   // true면 연락이 하나도 없음 (빈 상태 확인용)
   empty?: boolean;
+  // 친구 정보(관계·별/하트·분석 끈 계정). 기본은 services.friends (friendLinks)
+  friendLinks?: FriendLinksSource;
 }
 
 const TONES: ReplyTone[] = ["short", "warm", "polite"];
@@ -34,6 +40,7 @@ export const createMockConversationService = ({
   latency = 500,
   failList = false,
   empty = false,
+  friendLinks = loadFriendLinks,
 }: MockOptions = {}): ConversationService => {
   const seeds = empty ? [] : SEEDS;
   const analyses = new Map<string, Analysis>(
@@ -41,6 +48,9 @@ export const createMockConversationService = ({
   );
   const deferred = new Map<string, DeferredReply>();
   const replied = new Set<string>();
+  let analysisOff = new Set<string>();
+  // 친구와 연결되지 않은 대화의 관계 (D03 관계 탭, 대화방 단위)
+  const relations = new Map<string, RoomRelation>();
 
   const find = (id: string) => {
     const seed = seeds.find(s => s.conversation.id === id);
@@ -53,11 +63,31 @@ export const createMockConversationService = ({
     return seed;
   };
 
-  const summarize = (id: string): ConversationSummary => {
+  // 붙여넣기로 보완한 메시지는 더 이상 잘린 메시지가 아님
+  const resolved = new Set<string>();
+  const messagesOf = (id: string): Message[] =>
+    find(id).messages.map(m =>
+      m.truncated && resolved.has(m.id) ? { ...m, truncated: false } : m
+    );
+
+  // 친구 정보로 관계·별/하트를 채움 (연결된 1:1은 person, 아니면 대화방 단위 관계)
+  const linkOf = (id: string, links: FriendLinks) => {
     const seed = find(id);
+    return linkConversation(
+      seed.conversation,
+      seed.messages.map(m => m.accountId),
+      links,
+      relations.get(id)
+    );
+  };
+
+  const summarize = (id: string, links: FriendLinks): ConversationSummary => {
+    const messages = messagesOf(id);
+    const link = linkOf(id, links);
     return {
-      conversation: seed.conversation,
-      lastMessage: seed.messages[seed.messages.length - 1],
+      conversation: link.conversation,
+      accountAnalysisOff: link.accountAnalysisOff,
+      lastMessage: messages[messages.length - 1],
       analysis: analyses.get(id)!,
       deferred: deferred.get(id),
       replied: replied.has(id),
@@ -67,13 +97,25 @@ export const createMockConversationService = ({
   return {
     // mock은 새 메시지가 오지 않음
     onChange: () => () => {},
-    async list() {
+    // mock 대화는 처음부터 분석이 끝나 있어 보낼 것이 없음
+    async summarizePending() {
+      return { sent: 0, failed: 0, remaining: 0 };
+    },
+    async list({ includeAnalysisOff = false } = {}) {
       await delay(latency);
       if (failList) {
         throw new ServiceError("NETWORK_ERROR", "불러오지 못했습니다.");
       }
+      const links = await friendLinks();
+      // 분석: 대화방(D02)과 상대 계정(06 E03)이 모두 켜져 있을 때만
       return seeds
-        .map(s => summarize(s.conversation.id))
+        .filter(
+          s =>
+            includeAnalysisOff ||
+            (!analysisOff.has(s.conversation.id) &&
+              !linkOf(s.conversation.id, links).accountAnalysisOff)
+        )
+        .map(s => summarize(s.conversation.id, links))
         .sort((a, b) =>
           b.conversation.lastMessageAt.localeCompare(
             a.conversation.lastMessageAt
@@ -81,12 +123,28 @@ export const createMockConversationService = ({
         );
     },
 
+    async getAnalysisOffIds() {
+      await delay(latency);
+      return [...analysisOff];
+    },
+
+    async setAnalysisOffIds(ids) {
+      await delay(300);
+      analysisOff = new Set(ids);
+    },
+
+    async saveRelation(id, { relation, note }) {
+      await delay(300);
+      find(id);
+      relations.set(id, { relation, note });
+    },
+
     async get(id) {
       await delay(latency);
       const seed = find(id);
       const detail: ConversationDetail = {
-        ...summarize(id),
-        messages: seed.messages,
+        ...summarize(id, await friendLinks()),
+        messages: messagesOf(id),
         events: seed.events ?? [],
       };
       return detail;
@@ -123,7 +181,26 @@ export const createMockConversationService = ({
       }));
     },
 
-    async summarizePasted(id, text) {
+    async listTruncated(conversationId) {
+      await delay(latency);
+      const links = await friendLinks();
+      return seeds
+        .filter(s =>
+          conversationId
+            ? s.conversation.id === conversationId
+            : !analysisOff.has(s.conversation.id) &&
+              !linkOf(s.conversation.id, links).accountAnalysisOff
+        )
+        .flatMap(s => {
+          const { conversation } = linkOf(s.conversation.id, links);
+          return messagesOf(s.conversation.id)
+            .filter(m => m.truncated)
+            .map(message => ({ conversation, message }));
+        })
+        .sort((a, b) => b.message.receivedAt.localeCompare(a.message.receivedAt));
+    },
+
+    async summarizePasted(id, text, messageId) {
       await delay(1200);
       find(id);
       const trimmed = text.trim();
@@ -139,6 +216,9 @@ export const createMockConversationService = ({
       // 정리한 내용을 분석 결과로 남겨 09 답장 후보에서도 보이게 함 (원문은 저장하지 않음)
       const current = analyses.get(id);
       if (current) analyses.set(id, { ...current, status: "done", summary });
+      messagesOf(id)
+        .filter(m => m.truncated && (!messageId || m.id === messageId))
+        .forEach(m => resolved.add(m.id));
       return summary;
     },
 
@@ -209,16 +289,28 @@ interface MockMessengerOptions {
   directReplyIds?: string[];
   // true면 보내기가 실패 (오류 안내 확인용)
   failSend?: boolean;
+  // 클립보드 글자 ("": 비어 있음). 기본은 예시 긴 메시지
+  clipboard?: string;
 }
+
+export const MOCK_CLIPBOARD_TEXT =
+  "오랜만이야. 지난번에 이야기했던 일정이 확정이 되었거든! 그래서 혹시 이날 오전 10시부터 시험 감독을 도와줄 수 있을까? 편하게 답장해줘!";
 
 export const createMockMessengerService = ({
   directReplyIds = DIRECT_REPLY_IDS,
   failSend = false,
+  clipboard = MOCK_CLIPBOARD_TEXT,
 }: MockMessengerOptions = {}): MessengerService => {
   const available = new Set(directReplyIds);
+  let clipboardText = clipboard;
   return {
-    async copyText() {
+    async copyText(text) {
       await delay(100);
+      clipboardText = text;
+    },
+    async readClipboard() {
+      await delay(100);
+      return clipboardText;
     },
     async openApp() {
       await delay(200);

@@ -42,6 +42,9 @@ const SessionContext = createContext<SessionContextValue | null>(null);
 
 const { auth, tokens, userStorage } = services;
 
+const userIdOf = (state: SessionState) =>
+  state.status === "signedIn" ? state.user.id : null;
+
 export const SessionProvider = ({ children }: { children: ReactNode }) => {
   const [session, setSessionState] = useState<SessionState>({
     status: "loading",
@@ -50,9 +53,12 @@ export const SessionProvider = ({ children }: { children: ReactNode }) => {
 
   // 세션을 바꿀 때 사용자별 저장소(연락 상태·AI 답장)의 사용자도 같이 바꿈
   // 화면보다 먼저 바꿔야 해서 effect가 아니라 여기서 바로 (자식 화면의 effect가 먼저 돌기 때문)
+  // 사용자가 바뀌면(로그아웃·세션 만료·다른 계정) 저장소 메모리 캐시도 비움 (다른 사람 데이터가 남지 않게)
   const setSession = useCallback((next: SessionState) => {
+    const changedUser = userIdOf(sessionRef.current) !== userIdOf(next);
     sessionRef.current = next;
-    userStorage.setUserId(next.status === "signedIn" ? next.user.id : null);
+    if (changedUser) services.storage.clearCache();
+    userStorage.setUserId(userIdOf(next));
     setSessionState(next);
   }, []);
 

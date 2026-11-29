@@ -1,155 +1,506 @@
-import { useRoute, type RouteProp } from "@react-navigation/native";
-import { Button } from "@core/ui/button";
-import { Card } from "@core/ui/card";
-import AuthLayout from "@components/auth/AuthLayout";
-import AuthIntro from "@components/auth/AuthIntro";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { BackHandler, ScrollView, StyleSheet } from "react-native";
+import {
+  useFocusEffect,
+  useRoute,
+  type RouteProp,
+} from "@react-navigation/native";
+import styled from "styled-components/native";
+import { Dialog } from "@core/ui/dialog";
+import { UnderlineTabs } from "@core/ui/tabs";
+import { useToast } from "@core/ui/toast";
+import DeferSheet from "@components/contact/DeferSheet";
 import LoadState from "@components/contact/LoadState";
-import Notice from "@components/onboarding/Notice";
-import { formatRemind, replyStepFor, withWa } from "@constants/contact";
+import LongMessageNotice from "@components/contact/LongMessageNotice";
+import ProfileCard from "@components/contact/ProfileCard";
+import RelationTab from "@components/contact/RelationTab";
+import ReplySection, {
+  type ReplySendKind,
+} from "@components/contact/ReplySection";
+import SendMessengerDialog from "@components/contact/SendMessengerDialog";
+import SummaryBlock from "@components/contact/SummaryBlock";
+import ConversationSchedule from "@components/calendar/ConversationSchedule";
+import TabScreen from "@components/main/TabScreen";
+import { accountLabelOf, RELATION_OPTIONS } from "@constants/contact";
 import { useAuthNavigation } from "@hooks/useAuthNavigation";
 import { useConversationDetail } from "@hooks/useConversationDetail";
-import { services } from "@services";
+import { useHomeHelp } from "@hooks/useHomeHelp";
+import { useReplyFlow } from "@hooks/useReplyFlow";
+import {
+  appsOf,
+  CONVERSATION_ERROR_CODE,
+  getErrorCode,
+  services,
+  type ConversationDetail as Detail,
+  type MessengerApp,
+} from "@services";
 import type { AppParamList } from "@routes/types";
-import * as s from "./Contact_styled";
+import { useReplyConfirm } from "@stores/ReplyConfirmProvider";
 
-// 04 / 08 1:1 연락 상세 (와이어프레임 구조·문구, 색·컴포넌트는 design-system)
-// - 요약: 분석이 끝났을 때만. 분석 실패는 요약 없이 받은 메시지만 (기본 카드)
-// - 답장 후보는 요약이 있을 때만. 없으면 직접 답장 쓰기
-// TODO(디자인): 시안 앱바 제목 "Label" 자리는 화면 이름("연락")으로 둠
+// 05 연락 D03 연락 상세 (1:1) · D05 단체방 (Figma "05 연락 최종")
+// 앱바: ← 가운데 "연락" + 🔔 / 프로필 카드 / 탭(최근 연락·관계·관련 일정)
+// 최근 연락: 장문 안내(잘린 메시지가 있을 때) → 요약(원문 확인하기) → 답장하기
+// 예전 08·09-A·09-B·09-C·10 화면을 이 한 화면의 구역으로 합침 (팀 확정)
+type DetailTab = "recent" | "relation" | "schedule";
+
+const TABS: { key: DetailTab; label: string }[] = [
+  { key: "recent", label: "최근 연락" },
+  { key: "relation", label: "관계" },
+  { key: "schedule", label: "관련 일정" },
+];
+
+interface ContactInfo {
+  apps: MessengerApp[];
+  phone: string | null;
+  birthday: string | null;
+}
+
+interface SendDialogState {
+  mode: "direct" | "messenger";
+  kind: ReplySendKind;
+  text: string;
+}
+
+const SEND_WORD: Record<ReplySendKind, string> = {
+  selected: "선택한",
+  edited: "수정한",
+  written: "작성한",
+};
+
+// 시안 문구 그대로
+// - 바로 보내기: Figma "Dialog_선택한 답장 복사하기 이후 바로 보내기 팝업창" (그대로 둠, 팀 확정)
+// - 메신저 열기: 2026-11-28 수정 시안 — 선택한·수정한·작성한 모두 설명 없이 제목 + 메신저 고르기
+const directDialogText = (kind: ReplySendKind) => ({
+  title: `${SEND_WORD[kind]} 답장을 지금 바로 보내볼까요?`,
+  description: "아래 버튼만 누르면 자동으로 답장이 보내져요.",
+  confirmLabel: "바로 보내기",
+});
+
+const messengerDialogTitle = (kind: ReplySendKind) =>
+  `${SEND_WORD[kind]} 답장을 지금 보내볼까요?`;
+
 const ConversationDetail = () => {
   const navigation = useAuthNavigation();
-  const { params } =
-    useRoute<RouteProp<AppParamList, "ConversationDetail">>();
-  const { conversationId } = params;
-  const { state, retry, reload } =
-    useConversationDetail(conversationId);
+  const { params } = useRoute<RouteProp<AppParamList, "ConversationDetail">>();
+  const { conversationId, startReply = false } = params;
+  const { state, retry, reload } = useConversationDetail(conversationId);
+
+  const goBack = () => navigation.goBack();
 
   if (state.status !== "ready") {
     return (
-      <AuthLayout title="연락">
+      <TabScreen
+        title="연락"
+        onBack={goBack}
+        divider={false}
+        background="surface"
+      >
         <LoadState
           status={state.status}
           loadingLabel="연락을 불러오는 중"
           errorTitle="연락을 불러오지 못했어요"
           onRetry={retry}
         />
-      </AuthLayout>
+      </TabScreen>
     );
   }
 
-  const { conversation, messages, analysis, deferred } = state.detail;
-  const summaryReady = analysis.status === "done" && !!analysis.summary;
-  const analyzing = analysis.status === "pending";
-  const truncated = messages.some(m => m.truncated);
+  return (
+    <DetailBody
+      key={conversationId}
+      detail={state.detail}
+      startReply={startReply}
+      onReload={reload}
+      onLeave={goBack}
+    />
+  );
+};
 
-  const openCandidates = () =>
-    navigation.navigate(replyStepFor(analysis.tags), { conversationId });
-  const writeMyself = () =>
-    navigation.navigate("ReplyEdit", { conversationId, text: "" });
-  const stopDeferring = async () => {
+interface DetailBodyProps {
+  detail: Detail;
+  startReply: boolean;
+  onReload: () => void;
+  onLeave: () => void;
+}
+
+const DetailBody = ({
+  detail,
+  startReply,
+  onReload,
+  onLeave,
+}: DetailBodyProps) => {
+  const navigation = useAuthNavigation();
+  const toast = useToast();
+  const replyConfirm = useReplyConfirm();
+  const { mode } = useHomeHelp();
+  const { conversation, messages, analysis, lastMessage } = detail;
+  const group = conversation.kind === "group";
+  const [tab, setTab] = useState<DetailTab>("recent");
+  const [contact, setContact] = useState<ContactInfo | null>(null);
+  // null = 아직 확인 중
+  const [direct, setDirect] = useState<boolean | null>(null);
+  const [sendDialog, setSendDialog] = useState<SendDialogState | null>(null);
+  const [deferOpen, setDeferOpen] = useState(false);
+  const [deferSaving, setDeferSaving] = useState(false);
+  const sending = useRef(false);
+  // 관련 일정 탭 안 일정 상세가 열려 있으면 뒤로가기를 그쪽이 처리
+  const scheduleBack = useRef<(() => boolean) | null>(null);
+
+  // 알림의 바로 답장을 쓸 수 있는지 (보내기 팝업 종류)
+  useEffect(() => {
+    let alive = true;
+    services.messenger
+      .canReplyDirectly(conversation.id)
+      .then((value) => alive && setDirect(value))
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [conversation.id]);
+
+  const flow = useReplyFlow({
+    conversationId: conversation.id,
+    needsStance: analysis.tags.includes("question"),
+    startWithWrite: mode === "write",
+  });
+
+  // 07 캘린더 F02 "답장 보내기"로 왔으면 답장하기를 바로 시작 (처음 한 번만)
+  // 직접 쓰기 모드면 이미 작성 상자부터라 그대로
+  const autoStarted = useRef(false);
+  useEffect(() => {
+    if (!startReply || autoStarted.current) return;
+    autoStarted.current = true;
+    if (flow.step.kind === "start") flow.start();
+  }, [startReply, flow]);
+
+  // 1:1 친구: 전화번호·생일·연결된 메신저 (TODO(06 친구): 기기 연락처와 연결)
+  useEffect(() => {
+    if (group || !conversation.personId) return;
+    let alive = true;
+    services.friends
+      .get(conversation.personId)
+      .then((friend) => {
+        if (!alive) return;
+        const apps = appsOf(friend.accounts);
+        setContact({
+          apps: apps.length > 0 ? apps : [conversation.app],
+          phone: friend.person.phone ?? null,
+          birthday: friend.person.birthday ?? null,
+        });
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [group, conversation.personId, conversation.app]);
+
+  // 앱바 ←와 안드로이드 뒤로가기가 같은 동작: 답장 단계를 한 단계씩 되돌리고, 첫 단계면 나감
+  const back = () => {
+    if (tab === "recent" && flow.back()) return;
+    if (tab === "schedule" && scheduleBack.current?.()) return;
+    onLeave();
+  };
+  useFocusEffect(
+    useCallback(() => {
+      const sub = BackHandler.addEventListener("hardwareBackPress", () =>
+        tab === "recent"
+          ? flow.back()
+          : tab === "schedule"
+          ? scheduleBack.current?.() ?? false
+          : false
+      );
+      return () => sub.remove();
+    }, [tab, flow])
+  );
+
+  // 입력 상자 안 복사 아이콘 (시안에 토스트 없음, 팀 확정)
+  const copy = async (text: string) => {
     try {
-      await services.conversation.cancelDeferred(conversationId);
-    } finally {
-      reload();
+      await services.messenger.copyText(text.trim());
+      toast.show("답장을 복사했어요");
+    } catch {
+      toast.show("복사하지 못했어요. 다시 시도해 주세요");
     }
   };
 
+  // 보내기 팝업 (Figma "Dialog_선택한 답장 복사하기 이후 메신저 열기 / 바로 보내기 팝업창")
+  // - 바로 답장이 되는 대화: "바로 보내기" 팝업 (자동 전송 없음, 팝업에서 눌러야 보냄)
+  // - 안 되는 대화: 누르는 순간 복사 → "메신저 열기" 팝업
+  const send = async (text: string, kind: ReplySendKind) => {
+    // 화면을 열자마자 눌러 아직 모르면 그때 확인
+    const canDirect =
+      direct ??
+      (await services.messenger
+        .canReplyDirectly(conversation.id)
+        .catch(() => false));
+    if (canDirect) {
+      setSendDialog({ mode: "direct", kind, text });
+      return;
+    }
+    try {
+      await services.messenger.copyText(text.trim());
+      setSendDialog({ mode: "messenger", kind, text });
+    } catch {
+      toast.show("복사하지 못했어요. 다시 시도해 주세요");
+    }
+  };
+
+  // 팝업 버튼을 누른 뒤 (시안 없음, 팀 확정) TODO(Figma 문구 확인): 토스트 문구
+  // 메신저 열기 → 고른 앱을 열고, 앱에 돌아오면 "답장을 보내셨나요?" (ReplyConfirmProvider, Figma Frame 66)
+  // - 그 대화의 앱이면 그 대화방을 바로 엶 (#69), 다른 앱이면 그 앱 첫 화면
+  // - 앱을 못 열어도 복사는 됐으니 그대로 둠
+  const openMessenger = async (app: MessengerApp) => {
+    setSendDialog(null);
+    await replyConfirm.remember(conversation.id);
+    await services.messenger
+      .openApp(app, app === conversation.app ? conversation.id : undefined)
+      .catch(() => {});
+  };
+
+  // 바로 보내기 → 보낸 뒤 토스트 + 목록으로. 실패하면 토스트만 (상세에 남음)
+  const sendDirectly = async () => {
+    if (!sendDialog || sending.current) return;
+    const text = sendDialog.text.trim();
+    setSendDialog(null);
+    sending.current = true;
+    try {
+      await services.messenger.sendReply(conversation.id, text);
+    } catch (error) {
+      sending.current = false;
+      // 알림이 사라졌으면 다음부터는 메신저 열기 팝업으로
+      if (getErrorCode(error) === CONVERSATION_ERROR_CODE.replyUnavailable) {
+        setDirect(false);
+      }
+      toast.show("보내지 못했어요. 복사해서 메신저에서 보내 주세요");
+      return;
+    }
+    // 보내기는 끝났으니 답장함 표시가 실패해도 보낸 것으로 안내
+    await services.conversation.markReplied(conversation.id).catch(() => {});
+    toast.show("답장을 보냈어요");
+    navigation.popToTop();
+  };
+
+  // 나중에 답하기: 저장하면 시안대로 상세에 남고 토스트만 ("내일 오전 9시에 다시 알려드릴게요")
+  // 알림 예약은 deferReply 안에서 (#91 services.reminders: 대화 키·시각만, 처음이면 앱 알림 권한 팝업)
+  const defer = async (remindAt: Date, label: string) => {
+    setDeferSaving(true);
+    try {
+      await services.conversation.deferReply(
+        conversation.id,
+        remindAt.toISOString()
+      );
+      toast.show(`${label}에 다시 알려드릴게요`);
+    } catch {
+      toast.show("잠시 문제가 생겼어요. 조금 뒤에 다시 해 주세요");
+    } finally {
+      setDeferSaving(false);
+      setDeferOpen(false);
+    }
+  };
+
+  const relationLabel = RELATION_OPTIONS.find(
+    (o) => o.value === conversation.relation
+  )?.label;
+  const truncated = messages.some((m) => m.truncated);
+  const summaryBody =
+    analysis.status === "done" && analysis.summary
+      ? analysis.summary
+      : analysis.status === "pending"
+      ? "정리하는 중이에요…"
+      : lastMessage.text;
+
+  // D05: 나를 언급한 메시지 (없으면 "나를 언급한 질문은 없어요", 디자이너 확인)
+  const mentions = messages.filter((m) =>
+    analysis.highlightedMessageIds.includes(m.id)
+  );
+  const mentionBody = mentions
+    .map((m) => `${m.senderName}: ${m.text}`)
+    .join("\n");
+  const replyNeeded = group && analysis.needsReply && mentions.length > 0;
+
+  // D03 메시지 카드의 계정 이름 (Figma Frame 68): 상대가 보낸 마지막 메시지의 계정
+  // TODO(06 친구): "최근 대화"를 계정별로 나누기 (같은 사람의 인스타 계정이 2개면 대화창 2개).
+  //   친구 데이터(person·account)를 연락과 합친 뒤에 함
+  const counterpart =
+    [...messages].reverse().find((m) => m.accountId !== null) ?? lastMessage;
+  const accountLabel =
+    accountLabelOf(conversation.app, counterpart) || conversation.title;
+  const lastMention = mentions.at(-1);
+
   return (
-    <AuthLayout title="연락" gap={12} paddingBottom={32}>
-      <AuthIntro
-        title={`${withWa(conversation.title)}의 연락`}
-        description={
-          summaryReady
-            ? "메시지를 짧게 정리해드렸어요."
-            : "받은 메시지를 그대로 보여 드려요."
-        }
+    <TabScreen title="연락" onBack={back} divider={false} background="surface">
+      <ScrollView
+        contentContainerStyle={styles.content}
+        keyboardShouldPersistTaps="handled"
+      >
+        <Top>
+          <ProfileCard
+            name={conversation.title}
+            relationLabel={relationLabel}
+            apps={contact?.apps ?? [conversation.app]}
+            contact={
+              group
+                ? undefined
+                : {
+                    phone: contact?.phone ?? null,
+                    birthday: contact?.birthday ?? null,
+                  }
+            }
+          />
+        </Top>
+        <TabsSlot>
+          <UnderlineTabs tabs={TABS} value={tab} onChange={setTab} />
+        </TabsSlot>
+
+        {tab === "relation" && (
+          <RelationTab conversation={conversation} onSaved={onReload} />
+        )}
+        {tab === "schedule" && (
+          <ConversationSchedule
+            conversation={conversation}
+            backRef={scheduleBack}
+          />
+        )}
+        {tab === "recent" && (
+          <>
+            {truncated && (
+              <Block $top={12}>
+                <LongMessageNotice
+                  onPress={() =>
+                    navigation.navigate("TruncatedMessage", {
+                      conversationId: conversation.id,
+                    })
+                  }
+                />
+              </Block>
+            )}
+
+            {group ? (
+              <>
+                <Block $top={truncated ? 18 : 30}>
+                  <BigTitle accessibilityRole="header">요약</BigTitle>
+                </Block>
+                <Block $top={4}>
+                  <SummaryBlock
+                    title="전체 대화"
+                    titleSize="sub"
+                    cardTitle={conversation.title}
+                    body={summaryBody}
+                    app={conversation.app}
+                    receivedAt={conversation.lastMessageAt}
+                    messages={messages}
+                  />
+                </Block>
+                <Block $top={20}>
+                  <SummaryBlock
+                    title="나를 언급한 내용"
+                    titleSize="sub"
+                    cardTitle={
+                      lastMention
+                        ? accountLabelOf(conversation.app, lastMention)
+                        : undefined
+                    }
+                    body={mentionBody || "나를 언급한 질문은 없어요"}
+                    app={conversation.app}
+                    receivedAt={
+                      lastMention?.receivedAt ?? conversation.lastMessageAt
+                    }
+                    messages={mentions}
+                  />
+                </Block>
+                {replyNeeded && (
+                  <>
+                    <Block $top={20}>
+                      <BigTitle accessibilityRole="header">요약</BigTitle>
+                    </Block>
+                    <Block $top={4}>
+                      <SummaryBlock
+                        title="답장 필요"
+                        titleSize="sub"
+                        cardTitle="직접 질문 건"
+                        body={mentionBody}
+                        app={conversation.app}
+                        receivedAt={mentions.at(-1)!.receivedAt}
+                        messages={mentions}
+                      />
+                    </Block>
+                  </>
+                )}
+              </>
+            ) : (
+              <Block $top={truncated ? 18 : 30}>
+                <SummaryBlock
+                  title="요약"
+                  titleSize="section"
+                  cardTitle={accountLabel}
+                  body={summaryBody}
+                  app={conversation.app}
+                  receivedAt={conversation.lastMessageAt}
+                  messages={messages}
+                />
+              </Block>
+            )}
+
+            <Block $top={20}>
+              <ReplySection
+                flow={flow}
+                mode={mode}
+                startLabel={
+                  replyNeeded ? "답장 필요 건에 답장하기" : "답장 추천 받기"
+                }
+                onDefer={() => setDeferOpen(true)}
+                onCopy={copy}
+                onSend={send}
+              />
+            </Block>
+          </>
+        )}
+      </ScrollView>
+
+      <DeferSheet
+        visible={deferOpen}
+        onClose={() => setDeferOpen(false)}
+        onConfirm={defer}
+        saving={deferSaving}
       />
-
-      {deferred && (
-        <Notice title={formatRemind(deferred.remindAt)}>
-          <s.Muted>그 전에는 재촉하지 않고 조용히 기다릴게요.</s.Muted>
-          <Button variant="text" onPress={stopDeferring}>
-            미뤄두기 그만하기
-          </Button>
-        </Notice>
+      {sendDialog?.mode === "direct" && (
+        <Dialog
+          visible
+          {...directDialogText(sendDialog.kind)}
+          onConfirm={sendDirectly}
+          onClose={() => setSendDialog(null)}
+        />
       )}
-
-      <s.Cards>
-        {summaryReady && (
-          <Card accessibilityLabel={`요약. ${analysis.summary}`}>
-            <s.BlockTitle>요약</s.BlockTitle>
-            <s.BlockBody>{analysis.summary}</s.BlockBody>
-          </Card>
-        )}
-        {analyzing && (
-          <Card>
-            <s.BlockTitle>요약</s.BlockTitle>
-            <s.BlockBody>정리하는 중이에요…</s.BlockBody>
-          </Card>
-        )}
-        {analysis.status === "failed" && (
-          // 분석 실패: 요약 없이 기본 카드. 실패를 탓하지 않는 문장으로
-          <s.Muted>
-            이번 메시지는 정리하지 못했어요. 받은 메시지는 그대로 볼 수 있어요.
-          </s.Muted>
-        )}
-
-        <Card>
-          <s.BlockTitle>받은 메시지</s.BlockTitle>
-          {messages.map(m => (
-            <s.BlockBody key={m.id}>
-              {m.truncated ? `${m.text}…` : m.text}
-            </s.BlockBody>
-          ))}
-        </Card>
-      </s.Cards>
-
-      <s.Actions>
-        {summaryReady ? (
-          <Button variant="primary" fullWidth onPress={openCandidates}>
-            답장 후보 살펴보기
-          </Button>
-        ) : (
-          <Button variant="primary" fullWidth onPress={writeMyself}>
-            직접 답장 쓰기
-          </Button>
-        )}
-        {/* 알림에 앞부분만 온 메시지가 있을 때만 */}
-        {truncated && (
-          <Button
-            variant="secondary"
-            fullWidth
-            onPress={() =>
-              navigation.navigate("TruncatedMessage", { conversationId })
-            }
-          >
-            메시지가 잘린 상태 보기
-          </Button>
-        )}
-        <Button
-          variant="secondary"
-          fullWidth
-          onPress={() => navigation.navigate("ReplyDefer", { conversationId })}
-        >
-          나중에 답하기
-        </Button>
-        {/* 친구로 연결된 1:1 대화만 → 05 / 14 친구 상세
-            TODO(디자이너 공유): 08 시안에 없는 텍스트 버튼 */}
-        {conversation.kind === "direct" && conversation.personId && (
-          <Button
-            variant="text"
-            onPress={() =>
-              navigation.navigate("FriendDetail", {
-                personId: conversation.personId!,
-              })
-            }
-          >
-            친구 정보 보기
-          </Button>
-        )}
-      </s.Actions>
-    </AuthLayout>
+      <SendMessengerDialog
+        visible={sendDialog?.mode === "messenger"}
+        title={messengerDialogTitle(sendDialog?.kind ?? "selected")}
+        defaultApp={conversation.app}
+        onOpen={openMessenger}
+        onClose={() => setSendDialog(null)}
+      />
+    </TabScreen>
   );
 };
+
+const styles = StyleSheet.create({ content: { paddingBottom: 24 } });
+
+const Top = styled.View`
+  padding-top: 2px;
+`;
+
+const TabsSlot = styled.View`
+  margin-top: 16px;
+  padding: 0px 16px;
+`;
+
+const Block = styled.View<{ $top: number }>`
+  margin-top: ${({ $top }) => $top}px;
+`;
+
+const BigTitle = styled.Text`
+  padding-left: 26px;
+  ${({ theme }) => theme.fonts.titleHomeSection};
+  color: ${({ theme }) => theme.colors.textPrimary};
+`;
 
 export default ConversationDetail;

@@ -1,14 +1,12 @@
 import type { ComponentType } from "react";
 import { createNativeStackNavigator } from "@react-navigation/native-stack";
+import AnalysisRooms from "@pages/contact/AnalysisRooms";
 import ConversationDetail from "@pages/contact/ConversationDetail";
-import ReplyStance from "@pages/contact/ReplyStance";
-import ReplyTone from "@pages/contact/ReplyTone";
-import ReplyGroup from "@pages/contact/ReplyGroup";
 import ReplyEdit from "@pages/contact/ReplyEdit";
-import ReplyDefer from "@pages/contact/ReplyDefer";
 import TruncatedMessage from "@pages/contact/TruncatedMessage";
 import FriendDetail from "@pages/friend/FriendDetail";
 import FirstWords from "@pages/friend/FirstWords";
+import FirstWordsPick from "@pages/friend/FirstWordsPick";
 import Notifications from "@pages/main/Notifications";
 import StoredData from "@pages/settings/StoredData";
 import ProfileInfo from "@pages/settings/ProfileInfo";
@@ -18,6 +16,7 @@ import ReplyGuide from "@pages/settings/ReplyGuide";
 import NotificationSettings from "@pages/settings/NotificationSettings";
 import HelpLevel from "@pages/home/HelpLevel";
 import HelpMode from "@pages/home/HelpMode";
+import CalendarEventDetail from "@pages/calendar/CalendarEventDetail";
 import type { TabStackParamList } from "./types";
 
 // 탭 하나 = 스택 하나: 그 탭 첫 화면 + 공통 상세 화면
@@ -58,18 +57,19 @@ export const createTabStack = (
       <Stack.Screen name="HomeHelpLevel" component={HelpLevel} />
       <Stack.Screen name="HomeHelpMode" component={HelpMode} />
 
-      {/* Contact (04 연락) */}
+      {/* Calendar (07 캘린더 #80) */}
+      <Stack.Screen name="CalendarEvent" component={CalendarEventDetail} />
+
+      {/* Contact (04·05 연락) */}
+      <Stack.Screen name="AnalysisRooms" component={AnalysisRooms} />
       <Stack.Screen name="ConversationDetail" component={ConversationDetail} />
-      <Stack.Screen name="ReplyStance" component={ReplyStance} />
-      <Stack.Screen name="ReplyTone" component={ReplyTone} />
-      <Stack.Screen name="ReplyGroup" component={ReplyGroup} />
       <Stack.Screen name="ReplyEdit" component={ReplyEdit} />
-      <Stack.Screen name="ReplyDefer" component={ReplyDefer} />
       <Stack.Screen name="TruncatedMessage" component={TruncatedMessage} />
 
       {/* Friend (05 친구) */}
       <Stack.Screen name="FriendDetail" component={FriendDetail} />
       <Stack.Screen name="FirstWords" component={FirstWords} />
+      <Stack.Screen name="FirstWordsPick" component={FirstWordsPick} />
     </Stack.Navigator>
   );
   TabStack.displayName = `${rootName}Stack`;
