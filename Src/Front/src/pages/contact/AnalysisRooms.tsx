@@ -21,10 +21,14 @@ import { services, type ConversationSummary } from "@services";
 // 저장하지 않고 뒤로가기면 확인 없이 나감 (팀 확정)
 // 아래 버튼 2개는 고정, 목록만 스크롤 (FooterLayout)
 // "전체 선택": 지금 보이는(탭·관계 필터) 방을 모두 선택. 모두 선택돼 있으면 "전체 해제" (디자이너 확인)
+// 친구 설정(06 E03)에서 분석을 끈 친구의 1:1은 체크 해제 + 누를 수 없게, 아래에 이유 (팀 확정, #86 리뷰)
+//   전체 선택·저장은 이 줄을 건드리지 않음 (대화방 설정은 원래 값 그대로 저장)
+const ACCOUNT_OFF_NOTE = "친구 설정에서 분석을 껐어요"; // TODO(Figma 문구 확인)
+
 type LoadState =
   | { status: "loading" }
   | { status: "error" }
-  | { status: "ready"; items: ConversationSummary[] };
+  | { status: "ready"; items: ConversationSummary[]; roomOff: Set<string> };
 
 const AnalysisRooms = () => {
   const theme = useTheme();
@@ -52,7 +56,7 @@ const AnalysisRooms = () => {
             items.map(i => i.conversation.id).filter(id => !off.has(id))
           )
         );
-        setState({ status: "ready", items });
+        setState({ status: "ready", items, roomOff: off });
       })
       .catch(() => alive && setState({ status: "error" }));
     return () => {
@@ -87,10 +91,13 @@ const AnalysisRooms = () => {
     );
   }
 
-  const { items } = state;
+  const { items, roomOff } = state;
   const data = filterConversations(items, tab, relation);
+  // 친구 설정에서 분석을 끈 1:1은 여기서 바꿀 수 없음
+  const changeable = data.filter(i => !i.accountAnalysisOff);
   const allSelected =
-    data.length > 0 && data.every(i => enabled.has(i.conversation.id));
+    changeable.length > 0 &&
+    changeable.every(i => enabled.has(i.conversation.id));
 
   const toggle = (id: string) =>
     setEnabled(prev => {
@@ -103,7 +110,7 @@ const AnalysisRooms = () => {
   const toggleAll = () =>
     setEnabled(prev => {
       const next = new Set(prev);
-      data.forEach(i =>
+      changeable.forEach(i =>
         allSelected
           ? next.delete(i.conversation.id)
           : next.add(i.conversation.id)
@@ -115,7 +122,13 @@ const AnalysisRooms = () => {
     setSaving(true);
     try {
       await services.conversation.setAnalysisOffIds(
-        items.map(i => i.conversation.id).filter(id => !enabled.has(id))
+        items
+          .filter(i =>
+            i.accountAnalysisOff
+              ? roomOff.has(i.conversation.id)
+              : !enabled.has(i.conversation.id)
+          )
+          .map(i => i.conversation.id)
       );
       toast.show("저장했어요");
       navigation.goBack();
@@ -146,7 +159,7 @@ const AnalysisRooms = () => {
             <Button
               variant="secondary"
               onPress={toggleAll}
-              disabled={saving || data.length === 0}
+              disabled={saving || changeable.length === 0}
               fullWidth
               typo="labelButtonCompact"
               // 시안 보조 버튼 바탕은 surfaceSeed (core secondary의 actionSecondaryBg보다 연함)
@@ -178,7 +191,10 @@ const AnalysisRooms = () => {
           renderItem={({ item }) => (
             <ConversationRow
               item={item}
-              checked={enabled.has(item.conversation.id)}
+              checked={
+                !item.accountAnalysisOff && enabled.has(item.conversation.id)
+              }
+              lockedNote={item.accountAnalysisOff ? ACCOUNT_OFF_NOTE : undefined}
               onPress={() => toggle(item.conversation.id)}
             />
           )}

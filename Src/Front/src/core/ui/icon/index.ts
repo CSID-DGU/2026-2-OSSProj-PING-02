@@ -17,8 +17,9 @@ export {
   AvatarDefaultIcon,
   SearchIcon,
   CloseIcon,
-  PlusIcon,
-  AvatarIcon,
+  StarIcon,
+  HeartIcon,
+  SproutIcon,
   WarningBadgeIcon,
   SettingsSmallIcon,
   FilterIcon,
@@ -26,4 +27,5 @@ export {
   PhoneIcon,
   BirthdayIcon,
   CopyIcon,
+  PlusIcon,
 } from "./Icon";
