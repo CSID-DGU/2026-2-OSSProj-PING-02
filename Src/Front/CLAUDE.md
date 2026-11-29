@@ -58,7 +58,14 @@
 - 새 상세 화면은 `TabStackParamList` + `createTabStack`에 추가. `RouteProp<AppParamList, "...">`
 - 목록으로 돌아가기는 `navigation.popToTop()` (예전 `popTo("Home")` 대신). 다른 탭으로: `navigate("Home", { screen: "contacts" })`. 로그아웃처럼 앱 전체를 바꿀 때는 `getRootNavigation(navigation).reset(...)`
 - 뒤로가기: 탭 안 스택 → 홈이 아닌 탭이면 홈 탭(`backBehavior="initialRoute"`) → 앱 종료. 선택된 탭을 다시 누르면 그 탭 첫 화면으로. 키보드가 올라오면 탭바 숨김
-- 앱바 오른쪽 🔔(`NotificationBell`): 탭 첫 화면(`TabScreen`)과 탭 안 `AuthLayout` 화면에 자동으로 붙음. 알림 센터는 자리만
+- 앱바 오른쪽 🔔(`NotificationBell`): 탭 첫 화면(`TabScreen`)과 탭 안 `AuthLayout` 화면에 자동으로 붙음. 안 읽은 알림이 있으면 점(`BellIcon dot`, 접근성 값 "안 읽은 알림 있음")
+- **C09 알림 센터 (#61)** `pages/main/Notifications`: 서버 알림 API가 없어 `services.notifications`(`services/notification/NotificationService.ts`)가 연락·친구 정보로 알림을 만들고 읽음 기록만 `userStorage` 한 칸(`malssiat.notifications.read`)에 둠. 최근 7일, 시안 3종만(팀 확정)
+  - 새 연락: 답장 필요 + 답장·미루기 안 함 + 마지막 메시지가 상대 것 (본문은 분석 요약, 없으면 "{이름} 님에게서 새 연락이 왔어요." `TODO(Figma 문구 확인)`). 새 메시지가 오면 새 알림
+  - 새 친구: 친구 목록의 NEW(`isFriend` false, #79부터 목록에 옴)를 모아 하나. 새 발신자가 늘면 다시 안 읽음
+  - 미뤄둔 답장: 다시 볼 때가 지난 것, 본문 "오늘 아침/오후/저녁에 다시 보기로 한 연락이에요."
+  - 누르면 그 알림만 읽음 → 새 연락·미뤄둔 답장은 연락 상세(단톡 09-C), 새 친구는 친구 탭(#79 머지 후 NEW 탭으로 `TODO`). 빈 상태·오류는 Notice(시안 없음)
+  - 하루 요약·알림 수집 중단·일정 알림은 시안 문구가 없어 아직 없음
+- 앱바 제목: 최종 시안의 탭 안 상세 화면은 모두 ← + **가운데 제목** + 🔔 (Figma `Appbar_back`). `TabScreen`·`Header titleAlign="center"`, `AuthLayout`은 `titleAlign="center"`(#61). 예전 #44 화면(왼쪽 정렬)은 각 영역 최종 시안 반영 때 맞춤
 - 탭 안 `AuthLayout`은 아래 안전 영역을 빼고(탭바가 맡음) 버튼 아래 여백 12dp
 
 ## UX 원칙
@@ -114,7 +121,7 @@
   - 스위치 켜짐 #F7D876 = `brandSeed`(seed300), 꺼짐 #644B40 = `brandBrown`(brown600) (#59에서 시안이 생겨 회색 → 갈색, core 수정)
   - 밑줄 탭 바탕선 ≈#F3EEEB → `borderDefault`(neutral200), 선택 밑줄 ≈#3A2B27 → `textPrimary`, 시트 손잡이 → `borderDefault`
 - #44 달력 날짜 칸은 시안대로 세로 32(선택 원 지름 32). 줄이 붙어 있어 터치 영역은 세로 약 36dp(줄 간격 절반씩 `hitSlop`)로 48dp 미만, 디자이너 요청으로 시안 우선
-- #44 Figma와 다르게 간 부분: 시간 드롭다운 폭 88→148dp("오전 10시 30분"), 시간 칩은 알약 대신 `ChoiceGroup` option 모양, 🔔 SVG 없음(임시 `BellIcon`), 상세 화면 앱바 제목은 지금처럼 왼쪽 정렬(시안은 가운데), 알림 센터 시안 없음
+- #44 Figma와 다르게 간 부분: 시간 드롭다운 폭 88→148dp("오전 10시 30분"), 시간 칩은 알약 대신 `ChoiceGroup` option 모양, 🔔는 `BellIcon`(C09 시안 bell SVG와 같은 모양)
 - 연동 앱 아이콘 2x·3x (지금 60px 한 장), 탭바 아이콘 SVG 5개, 홈·탭바 시안
 - Figma와 다르게 간 부분: 온보딩 뒤로가기 화살표 추가, 04 "나중에 할게요"·권한 안내 상자 유지 (05 버튼 "다음"은 디자이너 확인 완료, #59)
 - #59 Figma와 다르게 간 부분 (PR 본문에 적기): 11 "먼저 꺼내지 않을 이야기" 칩은 상자 폭에 맞춰 자연스럽게 줄바꿈 (시안은 첫 줄 5개, 앱은 화면 폭에 따라 6~7개), 06 "전체 알림"은 항목이 모두 켜져 있으면 켜짐으로 표시 (시안은 꺼짐 모양), 06-1은 안드로이드 시스템 팝업이라 시안 문구·모양을 쓸 수 없음
@@ -175,6 +182,7 @@
 - 머지됨: **05 친구** 13 목록·14 상세·15 첫마디 + 16 시안을 잘린 메시지 화면에 적용 → `feat/#30-friends` (PR #37)
 - 머지됨: 하단 탭바·홈(임시)·04 연락 전체(07·08·09-A·B·C·10·11·12·잘린 메시지) → `feat/#29-contacts` (PR #31)
 - 다음 후보: 캘린더·설정 탭 (시안·이슈 확인부터. 이슈 초안을 쓰고 번호를 받은 뒤 브랜치 생성)
+- 진행: **C09 알림 센터** `feat/#61-notification-center` (Figma 04 HOME Screens "C09 / 알림 센터"). 화면·🔔 점·테스트 완료, 실기기 시안 비교 남음
 - 머지 순서 주의: CLAUDE.md는 브랜치마다 고치므로 뒤에 머지하는 쪽에서 충돌이 날 수 있음 (두 쪽 내용을 합치면 됨)
 - 시안: `docs/figma/home` (04 연락은 와이어프레임 → 구조·문구만 따르고 색·컴포넌트는 design-system), `docs/figma/friends` (05 친구 Screens 13~16, 디자인 화면이 기준), `docs/figma/auth` (01 인증)
 - 친구 mock: `createMockFriendService({ empty: true })` / `({ failList: true })`. 민지는 카카오톡+인스타그램이 합쳐진 상태, 문자 "김민지"는 합치기 후보, 지연은 얼려둔 관계
