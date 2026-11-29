@@ -401,4 +401,45 @@ describe("05 연락 D03 관련 일정", () => {
     await waitForNoText(root, "새 일정이 발견됐어요 !");
     expect(dismiss).toHaveBeenCalledWith("minji:minji-m1");
   });
+
+  test("관련 일정 탭을 연 채로 새 메시지가 오면 일정을 다시 찾아 발견 카드가 생긴다 (#100)", async () => {
+    // 새 메시지 저장 이벤트를 테스트에서 보낼 수 있게
+    const listeners = new Set<() => void>();
+    services.conversation = {
+      ...services.conversation,
+      onChange(listener) {
+        listeners.add(listener);
+        return () => listeners.delete(listener);
+      },
+    };
+    let arrived = false;
+    const find = jest
+      .spyOn(services.calendar, "findSuggestions")
+      .mockImplementation(async () =>
+        arrived
+          ? [
+              {
+                key: "minji-new",
+                messageIds: ["minji-new"],
+                title: "민지 모임",
+                date: new Date(2026, 10, 29, 13).toISOString(),
+                allDay: false,
+                kind: "other",
+                source: { conversationId: "minji", messageId: "minji-new" },
+              },
+            ]
+          : []
+      );
+    const root = await openSchedule();
+    await waitForText(root, "민지 생일");
+    expect(findText(root, "새 일정이 발견됐어요 !").length).toBe(0);
+    const before = find.mock.calls.length;
+
+    arrived = true;
+    await ReactTestRenderer.act(async () => listeners.forEach((l) => l()));
+    await waitForText(root, "새 일정이 발견됐어요 !");
+    expect(find.mock.calls.length).toBeGreaterThan(before);
+    // 다시 불러와도 탭은 그대로 (로딩 화면으로 바뀌지 않음)
+    expect(findText(root, "민지 생일").length).toBeGreaterThan(0);
+  });
 });

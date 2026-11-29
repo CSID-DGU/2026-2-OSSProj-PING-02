@@ -358,6 +358,7 @@ const DetailBody = ({
         {tab === "schedule" && (
           <ConversationSchedule
             conversation={conversation}
+            messages={messages}
             backRef={scheduleBack}
           />
         )}
