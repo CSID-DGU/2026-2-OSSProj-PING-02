@@ -344,6 +344,7 @@ describe("05 연락 D03 관련 일정", () => {
   test("새 일정 발견: 일정에 추가 → 찾은 내용으로 채운 시트 → 추가하면 카드가 사라지고 다가오는 일정에", async () => {
     const suggestion = {
       key: "minji:minji-m1",
+      messageIds: ["minji-m1"],
       title: "박소현 청모",
       date: new Date(2026, 10, 29, 13).toISOString(),
       allDay: false,
@@ -386,6 +387,7 @@ describe("05 연락 D03 관련 일정", () => {
     jest.spyOn(services.calendar, "findSuggestions").mockResolvedValue([
       {
         key: "minji:minji-m1",
+        messageIds: ["minji-m1"],
         title: "박소현 청모",
         date: new Date(2026, 10, 29).toISOString(),
         allDay: true,
