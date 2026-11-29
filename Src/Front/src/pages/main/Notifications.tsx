@@ -13,8 +13,7 @@ import { services, type AppNotification } from "@services";
 // C09 알림 센터 (#61, Figma 04 HOME Screens "C09 / 알림 센터")
 // 앱바 ← "알림" · "오늘" / "이전 알림" 묶음 · 알림 카드(사이 12, 양옆 16)
 // - 카드를 누르면 그 알림만 읽음으로 바꾸고 해당 화면으로 (팀 확정)
-//   새 연락·미뤄둔 답장 → 그 연락 상세(단톡은 09-C), 새 친구 → 친구 탭
-//   TODO(06 친구 #79 머지 후): 새 친구는 친구 탭의 NEW 탭으로
+//   새 연락·미뤄둔 답장 → 그 연락 상세(단톡도 같은 상세, #77 D05), 새 친구 → 친구 탭의 NEW 탭(#79)
 // - 화면에 올 때마다 다시 읽음 (연락 상세에서 답장·미루기를 하고 돌아오면 반영)
 // 앱바: 시안 Appbar_back대로 ← + 가운데 제목 (알림 센터 안에서는 🔔를 숨김)
 const Notifications = () => {
@@ -31,13 +30,13 @@ const Notifications = () => {
     services.notifications.markRead(item.id).catch(() => {});
     const { target } = item;
     if (target.screen === "friends") {
-      navigation.navigate("Home", { screen: "friends" });
+      navigation.navigate("Home", {
+        screen: "friends",
+        params: { screen: "FriendsMain", params: { tab: "new" } },
+      });
       return;
     }
-    navigation.navigate(
-      target.kind === "group" ? "ReplyGroup" : "ConversationDetail",
-      { conversationId: target.conversationId }
-    );
+    navigation.navigate("ConversationDetail", { conversationId: target.conversationId });
   };
 
   if (state.status === "loading") {
