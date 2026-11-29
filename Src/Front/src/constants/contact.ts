@@ -6,7 +6,7 @@ import type {
   ConversationKind,
   ConversationSummary,
   MessengerApp,
-  ContactRelation,
+  FriendRelation,
   ReplyStance,
   ReplyTone,
 } from "@services";
@@ -49,7 +49,7 @@ export const accountLabelOf = (
 };
 
 // 05 연락 D01 관계 필터 (시안 메뉴 순서: 친구·가족·직장·기타·전체)
-export type RelationFilter = ContactRelation | "all";
+export type RelationFilter = FriendRelation | "all";
 
 export const RELATION_OPTIONS: { value: RelationFilter; label: string }[] = [
   { value: "friend", label: "친구" },
@@ -61,7 +61,7 @@ export const RELATION_OPTIONS: { value: RelationFilter; label: string }[] = [
 
 // 05 연락 "꼭 챙길 연락" (디자이너 기준): 별/하트를 켠 친구의 연락 + 직장(업무) + 경조사
 // 목록 이름 앞 노란 "!"도 같은 기준
-// TODO(06 친구): 별/하트·관계는 지금 mock 데이터에만 있음
+// 별/하트·관계는 친구 정보(person)가 기준 (연결 안 된 대화는 대화방 단위 관계, services/conversation/personLink)
 export const isMustCare = ({ conversation, analysis }: ConversationSummary) =>
   !!conversation.favorite ||
   conversation.relation === "work" ||

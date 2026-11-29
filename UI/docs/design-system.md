@@ -214,6 +214,16 @@ UI의 기본 서체는 `Pretendard`입니다. `조선굴림체`는 서비스명�
 | `captionQuick` | Pretendard Regular | `10/15` | `TextArea` 글자 수 |
 | `labelForm` | Pretendard Medium | `13/18` | 온보딩 10 줄 제목 (Label/Form) |
 
+#79 06 친구 최종 시안에서 추가·사용한 스타일
+
+| 코드 토큰 | 서체·굵기 | 크기/행간 | 사용처 |
+|---|---|---:|---|
+| `titleSection` | Pretendard SemiBold | `14/20` | 친구 목록 줄 이름 (05 연락 목록과 같음) |
+| `captionHero` | Pretendard Regular | `11/17` | 친구 목록 시간 (05 연락 목록과 같음) |
+| `labelRelationChip` | Pretendard SemiBold | `11/13` | 친구 목록 관계 칩 NEW·친구·가족·직장·기타, 친구 상세 하위 탭 (추가) |
+| `captionSearch` | Pretendard Regular | `12/22` | 친구 검색창 글자·placeholder (추가) |
+| `bodySmallMedium` | Pretendard Medium | `13/20` | 친구 NEW·관계 탭 빈 상태 문구 (추가) |
+| `titleSheet` | Pretendard Bold | `16/28` | 친구 연결 관리 시트 제목 (추가) |
 #77 연락 최종 시안(05 연락 D01·D02)에서 추가·사용한 스타일
 
 | 코드 토큰 | 서체·굵기 | 크기/행간 | 사용처 |

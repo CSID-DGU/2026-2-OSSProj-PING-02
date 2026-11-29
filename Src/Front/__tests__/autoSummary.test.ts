@@ -166,6 +166,31 @@ describe("summarizePending (기기 연락)", () => {
     expect((await service.summarizePending()).sent).toBe(1);
   });
 
+  test("분석을 끈 대화방(D02)과 분석을 끈 친구 계정의 1:1(06 E03)은 보내지 않고, 단톡은 보냄", async () => {
+    const { ai, calls } = spyAi();
+    const storage = createMemoryStorage();
+    const service = createDeviceConversationService({
+      source: fakeSource([
+        row({ conversationId: "minji", messageTime: now - 5 * MIN }),
+        row({ conversationId: "off", conversationTitle: "준호", sender: "준호", messageTime: now - 6 * MIN }),
+        row({ conversationId: "group", conversationTitle: "동아리", sender: "서연", isGroupConversation: true, messageTime: now - 7 * MIN }),
+      ]).source,
+      storage,
+      ai,
+      aiReplies: createKeyValueAiReplyStore(storage),
+      friendLinks: async () => ({
+        persons: [{ id: "p-minji", displayName: "민지", isFriend: true, frozen: false }],
+        accounts: [{ id: "name:민지", personId: "p-minji" }],
+        analysisOff: ["name:민지"],
+      }),
+    });
+    await service.setAnalysisOffIds([key("off")]);
+
+    expect(await service.summarizePending()).toEqual({ sent: 1, failed: 0, remaining: 0 });
+    expect(calls).toHaveLength(1);
+    expect((await service.get(key("group"))).analysis.summary).toBeTruthy();
+  });
+
   test(`한 번에 최대 ${AUTO_SUMMARY_MAX}개(서버 분당 한도 아래), 남은 것은 다음 차례에`, async () => {
     const { ai, calls } = spyAi();
     const rows = Array.from({ length: AUTO_SUMMARY_MAX + 2 }, (_, i) =>
