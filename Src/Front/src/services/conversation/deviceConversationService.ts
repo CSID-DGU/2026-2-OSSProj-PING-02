@@ -20,6 +20,7 @@ import {
 import type {
   Analysis,
   AnalysisTag,
+  ContactRelation,
   Conversation,
   ConversationDetail,
   ConversationSummary,
@@ -111,9 +112,19 @@ interface StoredState {
   /** 대화방 id → 확인만 한 시각(ms) */
   checked: Record<string, number>;
   deferred: Record<string, DeferredReply>;
+  /** 05 연락 D02에서 분석을 끈 대화방 id. 목록·홈에서 빠짐 */
+  analysisOff: string[];
+  /** 05 연락 D03 관계 탭에서 저장한 관계 종류·설명 */
+  relations: Record<string, { relation: ContactRelation; note: string }>;
 }
 
-const emptyState = (): StoredState => ({ replied: {}, checked: {}, deferred: {} });
+const emptyState = (): StoredState => ({
+  replied: {},
+  checked: {},
+  deferred: {},
+  analysisOff: [],
+  relations: {},
+});
 
 // 화면에서 쓰는 대화방 id: "패키지::대화방ID" (대화방 ID는 앱마다 겹칠 수 있어 앱을 붙임)
 const SEPARATOR = "::";
@@ -233,10 +244,12 @@ export const createDeviceConversationService = ({
   };
   const writeState = (state: StoredState) =>
     storage.setItem(STATE_KEY, JSON.stringify(state));
+  // 바뀐 게 없으면 쓰지 않음 (쓰기마다 Keystore 작업이 듦)
   const updateState = async (fn: (s: StoredState) => void) => {
     const state = await readState();
+    const before = JSON.stringify(state);
     fn(state);
-    await writeState(state);
+    if (JSON.stringify(state) !== before) await writeState(state);
   };
 
   const loadRows = async (key: string) => {
@@ -272,7 +285,14 @@ export const createDeviceConversationService = ({
     state: StoredState,
     forDetail = false
   ): Promise<ConversationSummary> => {
-    const conversation = toConversation(key, rows);
+    const savedRelation = state.relations[key];
+    const conversation: Conversation = {
+      ...toConversation(key, rows),
+      ...(savedRelation && {
+        relation: savedRelation.relation,
+        relationNote: savedRelation.note,
+      }),
+    };
     const last = rows[rows.length - 1];
     const handledAt = Math.max(state.replied[key] ?? 0, state.checked[key] ?? 0);
     const saved = await latestAiReply(key, last.messageTime);
@@ -357,6 +377,8 @@ export const createDeviceConversationService = ({
     const since = Date.now() - AUTO_SUMMARY_DAYS * 24 * 60 * 60_000;
     const pending: { key: string; lastTime: number }[] = [];
     for (const [key, rows] of groups) {
+            // 분석을 끈 대화방(05 연락 D02)은 보내지 않음
+      if (state.analysisOff.includes(key)) continue;
       const last = rows[rows.length - 1];
       if (last.messageTime < since) continue;
       // 마지막 메시지 뒤에 답장했거나 확인만 한 대화는 보내지 않음 (새 메시지가 오면 다시 대상)
@@ -365,7 +387,7 @@ export const createDeviceConversationService = ({
       if (await latestAiReply(key, last.messageTime)) continue;
       const kind = toConversation(key, rows).kind;
       if (!canAskAi(rows, analyzeLocally(kind, rows, handledAt))) continue;
-      // TODO(#77·#79 머지 후): 분석을 끈 대화방(D02)·친구(E03)는 빼기
+      // TODO(#79 머지 후): 분석을 끈 친구(E03)는 빼기
       pending.push({ key, lastTime: last.messageTime });
     }
     return pending.sort((a, b) => b.lastTime - a.lastTime).map(p => p.key);
@@ -383,14 +405,34 @@ export const createDeviceConversationService = ({
         unsubscribe();
       };
     },
-    async list() {
-      const [groups, state] = await Promise.all([loadGroups(), readState()]);
+    async list({ includeAnalysisOff = false } = {}) {
+      const [all, state] = await Promise.all([loadGroups(), readState()]);
+      const groups = includeAnalysisOff
+        ? all
+        : all.filter(([key]) => !state.analysisOff.includes(key));
       const summaries = await Promise.all(
         groups.map(([key, rows]) => summarize(key, rows, state))
       );
       return summaries.sort((a, b) =>
         b.conversation.lastMessageAt.localeCompare(a.conversation.lastMessageAt)
       );
+    },
+
+    // TODO(네이티브): 끈 방은 알림 수집(Kotlin)에서도 빼서 메시지를 쌓지 않기. 지금은 화면에서만 숨김
+    async saveRelation(key, relation) {
+      await updateState(s => {
+        s.relations[key] = relation;
+      });
+    },
+
+    async getAnalysisOffIds() {
+      return (await readState()).analysisOff;
+    },
+
+    async setAnalysisOffIds(ids) {
+      await updateState(s => {
+        s.analysisOff = [...ids];
+      });
     },
 
     async get(key) {
@@ -480,6 +522,12 @@ export const createDeviceConversationService = ({
           ...(stance ? { stance } : {}),
           text,
         }));
+    },
+
+    // 지금은 알림에서 잘린 메시지를 판별하지 않아 항상 없음 (위 truncated: false)
+    // TODO(알림 수집): 판별 규칙이 생기면 잘린 메시지를 돌려주고, summarizePasted에서 보완 표시
+    async listTruncated() {
+      return [];
     },
 
     async summarizePasted(key, text) {

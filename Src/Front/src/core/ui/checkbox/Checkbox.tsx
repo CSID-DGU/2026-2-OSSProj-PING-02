@@ -10,6 +10,8 @@ export interface CheckboxProps {
   label: string;
   emphasis?: boolean; // 전체 동의처럼 라벨을 한 단계 강조
   disabled?: boolean;
+  // 보기는 체크박스지만 하나만 고르는 곳(05 연락 보내기 팝업의 메신저)은 "radio"로 읽게 함
+  accessibilityRole?: "checkbox" | "radio";
 }
 
 const Wrapper = styled(Pressable)<{ $disabled: boolean }>`
@@ -51,6 +53,7 @@ export const Checkbox = ({
   label,
   emphasis = false,
   disabled = false,
+  accessibilityRole = "checkbox",
 }: CheckboxProps) => {
   return (
     <Wrapper
@@ -58,8 +61,12 @@ export const Checkbox = ({
       disabled={disabled}
       // 박스는 20px이라 위아래로 터치 영역을 넓힘 (20 + 14×2 = 48dp)
       hitSlop={{ top: 14, bottom: 14 }}
-      accessibilityRole="checkbox"
-      accessibilityState={{ checked, disabled }}
+      accessibilityRole={accessibilityRole}
+      accessibilityState={
+        accessibilityRole === "radio"
+          ? { selected: checked, disabled }
+          : { checked, disabled }
+      }
       $disabled={disabled}
     >
       {({ pressed }) => (
