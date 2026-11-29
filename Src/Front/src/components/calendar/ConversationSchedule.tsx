@@ -16,6 +16,7 @@ import {
   services,
   type CalendarEvent,
   type Conversation,
+  type ConversationDetail,
   type EventPerson,
   type EventSuggestion,
 } from "@services";
@@ -39,6 +40,8 @@ import PeopleSheet from "./PeopleSheet";
 // - ←·안드로이드 뒤로가기: 수정 중이면 보기로, 상세면 목록으로 (backRef로 상세 화면에 알려 줌)
 interface ConversationScheduleProps {
   conversation: Conversation;
+  // 연락 상세가 다시 불러온 메시지. 바뀌면(새 메시지 등) 일정을 다시 찾음 (#100)
+  messages?: ConversationDetail["messages"];
   // true를 돌려주면 뒤로가기를 여기서 처리함
   backRef: MutableRefObject<(() => boolean) | null>;
 }
@@ -54,6 +57,7 @@ type LoadStatus =
 
 const ConversationSchedule = ({
   conversation,
+  messages,
   backRef,
 }: ConversationScheduleProps) => {
   const theme = useTheme();
@@ -80,7 +84,7 @@ const ConversationSchedule = ({
     return () => {
       alive = false;
     };
-  }, [conversation.id, conversation.personId, reloadKey]);
+  }, [conversation.id, conversation.personId, reloadKey, messages]);
 
   const ready = state.status === "ready" ? state : null;
   const opened = ready?.events.find((e) => e.id === openId) ?? null;

@@ -4,6 +4,7 @@ import { AUTH_ERROR_CODE, services, STORAGE_KEYS } from "../src/services";
 import {
   findText,
   press,
+  pressBack,
   pressByRole,
   renderApp,
   type,
@@ -72,9 +73,16 @@ describe("설정 메인", () => {
     }
   });
 
-  test("뒤로가기를 누르면 홈 탭으로 간다", async () => {
+  test("탭 첫 화면이라 화살표가 없고, 안드로이드 뒤로가기는 홈 탭으로 간다", async () => {
     const root = await openSettings();
-    await pressByRole(root, "button", "뒤로 가기");
+    expect(
+      root.findAll(
+        (n) =>
+          n.props.accessibilityRole === "button" &&
+          n.props.accessibilityLabel === "뒤로 가기"
+      ).length
+    ).toBe(0);
+    await pressBack();
     await waitForText(root, "오늘의 도움 수준");
   });
 });

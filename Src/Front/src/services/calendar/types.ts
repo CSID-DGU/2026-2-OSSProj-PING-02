@@ -41,6 +41,8 @@ export interface EventInput {
 export interface EventSuggestion {
   // 같은 메시지에서 찾은 일정은 같은 key (무시하면 다시 안 보임)
   key: string;
+  // 같은 날짜·시간·장소를 말한 메시지 전부 (#100: 카드 하나로 합침, 이 중 하나라도 추가·무시하면 안 보임)
+  messageIds: string[];
   title: string;
   date: string;
   allDay: boolean;

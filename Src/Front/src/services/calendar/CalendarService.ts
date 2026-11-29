@@ -2,7 +2,7 @@ import { ServiceError } from "../common";
 import type { ConversationService } from "../conversation/ConversationService";
 import type { FriendService } from "../friend/FriendService";
 import type { KeyValueStorage } from "../storage/KeyValueStorage";
-import { eventKindOf, findEventsInMessages } from "./findEvents";
+import { eventKindOf, findEventsInMessages, sameEventKey } from "./findEvents";
 import type {
   CalendarEvent,
   EventInput,
@@ -28,7 +28,7 @@ export interface CalendarService {
     conversationId: string,
     personId?: string
   ): Promise<CalendarEvent[]>;
-  // 05 연락 D03 "새 일정이 발견됐어요": 아직 추가·무시하지 않은 것만
+  // 05 연락 D03 "새 일정이 발견됐어요": 아직 추가·무시하지 않은 것만, 같은 날짜·시간·장소는 하나로
   findSuggestions(conversationId: string): Promise<EventSuggestion[]>;
   dismissSuggestion(key: string): Promise<void>;
 }
@@ -69,6 +69,11 @@ const readJson = async <T>(
     return fallback;
   }
 };
+
+// 05 연락 D03 관련 일정: 그 대화에서 찾았거나 그 사람이 인원에 있는 일정
+const isRelated = (e: CalendarEvent, conversationId: string) =>
+  e.source?.conversationId === conversationId ||
+  e.people.some(p => p.id === conversationId);
 
 const byDate = (a: CalendarEvent, b: CalendarEvent) =>
   a.date.localeCompare(b.date) || a.title.localeCompare(b.title);
@@ -187,11 +192,7 @@ export const createCalendarService = ({
         readEvents(),
         personId ? birthdays(personId) : Promise.resolve([]),
       ]);
-      const related = stored.filter(
-        e =>
-          e.source?.conversationId === conversationId ||
-          e.people.some(p => p.id === conversationId)
-      );
+      const related = stored.filter(e => isRelated(e, conversationId));
       return [...related, ...born].sort(byDate);
     },
 
@@ -205,8 +206,15 @@ export const createCalendarService = ({
         stored.map(e => e.source?.messageId).filter(Boolean)
       );
       const hidden = new Set(dismissed);
+      // 그 대화에 같은 날짜·시간·장소 일정이 이미 저장돼 있으면 안 보임 (#100, 직접 추가한 것 포함)
+      const saved = new Set(
+        stored.filter(e => isRelated(e, conversationId)).map(sameEventKey)
+      );
+      // 같은 일정을 말한 메시지 중 하나라도 추가·무시했으면 그 일정은 안 보임 (#100)
       return findEventsInMessages(detail.messages).filter(
-        s => !added.has(s.source.messageId) && !hidden.has(s.key)
+        s =>
+          !s.messageIds.some(id => added.has(id) || hidden.has(id)) &&
+          !saved.has(sameEventKey(s))
       );
     },
 

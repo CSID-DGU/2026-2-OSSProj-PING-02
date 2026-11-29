@@ -73,6 +73,30 @@ describe("메시지에서 일정 찾기 (기기 안 규칙)", () => {
     );
   });
 
+  test("같은 날짜·시간·장소는 일정 하나로 합치고, 종류 낱말이 있는 메시지로 제목을 정함 (#100)", () => {
+    const found = findEventsInMessages([
+      message("11월 29일 오후 1시 충무로역 4번 출구에서 보자", "m1"),
+      message("11월 29일 오후 1시 청첩장 모임 충무로역 4번 출구!", "m2"),
+      message("다시 말하지만 11월 29일 오후 1시 충무로역 4번 출구야", "m3"),
+      // 시간이 다르면 다른 일정
+      message("11월 29일 오후 3시 충무로역 4번 출구", "m4"),
+      // 장소가 다르면 다른 일정
+      message("11월 29일 오후 1시 신라호텔 영빈관", "m5"),
+      // 장소가 없으면 장소가 있는 것과 다른 일정
+      message("11월 29일 오후 1시 어때?", "m6"),
+    ]);
+    expect(found).toHaveLength(4);
+    expect(found[0]).toMatchObject({
+      key: "m1",
+      messageIds: ["m1", "m2", "m3"],
+      title: "박소현 청모",
+      kind: "occasion",
+      place: "충무로역 4번 출구",
+      source: { conversationId: "c1", messageId: "m2" },
+    });
+    expect(found.slice(1).map(s => s.messageIds)).toEqual([["m4"], ["m5"], ["m6"]]);
+  });
+
   test("직접 추가한 일정의 종류는 제목 낱말로", () => {
     expect(eventKindOf("박하늘 결혼식")).toBe("occasion");
     expect(eventKindOf("이채은 생일")).toBe("birthday");
@@ -188,6 +212,62 @@ describe("CalendarService", () => {
       "이채은 생일", // 2027-12-31
     ]);
     expect(await service.listForConversation("c1", "nobody")).toHaveLength(1);
+  });
+
+  test("새 일정 발견: 같은 일정 카드는 하나, 추가하거나 무시하면 같은 일정을 말한 메시지가 모두 안 나옴 (#100)", async () => {
+    const texts = [
+      "11월 29일 오후 1시 청첩장 모임!",
+      "12월 12일 결혼식이야",
+      "11월 29일 오후 1시 청모 잊지 마",
+      "12월 12일 결혼식 꼭 와",
+      "12월 12일 결혼식 다시 알려 줄게",
+    ];
+    const { service } = setup(texts);
+    const found = await service.findSuggestions("c1");
+    expect(found.map(s => [s.title, s.messageIds])).toEqual([
+      ["박소현 청모", ["m1", "m3"]],
+      ["박소현 결혼식", ["m2", "m4", "m5"]],
+    ]);
+
+    // 추가: 카드의 원문 메시지 하나만 일정에 남아도 같은 일정 메시지가 모두 빠짐
+    await service.add({ ...found[0], people: [] });
+    expect((await service.findSuggestions("c1")).map(s => s.title)).toEqual([
+      "박소현 결혼식",
+    ]);
+    // 무시: 카드 key 하나만 저장해도 같은 일정 메시지가 모두 빠짐
+    await service.dismissSuggestion(found[1].key);
+    expect(await service.findSuggestions("c1")).toEqual([]);
+  });
+
+  test("새 일정 발견: 그 대화에 같은 날짜·시간·장소 일정이 이미 저장돼 있으면 안 나옴 (#100)", async () => {
+    const { service } = setup([
+      "11월 29일 오후 1시 충무로역 4번 출구에서 청모!",
+      "12월 12일 결혼식이야",
+      "12월 20일 오후 7시 모임",
+    ]);
+    // 이 대화 사람을 인원으로 직접 추가한 같은 일정 (원문 메시지 없음, 장소 앞뒤 빈칸은 저장 때 지워짐)
+    await service.add({
+      title: "청모",
+      date: new Date(2026, 10, 29, 13).toISOString(),
+      place: " 충무로역 4번 출구 ",
+      people: [{ id: "c1", name: "박소현" }],
+    });
+    // 하루 종일 일정도 같은 날이면 같은 일정
+    await service.add({
+      title: "결혼식",
+      date: new Date(2026, 11, 12).toISOString(),
+      allDay: true,
+      people: [{ id: "c1", name: "박소현" }],
+    });
+    // 다른 대화의 같은 시간 일정은 상관없음
+    await service.add({
+      title: "다른 모임",
+      date: new Date(2026, 11, 20, 19).toISOString(),
+      people: [{ id: "c2", name: "이채은" }],
+    });
+    expect((await service.findSuggestions("c1")).map(s => s.title)).toEqual([
+      "박소현 모임",
+    ]);
   });
 
   test("없는 일정은 EVENT_NOT_FOUND", async () => {
