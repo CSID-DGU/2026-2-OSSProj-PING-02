@@ -24,6 +24,7 @@ import {
   createMockMessengerService,
 } from "./conversation/mockConversationService";
 import { createMockFriendService } from "./friend/mockFriendService";
+import { createNotificationService } from "./notification/NotificationService";
 import { createMockNetworkService } from "./network/NetworkService";
 import {
   createMockPermissionService,
@@ -174,6 +175,9 @@ const conversation =
     : // 빈 상태·오류 확인: createMockConversationService({ empty: true }) / ({ failList: true })
       createMockConversationService();
 
+// 빈 상태·오류 확인: createMockFriendService({ empty: true }) / ({ failList: true })
+const friends = createMockFriendService();
+
 const createAuthService = () =>
   httpClient
     ? createHttpAuthService(httpClient)
@@ -198,8 +202,13 @@ export const services = {
     ? createDeviceMessengerService(Messenger)
     : createMockMessengerService(),
   reminders,
-  // 빈 상태·오류 확인: createMockFriendService({ empty: true }) / ({ failList: true })
-  friends: createMockFriendService(),
+  friends,
+  // C09 알림 센터 (#61): 연락·친구 정보로 만든 알림 + 읽음 기록(사용자별 저장소)
+  notifications: createNotificationService({
+    conversation,
+    friends,
+    storage: userStorage,
+  }),
   storage,
   userStorage,
   ai,
@@ -233,8 +242,10 @@ export * from "./network/NetworkService";
 export * from "./contacts/ContactsService";
 export * from "./conversation/types";
 export * from "./conversation/ConversationService";
+export * from "./conversation/autoSummary";
 export * from "./collection/CollectionService";
 export * from "./friend/FriendService";
+export * from "./notification/NotificationService";
 export * from "./storage/KeyValueStorage";
 export * from "./storage/userScopedStorage";
 export * from "./ai/AiReplyService";

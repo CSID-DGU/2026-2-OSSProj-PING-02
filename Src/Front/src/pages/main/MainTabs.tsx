@@ -7,6 +7,7 @@ import {
 import TabBar from "@components/main/TabBar";
 import { DEFAULT_TAB, MAIN_TABS, type MainTabKey } from "@constants/tabs";
 import { useAuthNavigation } from "@hooks/useAuthNavigation";
+import { useAutoSummary } from "@hooks/useAutoSummary";
 import { useReminderLaunch } from "@hooks/useReminderLaunch";
 import { createTabStack } from "@routes/tabStacks";
 import type { MainTabParamList } from "@routes/types";
@@ -18,12 +19,14 @@ import PlaceholderTab from "./PlaceholderTab";
 // 메인 화면: 하단 탭 5개 (@react-navigation/bottom-tabs + 기존 TabBar 디자인)
 // 탭마다 스택이 있어 상세 화면에서도 탭바가 보임 (Figma 05 연락·06 친구 Screens)
 // 뒤로가기: 탭 안 스택 → 홈이 아닌 탭이면 홈 탭으로(backBehavior) → 홈이면 앱 종료
-const tabConfig = (key: MainTabKey) => MAIN_TABS.find(t => t.key === key)!;
+const tabConfig = (key: MainTabKey) => MAIN_TABS.find((t) => t.key === key)!;
 
 const HomeRoot = () => {
   const navigation = useAuthNavigation();
   return (
-    <HomeTab onOpenTab={key => navigation.navigate("Home", { screen: key })} />
+    <HomeTab
+      onOpenTab={(key) => navigation.navigate("Home", { screen: key })}
+    />
   );
 };
 const ContactsRoot = () => <ContactsTab title={tabConfig("contacts").title} />;
@@ -44,6 +47,8 @@ const Tab = createBottomTabNavigator<MainTabParamList>();
 const renderTabBar = (props: BottomTabBarProps) => <MainTabBar {...props} />;
 
 const MainTabs = () => {
+  // #93 앱을 열 때(메인 화면에 들어올 때·다시 앞으로 올 때) 쌓인 새 연락을 바로 자동 요약
+  useAutoSummary();
   // 나중에 답하기 알림을 눌러 열었으면 그 대화 상세로 (#91)
   useReminderLaunch();
   return <MainTabNavigator />;
@@ -70,7 +75,7 @@ const MainTabBar = ({ state, navigation, insets }: BottomTabBarProps) => {
 
   const current = state.routes[state.index].name as MainTabKey;
   const handleChange = (key: MainTabKey) => {
-    const route = state.routes.find(r => r.name === key);
+    const route = state.routes.find((r) => r.name === key);
     if (!route) return;
     // tabPress: 이미 선택된 탭을 다시 누르면 그 탭 스택이 첫 화면으로 돌아감
     const event = navigation.emit({

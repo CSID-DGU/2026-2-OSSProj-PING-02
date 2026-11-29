@@ -1,6 +1,7 @@
 import type { StoredNotification } from "@native/NotificationStore";
-import { ServiceError } from "../common";
+import { getErrorCode, NETWORK_ERROR, ServiceError } from "../common";
 import {
+  AI_ERROR_CODE,
   parseAiReplyResponse,
   type AiReplyService,
   type AiStance,
@@ -14,6 +15,7 @@ import type { ReminderService } from "../reminder/ReminderService";
 import type { KeyValueStorage } from "../storage/KeyValueStorage";
 import {
   CONVERSATION_ERROR_CODE,
+  type AutoSummaryResult,
   type ConversationService,
 } from "./ConversationService";
 import type {
@@ -34,8 +36,10 @@ import type {
 // 기기에 쌓인 알림 메시지(Kotlin 알림 수집 모듈의 로컬 DB)로 연락 화면을 채우는 구현
 //
 // - 목록의 분석(질문·멘션·답장 필요 등)은 기기 안 규칙으로만 함. 목록을 보는 것만으로는 아무것도 보내지 않음
-// - AI(POST /v1/ai/reply)는 사용자가 대화방을 열었을 때 그 대화방 하나만 한 번 호출해서 요약·답장 후보를 받고,
-//   결과는 기기에 저장해 답장 화면에서 다시 씀. 새 메시지가 오기 전까지 다시 보내지 않음
+// - AI(POST /v1/ai/reply)는 대화방마다 요약·답장 후보를 한 번 받아 기기에 저장하고, 새 메시지가 오기 전까지 다시 보내지 않음
+//   - 새 연락 자동 요약(#93, 팀 확정): 앱을 열 때 + 백그라운드에서 1시간마다 summarizePending이
+//     아직 요약이 없는(또는 그 뒤에 새 메시지가 온) 대화방을 최근 연락부터 보냄
+//   - 아직 보내지 못한 대화방은 지금처럼 사용자가 대화방을 열 때 보냄
 // - 결정(수락·보류·거절)이 필요한 메시지인지는 AI가 요약하면서 판단함. AI 결과가 있으면 그 판단으로
 //   "question" 태그를 정해서 답장 화면 갈래(입장 먼저 / 말투 바로)가 AI 판단을 따름.
 //   AI 결과가 아직 없을 때(목록)만 기기 규칙으로 대신함
@@ -59,6 +63,10 @@ const DETAIL_LIMIT = 200;
 /** AI에 넘길 최근 메시지 수 (서버 1,000자 상한은 requestAiReply가 오래된 것부터 잘라 맞춤) */
 const AI_MESSAGE_LIMIT = 20;
 const STATE_KEY = "malssiat.deviceConversationState";
+/** 자동 요약 한 번에 보낼 최대 대화방 수 (서버 사용자별 한도 분당 10회 아래로, Doc/AI_답장_API_명세.md) */
+export const AUTO_SUMMARY_MAX = 8;
+/** 자동 요약은 마지막 메시지가 이 기간 안인 대화방만 (오래된 대화까지 몰아서 보내지 않게, 알림 센터와 같은 7일) */
+export const AUTO_SUMMARY_DAYS = 7;
 
 // 기기 안 규칙 (요약은 AI가 만든 것만 씀)
 const OCCASION_RE = /결혼|청첩|부고|별세|장례|발인|조문|돌잔치|칠순|팔순|환갑/;
@@ -285,10 +293,12 @@ export const createDeviceConversationService = ({
   };
   const writeState = (state: StoredState) =>
     storage.setItem(STATE_KEY, JSON.stringify(state));
+  // 바뀐 게 없으면 쓰지 않음 (쓰기마다 Keystore 작업이 듦)
   const updateState = async (fn: (s: StoredState) => void) => {
     const state = await readState();
+    const before = JSON.stringify(state);
     fn(state);
-    await writeState(state);
+    if (JSON.stringify(state) !== before) await writeState(state);
   };
 
   const loadRows = async (key: string) => {
@@ -397,24 +407,66 @@ export const createDeviceConversationService = ({
     }
   };
 
+  /** 최근 메시지를 대화방별로 묶음 (각 대화방은 오래된 것 → 최근) */
+  const loadGroups = async () => {
+    const rows = await source.getNotifications({ limit: LIST_LIMIT });
+    const groups = new Map<string, StoredNotification[]>();
+    for (const row of rows) {
+      if (!PACKAGE_TO_APP[row.packageName]) continue;
+      const key = toConversationKey(row.packageName, row.conversationId);
+      const list = groups.get(key) ?? [];
+      list.push(row);
+      groups.set(key, list);
+    }
+    return [...groups.entries()].map(([key, list]) => [key, [...list].sort(byTimeAsc)] as const);
+  };
+
+  // 자동 요약으로 결과가 저장되면 목록·홈이 다시 읽게 알림 (새 메시지 저장 신호와 같은 구독)
+  const aiSavedListeners = new Set<() => void>();
+  const notifyAiSaved = () => aiSavedListeners.forEach(listener => listener());
+
+  /** 자동 요약에서 보낼 대화방: AI로 보낼 내용이 있고 마지막 메시지 이후 결과가 없는 것, 최근 연락부터 */
+  const pendingKeys = async () => {
+    const [groups, state] = await Promise.all([loadGroups(), readState()]);
+    const since = Date.now() - AUTO_SUMMARY_DAYS * 24 * 60 * 60_000;
+    const pending: { key: string; lastTime: number }[] = [];
+    for (const [key, rows] of groups) {
+      // 분석을 끈 대화방(05 연락 D02)은 보내지 않음
+      if (state.analysisOff.includes(key)) continue;
+      const last = rows[rows.length - 1];
+      if (last.messageTime < since) continue;
+      // 마지막 메시지 뒤에 답장했거나 확인만 한 대화, 마지막이 내 메시지(#91 from_me)인 대화는 보내지 않음
+      // (새 메시지가 오면 다시 대상)
+      const handledAt = Math.max(state.replied[key] ?? 0, state.checked[key] ?? 0);
+      if (handledAt >= last.messageTime || last.fromMe) continue;
+      if (await latestAiReply(key, last.messageTime)) continue;
+      const kind = toConversation(key, rows).kind;
+      if (!canAskAi(rows, analyzeLocally(kind, rows, handledAt))) continue;
+      // TODO(#79 머지 후): 분석을 끈 친구(E03)는 빼기
+      pending.push({ key, lastTime: last.messageTime });
+    }
+    return pending.sort((a, b) => b.lastTime - a.lastTime).map(p => p.key);
+  };
+
+  // 앱을 열 때와 백그라운드 작업이 겹쳐도 한 번만 돎
+  let summarizing: Promise<AutoSummaryResult> | null = null;
+
   const service: ConversationService = {
-    onChange: listener => source.onSaved?.(listener) ?? (() => {}),
+    onChange: listener => {
+      aiSavedListeners.add(listener);
+      const unsubscribe = source.onSaved?.(listener) ?? (() => {});
+      return () => {
+        aiSavedListeners.delete(listener);
+        unsubscribe();
+      };
+    },
     async list({ includeAnalysisOff = false } = {}) {
-      const [rows, state] = await Promise.all([
-        source.getNotifications({ limit: LIST_LIMIT }),
-        readState(),
-      ]);
-      const groups = new Map<string, StoredNotification[]>();
-      for (const row of rows) {
-        if (!PACKAGE_TO_APP[row.packageName]) continue;
-        const key = toConversationKey(row.packageName, row.conversationId);
-        if (!includeAnalysisOff && state.analysisOff.includes(key)) continue;
-        const list = groups.get(key) ?? [];
-        list.push(row);
-        groups.set(key, list);
-      }
+      const [all, state] = await Promise.all([loadGroups(), readState()]);
+      const groups = includeAnalysisOff
+        ? all
+        : all.filter(([key]) => !state.analysisOff.includes(key));
       const summaries = await Promise.all(
-        [...groups.entries()].map(([key, list]) => summarize(key, [...list].sort(byTimeAsc), state))
+        groups.map(([key, rows]) => summarize(key, rows, state))
       );
       return summaries.sort((a, b) =>
         b.conversation.lastMessageAt.localeCompare(a.conversation.lastMessageAt)
@@ -465,6 +517,39 @@ export const createDeviceConversationService = ({
         // 실패해도 받은 메시지는 그대로 보이고, 사용자가 직접 답장을 쓸 수 있음
         return { ...analysis, status: "failed" };
       }
+    },
+
+    summarizePending({ max = AUTO_SUMMARY_MAX } = {}) {
+      if (summarizing) return summarizing;
+      summarizing = (async (): Promise<AutoSummaryResult> => {
+        const keys = await pendingKeys();
+        const result: AutoSummaryResult = { sent: 0, failed: 0, remaining: 0 };
+        let index = 0;
+        // 한 번에 하나씩 (서버 한도·기기 부담). 실패한 대화방은 다음 차례에 다시
+        for (; index < Math.min(keys.length, max); index++) {
+          try {
+            await aiReplyFor(keys[index]);
+            result.sent += 1;
+          } catch (error) {
+            const code = getErrorCode(error);
+            if (code === AI_ERROR_CODE.rateLimited) {
+              result.stoppedBy = "rateLimited";
+              break;
+            }
+            if (code === NETWORK_ERROR) {
+              result.stoppedBy = "offline";
+              break;
+            }
+            result.failed += 1;
+          }
+        }
+        result.remaining = keys.length - index;
+        if (result.sent > 0) notifyAiSaved();
+        return result;
+      })().finally(() => {
+        summarizing = null;
+      });
+      return summarizing;
     },
 
     async getReplyCandidates(key, { tone, stance }) {
