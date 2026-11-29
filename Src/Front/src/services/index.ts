@@ -7,7 +7,12 @@ import { createHttpAuthService } from "./auth/httpAuthService";
 import { createTokenStore } from "./auth/tokenStore";
 import { API_CONFIG, AUTH_FEATURES } from "./config";
 import { createHttpClient } from "./http/httpClient";
-import { Linking, PermissionsAndroid, Platform, type Permission } from "react-native";
+import {
+  Linking,
+  PermissionsAndroid,
+  Platform,
+  type Permission,
+} from "react-native";
 import {
   createDeviceContactsService,
   createMockContactsService,
@@ -28,6 +33,9 @@ import {
   createMockPermissionService,
   type MockPermissionScenario,
 } from "./permission/mockPermissionService";
+import { createCalendarService } from "./calendar/CalendarService";
+import type { ConversationDetail } from "./conversation/types";
+import type { FriendSummary } from "./friend/FriendService";
 import { createKeychainStorage } from "./storage/keychainStorage";
 import { createSecureKeyValueStorage } from "./storage/secureKeyValueStorage";
 import { createUserScopedStorage } from "./storage/userScopedStorage";
@@ -47,6 +55,12 @@ import {
   createMockCollectionService,
 } from "./collection/CollectionService";
 import Messenger, { isMessengerAvailable } from "@native/Messenger";
+import Reminders, { isRemindersAvailable } from "@native/Reminders";
+import {
+  createDeviceReminderService,
+  createMockReminderService,
+} from "./reminder/ReminderService";
+import { parseConversationKey } from "./conversation/deviceConversationService";
 
 // 서비스 교체 지점
 // API·네이티브 모듈이 준비되면 여기서 mock 대신 실제 구현을 넣으면 됨. 화면 코드는 바꿀 필요 없음
@@ -132,6 +146,24 @@ const ai = httpClient
 // AI 답장 결과는 사용자별 저장소에 (#48)
 const aiReplies = createKeyValueAiReplyStore(userStorage);
 
+// 나중에 답하기 알림 예약 (Kotlin Reminders 모듈, #91). 네이티브 모듈이 없으면(Jest) mock
+const isDeviceConversationKey = (id: string) => {
+  try {
+    parseConversationKey(id);
+    return true;
+  } catch {
+    return false;
+  }
+};
+const reminders = isRemindersAvailable()
+  ? createDeviceReminderService(
+      Reminders,
+      // 앱 알림 권한은 온보딩 06-1과 같은 permission 서비스로 (#88·#91)
+      permission,
+      isDeviceConversationKey
+    )
+  : createMockReminderService();
+
 const conversation =
   USE_DEVICE_CONVERSATIONS && isNotificationStoreAvailable()
     ? createDeviceConversationService({
@@ -146,6 +178,7 @@ const conversation =
           ...(await friends.getMaskNames().catch(() => [])),
         ],
         // 친구 연결·관계·별/하트·분석 끈 계정은 friendLinks(services.friends.getLinks, #79 #86 리뷰)로 읽음
+        reminders,
       })
     : // 빈 상태·오류 확인: createMockConversationService({ empty: true }) / ({ failList: true })
       createMockConversationService();
@@ -185,7 +218,18 @@ export const services = {
   messenger: isMessengerAvailable()
     ? createDeviceMessengerService(Messenger)
     : createMockMessengerService(),
+  reminders,
   friends,
+  // 07 캘린더 일정 (#80): 사용자별 암호화 저장소에 저장 (백엔드에 일정 API 없음) + 친구 생일
+  // 친구·연락은 부를 때 services에서 찾음 (테스트·개발 옵션으로 바꿔 끼워도 같이 따라감)
+  calendar: createCalendarService({
+    storage: userStorage,
+    friends: { list: (): Promise<FriendSummary[]> => services.friends.list() },
+    conversation: {
+      get: (id: string): Promise<ConversationDetail> =>
+        services.conversation.get(id),
+    },
+  }),
   // C09 알림 센터 (#61): 연락·친구 정보로 만든 알림 + 읽음 기록(사용자별 저장소)
   notifications: createNotificationService({
     conversation,
@@ -239,4 +283,9 @@ export * from "./ai/AiReplyService";
 export * from "./ai/AiReplyStore";
 export * from "./ai/classifyMessage";
 export * from "./ai/requestAiReply";
+export * from "./calendar/types";
+export * from "./calendar/CalendarService";
+export { eventKindOf, findEventsInMessages } from "./calendar/findEvents";
 export * from "./ai/maskNames";
+export * from "./reminder/ReminderService";
+export * from "./reminder/reminderLaunch";

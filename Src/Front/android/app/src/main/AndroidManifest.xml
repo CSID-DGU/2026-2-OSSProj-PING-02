@@ -5,8 +5,10 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- 온보딩 08·09 연락처로 친구 고르기 (#70). 이름·전화번호만 읽고 기기 밖으로 보내지 않음 -->
     <uses-permission android:name="android.permission.READ_CONTACTS" />
-    <!-- 06 앱 알림 (#88): Android 13부터 시스템 팝업으로 묻는 권한 -->
+    <!-- 06 앱 알림(#88) · 나중에 답하기 알림(#91). Android 13+는 시스템 팝업으로 물음 (온보딩 06-1, 거절했으면 처음 미룰 때 한 번 더) -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- 폰을 다시 켜면 나중에 답하기 알림 예약을 다시 걸기 위함 (#91) -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
     <!-- 알림 저장 대상 앱을 고를 때 런처 앱 목록과 앱 이름을 읽기 위함 (Android 11+ 패키지 가시성) -->
     <queries>
@@ -52,5 +54,15 @@
             <action android:name="android.service.notification.NotificationListenerService" />
         </intent-filter>
       </service>
+
+      <!-- 나중에 답하기 알림 띄우기 + 재부팅·앱 업데이트 뒤 예약 다시 걸기 (#91). 시스템 방송만 받음 -->
+      <receiver
+        android:name=".reminder.ReminderReceiver"
+        android:exported="false">
+        <intent-filter>
+            <action android:name="android.intent.action.BOOT_COMPLETED" />
+            <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+        </intent-filter>
+      </receiver>
     </application>
 </manifest>

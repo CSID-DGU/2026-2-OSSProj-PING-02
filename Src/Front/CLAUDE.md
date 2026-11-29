@@ -106,6 +106,15 @@
 - AI 마스킹 이름 (#88): 사용자 본인(`services.maskNames`) + 친구 이름(`services.friends.getMaskNames`: 친구·NEW 이름, 계정 이름, 인스타 아이디, 성 뺀 이름) + 그 대화방 이름 + 보낸 사람 이름(성 뺀 이름 포함). 기관·번호 발신자 이름은 요약에 필요해 가리지 않음. 전화번호는 마스킹 모듈이 가림. 모든 AI 요청은 `requestAiReply`를 거침
 - **친구 (실제, feat/real-friends)**: 실기기에서 `services.friends`는 `deviceFriendService` (예시 친구 mock은 Jest·네이티브 모듈이 없을 때만). 1:1 대화를 보낸 사람(단톡·기관·번호 발신자 제외)은 NEW로, 온보딩 09에서 고른 연락처는 친구 + 문자 계정(전화번호)으로 만들어 `userStorage`의 `malssiat.friends` 한 칸에 저장. 계정 id = "앱:보낸 사람 id"(문자 `tel:번호`(+82 → 0), 인스타 `ig:id`, 카카오톡은 사람 id가 없어 `name:이름`). 한 번 가져온 연락처는 다시 가져오지 않고, 지운 NEW는 그 뒤에 새 메시지가 와야 다시 생김. 기기 대화의 1:1 `personId`는 친구 서비스로 채움(연락 상세 "친구 정보 보기"). 친구 화면에서 연락 분석을 끈 계정(#88 C8)은 1:1이면 대화방 분석(답장 필요·태그·요약)과 AI 요청(답장 후보·긴 메시지 요약 → `ANALYSIS_OFF` 오류)을 하지 않고, 단톡이면 그 사람 메시지만 분석·AI 본문에서 뺌. 메시지는 그대로 보임 연락처 가져오기는 `OnboardingProvider`가 `friends`를 저장·불러올 때(`syncFriends`)
 - 연락 mock (`services/conversation`): 목록 `{ empty: true }` / `{ failList: true }`, 메신저 `createMockMessengerService({ directReplyIds, failSend })`. 바로 답장 가능한 대화는 `mockConversationData.ts`의 `DIRECT_REPLY_IDS` (하늘·대학교 친구들은 불가)
+- **바로 답장 (#91)**: 알림 리스너가 대화방별로 알림의 답장 동작(자유 입력 RemoteInput, "답장" 의미 표시 우선, 없으면 워치용 동작)을 메모리에 보관(`ReplyActions`, `ConversationIntents`와 같은 키). 알림이 사라지면(`onNotificationRemoved`)·새 알림에 답장 동작이 없으면 지움 → `canReplyDirectly`는 그 대화방 알림이 남아 있을 때만 true. `sendReply`는 확인 팝업에서 누를 때만, 실패는 `REPLY_UNAVAILABLE`(알림 사라짐)/`SEND_FAILED`. 보낸 글자는 로그에 남기지 않음
+- **내가 보낸 메시지 `from_me` (#91, 알림 DB v7)**: MessagingStyle에서 person이 없거나 본인(key·uri 같음)이면 from_me(보낸 사람 내 이름, senderId 없음). 내 이름과 같은 값은 대화방 이름으로 안 씀. 인스타 1:1 이름은 바로가기 이름 → 나 아닌 최근 보낸 사람 (conversationTitle·"내아이디: 상대" 제목은 안 씀). JS: 내 메시지 `accountId: null`, 내 마지막 메시지까지는 답장한 것으로 보고 분석, AI에는 보낸 사람 "나"
+  - v7 마이그레이션이 예전 인스타 1:1 행을 추정해서 정리(팀 결정): sender_id 빈 행 = 나, 방 이름이 비었거나 내 아이디거나 "내아이디: 상대"면 나 아닌 최근 보낸 사람으로. MessagingStyle이 아닌 예전 인스타 행은 나로 잘못 표시될 수 있음
+- **카카오톡 잘린 메시지 (#91, 팀 확정)**: 실기기 샘플에서 원래 104자보다 긴 메시지가 알림에 끝 표시·전용 키 없이 104자로 옴 → `isTruncatedInNotification`: 카카오톡 글자 메시지(내 메시지·안내 문구 제외)가 100자 이상이거나 끝이 "…"(한 글자)면 잘림. 기기 서비스가 `truncated`·`listTruncated`를 채우고, D04 붙여넣기로 보완한 메시지 id는 대화 상태 `resolvedTruncated`(최근 500개)에 저장. 판별은 JS에서만(알림 DB 형식 그대로)
+- **나중에 답하기 알림 (#91, 팀 확정)**: `services.reminders`(Kotlin `Reminders` 모듈, Jest는 mock)를 `deviceConversationService`가 부름 — 미루면 예약, 답장함·확인함·미룬 것 취소·날짜 없이 보관이면 지움(실패해도 미루기 저장은 그대로)
+  - 예약 목록(`ReminderStore`, SharedPreferences)에는 **대화 키·시각만** (이름 저장 금지). 이름은 알림을 띄울 때 암호화된 알림 DB에서 읽고, 못 읽으면 "다시 보기로 한 대화가 있어요". 잠금 화면은 publicVersion으로 이름 없는 문구
+  - 문구: 1:1 "{이름}님에게 답장해 볼까요?" / 단톡 "{방 이름}에 답장해 볼까요?" + "나중에 답하기로 한 대화예요. 오늘도 미뤄도 괜찮아요." (`TODO(Figma 문구 확인)`)
+  - `setAndAllowWhileIdle`(정확한 시각 권한 안 씀, 몇 분 늦을 수 있음), 재부팅·앱 업데이트 뒤 다시 예약. Android 13+ 앱 알림 권한은 `services.permission`으로: 꺼져 있으면(denied) 처음 미룰 때 시스템 팝업, 다시 묻지 않음(blocked)이면 안 물음(거절해도 저장)
+  - 알림을 누르면 `malssiat://reminder?conversationId=…` → `reminderLaunch`(App에서 받아 둠) → 메인 탭이 열리면 `useReminderLaunch`가 연락 탭 안 D03으로, 대화가 없으면 연락 목록
 - **기기 저장소 (앱을 껐다 켜도 남음)**: `services.storage`는 keychain 암호화 저장소(`storage/secureKeyValueStorage.ts`, 키마다 한 칸, 모드별 `malssiat.kv.mock|http.<키>`). 새 패키지·네이티브 빌드 없음
   - 온보딩 진행 상황·선택 값(연동 앱·받을 알림·친구·AI 메모리): `services.storage`에 사용자 id를 붙인 키 (`OnboardingProvider`)
   - 연락 상태(답장함·확인함·나중에 답하기)·AI 답장 결과: `services.userStorage`(사용자별로 나눔). `SessionProvider`가 세션을 바꿀 때 `setUserId`로 사용자를 지정, 로그인 전·로그아웃 뒤에는 읽어도 없고 쓰기는 버림
@@ -166,20 +175,27 @@
 - 09 연락처 검색창
 
 네이티브·API 연결
-- 권한(앱 알림)·바로 답장: Kotlin 모듈로 교체 (클립보드·메신저 열기는 #69, 연락처·연락처 권한은 #70, 알림 접근·수집 앱 목록은 #83에서 구현. 모델 다운로드·배터리 최적화는 #59에서 온보딩에서 뺌)
-- 연락: `MessengerService`의 `canReplyDirectly`·`sendReply`(바로 답장, 정책 확인 후), 11 다시 볼 때 로컬 알림 예약, 잘린 메시지 클립보드 읽기·공유 인텐트
+- 권한·연락처: Kotlin 모듈로 교체 (클립보드 읽기·바로 답장·나중에 답하기 알림은 #91 완료)
+- 연락: 공유 인텐트, 카카오톡 잘린 메시지 기준 길이를 99·100·101·150자 샘플로 다시 맞추기 (`KAKAO_TRUNCATED_MIN_LENGTH` TODO), 다른 앱 잘림 판별(샘플 없음)
+- 나중에 답하기 알림 아이콘: 흰색 단색 알림 아이콘 에셋 필요 (지금은 앱 아이콘, `ReminderReceiver` TODO(에셋))
 - 친구: `services.friends`(`FriendService`)를 기기 안 암호화 DB의 person·account로 교체, 15 첫마디 후보는 가린 메모로 외부 AI
-- 저장소: 온보딩 진행 상황·AI 답장 결과는 AsyncStorage/암호화 저장소(지금 메모리 `services.storage`), 친구 목록은 기기 안 암호화 DB (로그인 토큰은 keychain 완료)
+- 저장소: 친구 목록·대화 상태가 커지면 기기 안 암호화 DB로 (로그인 토큰·온보딩·연락 상태·AI 답장은 keychain 완료)
 
 ## 다음 작업
 
-- 진행: **실기기에서 실제로 동작 (#88)** `feat/real-friends` (worktree `C:\dev\ping-real`, `feat/#79-friends` 기준, `node_modules`는 ping-friends 것을 junction으로 연결). 끝난 것: 실제 친구 서비스(A1)·연락 1:1 ↔ 친구 연결(C2)·AI 마스킹에 친구 이름(C3)·앱 알림 권한 POST_NOTIFICATIONS(A3)·친구 분석 끄기(C8). 내일: ① C8 분석을 끈 친구의 답장 화면 안내 — Notice "이 친구는 연락 분석을 꺼 두었어요" + 직접 쓰기 안내 (지금은 공통 오류 "답장 후보를 준비하지 못했어요", 오류 코드 `ANALYSIS_OFF`) ② #77 머지 뒤: C5 연락 상세 프로필 ✏️ → 친구 상세, C1 연락 관계·별/하트·관계 설명을 친구 정보로 합치기, C4 같은 사람의 여러 메신저 대화를 한 줄로. 네이티브 필요(만들지 않음): 친구 빨간 점 "안 읽음"(알림 DB 읽음 표시), 원문 "최근 자동 삭제 날짜"(삭제 기록), 카카오톡 같은 이름 구분. 11-29 #86 머지 후 origin/main merge(merge로, rebase 아님): 분석 끈 1:1 AI 막기(`ANALYSIS_OFF`)·단톡 AI 요청에서 분석 끈 친구 메시지 빼기 들어 있음, 자동 요약(#96)도 끈 친구 메시지만 있는 단톡은 보내지 않음
-  - **#91 머지 후 main merge 때 할 일: 앱 알림 권한(`POST_NOTIFICATIONS`) 합치기** (11-29 확인, #91은 처음 미룰 때 `ReminderService.ensurePermission`이 `PermissionsAndroid`로 직접, #88은 온보딩 06-1에서 `devicePermissionService`로 물음)
-    1. manifest: `POST_NOTIFICATIONS` 한 줄만 (두 쪽이 같은 자리에 주석만 달라 충돌남, 주석 합침 "06 앱 알림(#88) · 나중에 답하기 알림(#91)"). #91의 `RECEIVE_BOOT_COMPLETED`·`ReminderReceiver`는 그대로
-    2. 권한 묻기는 `services.permission`(#88 `devicePermissionService`) 하나로: `createDeviceReminderService`에 `PermissionsAndroid` 대신 permission 서비스를 넘기고, `ensurePermission`은 `postNotifications`가 `"denied"`일 때만 `request`, `"blocked"`·`"granted"`면 묻지 않음. SDK 33 미만은 #88 `sdkVersion` 처리를 써서 `needsRuntimePermission` 삭제 ("다시 묻지 않음" 상태를 한 곳에서만 기억)
-    3. 상수 `POST_NOTIFICATIONS`는 `devicePermissionService.ts` 하나만 (#91 `ReminderService.ts`·`reminder.test` import 바꾸기), `ReminderService`의 "온보딩 06-1은 아직 mock이라 여기서 따로 물어봄" 주석 고치기
-    - 팀 결정 "다시 묻기": 온보딩 06-1에서 거절(`denied`)했으면 처음 미룰 때 한 번 더 물음, `blocked`(다시 묻지 않음)면 묻지 않음
-- 머지됨: **06 친구 최종 시안 반영** `feat/#79-friends` → PR #86
+- 진행: **실기기에서 실제로 동작 (#88)** `feat/real-friends` (worktree `C:\dev\ping-real`, `feat/#79-friends` 기준, `node_modules`는 ping-friends 것을 junction으로 연결). 끝난 것: 실제 친구 서비스(A1)·연락 1:1 ↔ 친구 연결(C2)·AI 마스킹에 친구 이름(C3)·앱 알림 권한 POST_NOTIFICATIONS(A3)·친구 분석 끄기(C8). 내일: ① C8 분석을 끈 친구의 답장 화면 안내 — Notice "이 친구는 연락 분석을 꺼 두었어요" + 직접 쓰기 안내 (지금은 공통 오류 "답장 후보를 준비하지 못했어요", 오류 코드 `ANALYSIS_OFF`) ② #77 머지 뒤: C5 연락 상세 프로필 ✏️ → 친구 상세, C1 연락 관계·별/하트·관계 설명을 친구 정보로 합치기, C4 같은 사람의 여러 메신저 대화를 한 줄로. 네이티브 필요(만들지 않음): 친구 빨간 점 "안 읽음"(알림 DB 읽음 표시), 원문 "최근 자동 삭제 날짜"(삭제 기록), 카카오톡 같은 이름 구분. 11-29 #86 머지 후 origin/main merge(merge로, rebase 아님): 분석 끈 1:1 AI 막기(`ANALYSIS_OFF`)·단톡 AI 요청에서 분석 끈 친구 메시지 빼기 들어 있음, 자동 요약(#96)도 끈 친구 메시지만 있는 단톡은 보내지 않음. 11-29 #91·#92 머지 후 origin/main merge: 앱 알림 권한을 permission 서비스 하나로 합침 (아래)
+  - **앱 알림 권한(`POST_NOTIFICATIONS`) 합침 (#88·#91, 팀 결정 "다시 묻기")**: manifest는 한 줄. 온보딩 06-1과 나중에 답하기(`ReminderService`)가 모두 `services.permission`(`devicePermissionService`)으로 물음 → "다시 묻지 않음"(blocked)을 한 곳에서 기억. 처음 미룰 때 `denied`(온보딩에서 거절 포함)면 한 번 더 팝업, `blocked`·`granted`면 묻지 않음, Android 12 이하는 granted. 상수 `POST_NOTIFICATIONS`는 `devicePermissionService.ts`에만
+- 머지됨: **07 캘린더** `feat/#80-calendar` (PR #92, worktree `C:\dev\ping-calendar`, 시안 `docs/figma/calendar`). F01 월 화면·F02 일정 상세(수정·삭제)·F03 새 일정 추가·인원 설정 시트, 홈 다가오는 일정, **05 연락 D03 관련 일정 탭**(`ConversationSchedule`: 새 일정 발견 카드 → 채운 새 일정 추가 시트/무시, 다가오는·지난(연도별) 일정 + 연결된 친구 생일, 카드는 탭 안 일정 상세, "+ 일정 추가"는 그 사람을 인원으로·인원은 한 줄 요약) 완료. 남은 것: 머지
+  - 데이터(팀 확정): 백엔드에 일정 API가 없어 `services.calendar`가 사용자별 암호화 저장소(`userStorage`)에 저장. 친구 생일은 `services.friends`의 생일로 만든 읽기 전용 일정(연도가 없어 "생일"만, #79가 실제 데이터가 되면 따라감). 새 일정 발견은 `findEventsInMessages`(기기 안 규칙, `TODO(AI 일정)`: AI 응답에 일정이 생기면 이 함수만 교체)
+  - 점 색 토큰 `eventOccasion` #295CB8 · `eventBirthday` #E2425C · `eventOther` = brandSprout (팀 확정). 직접 추가한 일정 종류는 제목 낱말로(`eventKindOf`)
+  - core 변경(PR에 적기): `Calendar` size="month"·marks, 아이콘 `PlusIcon` (`AvatarDefaultIcon`·`SearchIcon`·`CloseIcon`은 #86에 같은 정의가 들어가 main 것을 씀), 색 토큰 3개
+  - #77 머지 뒤 맞춘 것: F01 앱바 구분선 없음·흰 바탕, F02 앱바 가운데 제목, F02 "답장 보내기" → `ConversationDetail` `startReply`로 답장하기 바로 시작, 인원 설정 "!"(`isMustCare`)
+  - Figma와 다르게 간 부분(PR에 적기): 탭 첫 화면 뒤로가기 화살표 없음, + 버튼을 일정이 있는 날에도 보여 줌, "일정 삭제" 텍스트 버튼 + 확인 팝업, 생일 일정 "22살 생일" 대신 "생일"
+
+- 머지됨: **#91 실기기 네이티브 기능** (PR #98) `feat/#91-native` (worktree `C:\dev\ping-native`, #77 위, push 완료 560632c). 끝난 것: 클립보드 읽기·바로 답장·나중에 답하기 알림·카톡 잘린 메시지 판별·인스타 from_me(알림 DB v7). 11-29 origin/main(#85·#94·#96·#97, #86) merge 완료: D04 잘린 메시지 목록도 분석 끈 친구 계정의 1:1은 빼고 친구 정보(관계·별)를 씀(#86 mock과 같게), #97 `updateState`(바뀐 게 없으면 안 씀)를 그대로 쓰고, #96 자동 요약은 마지막이 내 메시지(from_me)인 대화도 보내지 않음. PR 본문은 써 둠 → main 기준으로 올리기. 남은 것: 실기기 확인(PR 본문 목록), 카톡 기준 길이 99·100·101·150자 샘플로 다시 맞추기
+- 머지됨: **06 친구 최종 시안 반영** `feat/#79-friends` → PR #86 (분석 끈 1:1을 원문 ">"로 열 때 AI 요약 막기·단톡에서 분석 끈 친구 메시지 빼기는 real-friends PR에서)
+- 머지됨: **온보딩 07~09 연락처** (PR #87) `feat/#59-onboarding-contacts` (worktree `C:\dev\ping-59`). 07 연락처 책 그림·08 불러오는 중(막대가 천천히 차다가 다 받으면 꽉 채우고 09, 실패하면 이 화면에 Notice + 다시 불러오기, 실패 때만 화살표)·09 친구 선택(검색은 목록만 거름, 전체 선택은 전체 기준, 0명이면 저장 비활성 + 아래 건너뛰기, 연락처가 없으면 예전 안내 유지). 아이콘(`SearchIcon`·`AvatarDefaultIcon` 등 6개)·`FriendAvatar`는 #79와 같은 코드. 남은 것: 실기기 APK로 시안 비교
+- 머지됨: **온보딩 최종 시안 반영 + AI 모델·배터리 단계 제거** `feat/#59-onboarding` (PR #76, squash). 03·04·05·06·06-1·10·11·11-1·12. 11은 공통 `TextArea`(core/ui/field) 사용, 칩은 여러 개 선택 + "직접 입력"을 고르면 입력칸, 비어 있으면 저장하기도 11-1 시트
 - **2026-11-29 상태 (내일 이어서)**
   - **push 대기 (로컬 커밋만)**: `feat/#77-contact`는 #85로 머지됨, `feat/real-friends`는 origin/main merge 후 push함. `feat/#59-onboarding-contacts`는 push 완료(8a601fd, PR #87)
   - **PR용 스크린샷 완료** (실기기 갤럭시 S24, mock 데이터, gitignore): `docs/figma/screenshots/85-contact`(8) · `86-friends`(5) · `87-onboarding`(3) · `80-calendar`(4). 캘린더 F02는 친구 생일(읽기 전용) 화면, F03은 빈 폼(adb로 한글 입력 불가)
@@ -191,7 +207,7 @@
 
 
 - 진행: **05 연락 최종 시안 반영** `feat/#77-contact` (시안 `docs/figma/contact`). 끝난 것: D01 목록·D02 분석 대화방 관리·D03 상세(최근 연락·관계·관련 일정 빈 상태)·답장 단계·D05 단체방, 아이콘 교체. D01·D02·D03 에뮬레이터 비교 완료. 연락 본문 바탕 흰색(`TabScreen`·`FooterLayout` `background="surface"`), 나중에 답하기 시트(`DeferSheet`, ReplyDefer 삭제)·보내기 팝업 완료, D04 긴 메시지 보완 완료 (시트·팝업·D04 에뮬레이터 비교는 06 작업이 끝난 뒤, 사용자가 알려 줌). "친구 정보 보기"·"미뤄두기 그만하기"는 삭제(팀 확정)
-  - D04(팀 확정): D01 안내·홈 빠른 기능 → 모든 대화의 잘린 메시지를 시작 화면부터 / D03 안내 → 그 대화만 2단계부터. 씨앗(`SeedProgress`, seed-gray·seed-color, 1x는 2x 복사)은 지금 보완하는 건까지 색, 많으면 줄바꿈. "붙여넣기"는 `services.messenger.readClipboard`(mock, `TODO(네이티브)`), 확인 완료 → `listTruncated`/`summarizePasted(…, messageId)`로 보완 표시 → 다음 건, 끝나면 토스트 + 돌아감. 없으면 안내 상자. "{앱} 열어서 복사하기"는 #72 기능이라 작은 텍스트 버튼으로 유지. 글자: 제목 titleSubsection, 설명 bodyCompact, 카드 이름 titleSection, 본문 captionDense, 시간 captionHero (`SummaryBlock` variant="message")
+  - D04(팀 확정): D01 안내·홈 빠른 기능 → 모든 대화의 잘린 메시지를 시작 화면부터 / D03 안내 → 그 대화만 2단계부터. 씨앗(`SeedProgress`, seed-gray·seed-color, 1x는 2x 복사)은 지금 보완하는 건까지 색, 많으면 줄바꿈. "붙여넣기"는 `services.messenger.readClipboard`(#91: Kotlin `MessengerModule.readText`, 글자 항목만·HTML은 보이는 글자, 읽기 실패는 `PASTE_FAILED`), 확인 완료 → `listTruncated`/`summarizePasted(…, messageId)`로 보완 표시 → 다음 건, 끝나면 토스트 + 돌아감. 없으면 안내 상자. "{앱} 열어서 복사하기"는 #72 기능이라 작은 텍스트 버튼으로 유지. 글자: 제목 titleSubsection, 설명 bodyCompact, 카드 이름 titleSection, 본문 captionDense, 시간 captionHero (`SummaryBlock` variant="message")
   - mock 잘린 메시지 5건: 민지·서연 선배·상담센터·하늘·대학교 친구들(첫 메시지). 클립보드 mock은 `createMockMessengerService({ clipboard })`
   - 나중에 답하기(팀 확정): 칩 오늘 저녁(오후 6시, 지나면 못 고름)·내일(기본)·3일 뒤·1주일 뒤(오전 9시), 버튼 "{칩} 다시 알려주기", 토스트 "오늘/내일/11월 30일 오전 9시에 다시 알려드릴게요"(직접 선택은 항상 날짜), 저장 후 상세에 남음. 직접 선택에서 취소·뒤로가기면 첫 시트로
   - 보내기 팝업(팀 확정): `canReplyDirectly`면 "…바로 보내볼까요?"+바로 보내기 → 토스트 "답장을 보냈어요"+목록 / 실패 토스트 "보내지 못했어요. 복사해서 메신저에서 보내 주세요" (바로 보내기 팝업은 예전 시안 그대로). 아니면 누를 때 복사 → `SendMessengerDialog`(아래). 닫기는 그대로. 토스트 문구는 `TODO(Figma 문구 확인)`
@@ -203,7 +219,6 @@
   - core 변경(PR에 적기): `UnderlineTabs` 글자 labelTab·칸 32+hitSlop, `ChoiceGroup` shape="pill"(글자 labelChip)·항목별 `disabled`, `DateTimeSheet` 시간 칩 pill·`minDateTime`(지난 시간 막기), `FooterLayout` background, `TextArea` typo, `TabScreen` onBack·divider·background, 토큰 labelNotice·labelMenu·titleProfile·bodyReply·labelChip·captionRelaxed, 아이콘 10개(Avatar·WarningBadge·SettingsSmall·Filter·Edit·Phone·Birthday·Copy·CalendarSmall·Close — Close는 #79·#80과 같은 정의), `Checkbox` `accessibilityRole`("radio"면 selected로 알림)
   - Figma와 다르게 간 부분(PR에 적기): D02 버튼 영역 흰 바탕(시안은 목록이 비침, 글자가 겹쳐 읽기 힘듦), D04 "{앱} 열어서 복사하기" 작은 텍스트 버튼(#72 대화방 바로 열기), D04 씨앗 1x 파일은 2x를 그대로 씀, 관계 메뉴 항목 높이 31(48dp 미만, 시안 우선), 직접 쓰기 시작 화면의 "나중에 답하기" 텍스트 버튼, "친구 정보 보기" 텍스트 버튼 유지, 보내기 팝업 메신저는 하나만 고름(시안은 체크 두 개가 켜진 모양 · 스크린리더는 라디오, `Checkbox` 간격 10은 공통 그대로·시안 8), 입장 설명 고정 문구(`TODO(디자이너 문구 확인)`), 로고 1x 파일은 2x를 그대로 씀
 
-- 진행: **온보딩 최종 시안 반영 + AI 모델·배터리 단계 제거** `feat/#59-onboarding`. 끝난 것: 모델·배터리 제거, 03·04·05·06·06-1·10·11·11-1·12 (에뮬레이터 360×800dp로 시안과 비교). 남은 것: 07(아이콘)·08·09는 민재 #73 머지 후 + 에셋(연락처 책 PNG·아바타·돋보기 SVG)과 함께. 11은 공통 `TextArea`(core/ui/field, #59 추가) 사용, 칩은 여러 개 선택 + "직접 입력"을 고르면 입력칸, 비어 있으면 저장하기도 11-1 시트
 - 진행: **공통 컴포넌트 + 탭 안 스택** `feat/#44-common` (시안: Figma "05 연락 Screens", "06 친구 Screens"). 다음은 새 컴포넌트로 연락·친구 새 시안 화면 반영
 - 대기: `feat/#45-real-server` (서버 확인 대기, 건드리지 않음)
 
