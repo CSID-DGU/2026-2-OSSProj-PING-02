@@ -35,6 +35,8 @@ const AiMemory = () => {
   const [avoid, setAvoid] = useState(data.memory.avoid);
   const [topics, setTopics] = useState<AvoidTopic[]>(data.memory.avoidTopics);
   const [custom, setCustom] = useState(!!data.memory.avoid.trim());
+  // 사용자가 "직접 입력"을 켤 때만 포커스 (저장된 내용으로 화면을 열 때는 키보드를 띄우지 않음)
+  const [focusCustom, setFocusCustom] = useState(false);
   const [skipOpen, setSkipOpen] = useState(false);
   const [saving, setSaving] = useState(false);
 
@@ -46,7 +48,10 @@ const AiMemory = () => {
 
   const toggleChip = (chip: Chip) => {
     if (chip === CUSTOM) {
-      setCustom((prev) => !prev);
+      const next = !custom;
+      setCustom(next);
+      // 켜면 나타난 입력칸에 바로 포커스 + 키보드 (빈 입력칸은 거의 보이지 않아 안 열린 것처럼 보였음, 실기기 버그)
+      setFocusCustom(next);
       return;
     }
     setTopics((prev) =>
@@ -139,6 +144,8 @@ const AiMemory = () => {
             maxLength={MEMORY_MAX_LENGTH}
             minHeight={167}
             showInput={custom}
+            // 입력칸은 켤 때 새로 그려지므로 autoFocus가 그때 한 번 적용됨 (placeholder는 시안에 없어 넣지 않음)
+            autoFocus={focusCustom}
             accessibilityLabel="먼저 꺼내지 않을 이야기 직접 입력"
           >
             <s.Chips>
