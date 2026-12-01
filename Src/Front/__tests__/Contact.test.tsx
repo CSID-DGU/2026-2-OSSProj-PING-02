@@ -1,3 +1,4 @@
+import { WarningBadgeIcon } from "../src/core/ui/icon";
 import { MOCK_DEMO_ACCOUNT } from "../src/services/auth/mockAuthService";
 import { createMockFriendService } from "../src/services/friend/mockFriendService";
 import {
@@ -733,7 +734,7 @@ describe("05 연락 D03 상세·답장", () => {
 describe("05 연락 D01 목록·D02 분석 대화방 관리", () => {
   beforeEach(() => seed());
 
-  test("꼭 챙길 연락 탭은 별 친구·직장·경조사만, 이름 앞에 꼭 챙길 연락 표시", async () => {
+  test("꼭 챙길 연락 탭은 별 친구·직장·경조사만, 이름 앞 \"!\"는 잘린 장문이 남은 대화에만 (#154)", async () => {
     const root = await openContacts();
     expect(rowNames(root)).toContain("하늘");
     const label = (name: string) =>
@@ -743,8 +744,22 @@ describe("05 연락 D01 목록·D02 분석 대화방 관리", () => {
           n.props.accessibilityHint === "눌러서 자세히 봐요" &&
           String(n.props.accessibilityLabel).startsWith(`${name}, `)
       ).props.accessibilityLabel as string;
-    expect(label("민지")).toContain("꼭 챙길 연락");
-    expect(label("하늘")).not.toContain("꼭 챙길 연락");
+    // "!"(장문 인식 실패)는 잘린 메시지가 남은 대화만: 하늘은 꼭 챙길 연락이 아니어도 있고, 예린(직장)은 꼭 챙길 연락이어도 없음
+    expect(label("하늘")).toContain("인식에 실패한 장문 메시지가 있어요");
+    expect(label("민지")).toContain("인식에 실패한 장문 메시지가 있어요");
+    expect(label("예린")).not.toContain("인식에 실패한 장문 메시지가 있어요");
+    expect(label("예린")).not.toContain("꼭 챙길 연락");
+    const hasMark = (name: string) =>
+      root
+        .find(
+          n =>
+            typeof n.type === "string" &&
+            n.props.accessibilityHint === "눌러서 자세히 봐요" &&
+            String(n.props.accessibilityLabel).startsWith(`${name}, `)
+        )
+        .findAll(n => n.type === WarningBadgeIcon).length > 0;
+    expect(hasMark("하늘")).toBe(true);
+    expect(hasMark("예린")).toBe(false);
     await pressByRole(root, "tab", "꼭 챙길 연락");
     await waitUntil(() => !rowNames(root).includes("하늘"), "꼭 챙길 연락만");
     // 관계·별/하트는 친구 정보 기준 (#86 리뷰): 민지 친구♥, 예린 직장★ / 김서연 선배는 경조사, 운영진 방은 단톡 관계(직장)
