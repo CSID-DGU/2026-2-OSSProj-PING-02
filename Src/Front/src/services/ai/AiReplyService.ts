@@ -11,12 +11,22 @@ import { classifyNeedsDecision } from "./classifyMessage";
 /** 보낸 사람과의 관계. 답장 말투를 정함 (친구 반말 / 윗사람 존댓말 / 기관 격식체) */
 export type Relation = "FRIEND" | "SUPERIOR" | "INSTITUTION";
 
+/** 대화방 종류 (#111). 보내지 않으면 서버가 1:1(DIRECT)로 봄 */
+export type AiConversationType = "DIRECT" | "GROUP";
+
 export interface AiReplyRequest {
-  /** 마스킹을 끝낸 메시지 (최대 AI_MAX_INPUT_CHARS자) */
+  /** 마스킹을 끝낸 메시지. 요약·답장의 대상 (최대 AI_MAX_INPUT_CHARS자) */
   text: string;
   relation: Relation;
   /** 선택. 앱이 결정 여부를 이미 정한 경우만. 보내지 않으면 AI가 판단함 */
   needsDecision?: boolean;
+  /**
+   * 선택. 마스킹을 끝낸 앞 대화(참고 메시지, #111). AI가 흐름을 이해하는 데만 쓰고 요약·답장하지 않음
+   * (최대 AI_MAX_CONTEXT_CHARS자). text와 같은 자리표시를 쓰도록 함께 가림
+   */
+  context?: string;
+  /** 선택. 단톡방이면 "GROUP" (#111) */
+  conversationType?: AiConversationType;
 }
 
 export type AiStance = "ACCEPT" | "HOLD" | "DECLINE";
@@ -78,8 +88,10 @@ export const parseAiReplyResponse = (body: unknown): AiReplyResponse | null => {
   return { summary, needsDecision, replies: parsed };
 };
 
-/** 서버 입력 길이 상한 (서버 AI_MAX_INPUT_CHARS 기본값과 맞춤) */
-export const AI_MAX_INPUT_CHARS = 1000;
+/** 서버 입력(text) 길이 상한 (서버 AI_MAX_INPUT_CHARS 기본값과 맞춤, #111에서 1000 → 2000) */
+export const AI_MAX_INPUT_CHARS = 2000;
+/** 서버 참고 메시지(context) 길이 상한 (서버 AI_MAX_CONTEXT_CHARS 기본값과 맞춤, #111) */
+export const AI_MAX_CONTEXT_CHARS = 500;
 
 // 서버 에러 코드 중 앱에서 분기하는 것 (명세 3장)
 export const AI_ERROR_CODE = {
