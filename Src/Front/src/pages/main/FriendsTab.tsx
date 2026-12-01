@@ -31,6 +31,8 @@ const FriendsTab = ({ title }: { title: string }) => {
         }
         onReply={() => navigation.navigate("Home", { screen: "contacts" })}
         onReachOut={() => navigation.navigate("FirstWordsPick")}
+        // 친구 0명: 설정 H03 연락처 불러오기 화면 (#125, 모든 탭 스택에 있어 친구 탭 안에서 열고 끝나면 돌아옴)
+        onImportContacts={() => navigation.navigate("SettingsContactsImport")}
       />
     </TabScreen>
   );

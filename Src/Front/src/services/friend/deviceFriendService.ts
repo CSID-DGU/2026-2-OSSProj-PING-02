@@ -70,6 +70,31 @@ export const normalizePhone = (phone: string) => {
   return digits.startsWith("82") && digits.length >= 11 ? `0${digits.slice(2)}` : digits;
 };
 
+// 보여 줄 전화번호 모양 ("01012345678" → "010-1234-5678", "0212345678" → "02-1234-5678")
+// 모르는 길이·모양은 숫자 그대로
+export const formatPhone = (digits: string) => {
+  if (/^02\d{7,8}$/.test(digits)) {
+    return `02-${digits.slice(2, -4)}-${digits.slice(-4)}`;
+  }
+  if (/^0\d{9,10}$/.test(digits)) {
+    return `${digits.slice(0, 3)}-${digits.slice(3, -4)}-${digits.slice(-4)}`;
+  }
+  return digits;
+};
+
+const SMS_TEL_PREFIX = "SMS:tel:";
+
+/**
+ * 친구의 전화번호 (#133): 연락처에서 온 번호(person.phone)가 없으면 문자 계정 id("SMS:tel:010…")의 번호.
+ * 문자 알림으로 생긴 NEW·문자 계정을 합치거나 연결한 친구도 번호가 보이게 (저장된 값은 그대로 둠)
+ */
+export const phoneOf = (person: Person, accounts: Account[]) => {
+  if (person.phone) return person.phone;
+  const sms = accounts.find(a => a.id.startsWith(SMS_TEL_PREFIX));
+  const digits = sms?.id.slice(SMS_TEL_PREFIX.length);
+  return digits ? formatPhone(digits) : undefined;
+};
+
 // 알림 메시지의 보낸 사람 id → 계정 id (문자 전화번호는 같은 모양으로 맞춤)
 export const accountIdOf = (app: MessengerApp, senderId: string) => {
   if (senderId.startsWith("tel:")) return `${app}:tel:${normalizePhone(senderId.slice(4))}`;
@@ -250,8 +275,10 @@ export const createDeviceFriendService = ({
       ...acts.map(a => a.at),
       ...mine.map(a => store.contacted[a.id]).filter((d): d is string => !!d),
     ].sort();
+    const phone = phoneOf(person, mine);
     return {
-      person: { ...person },
+      // 전화번호는 연락처 번호가 없으면 문자 계정 번호로 (#133, 목록·상세·D03·D06이 같은 값을 봄)
+      person: { ...person, ...(phone ? { phone } : {}) },
       accounts: mine.map(a => ({ ...a })),
       lastContactAt: dates.at(-1) ?? null,
       // 06 빨간 점: 답장이 필요한데 아직 답장(복사·보냄)하지 않았고 미뤄 두지도 않은 1:1 대화가 있음
