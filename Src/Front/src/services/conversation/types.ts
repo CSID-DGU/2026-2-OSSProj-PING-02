@@ -54,8 +54,6 @@ export interface Conversation {
   relation?: FriendRelation;
   favorite?: boolean;
   relationNote?: string;
-  // 친구(person)와 연결된 1:1: 친구 이름. 같은 친구의 여러 대화방을 한 줄로 묶을 때 제목으로 씀 (#115)
-  personName?: string;
 }
 
 // message: 알림으로 받은 메시지 (원문은 기기에만)
@@ -132,11 +130,11 @@ export interface ConversationSummary {
   analysis: Analysis;
   deferred?: DeferredReply;
   replied: boolean;
+  // 끝나지 않은 세션(#143)에 알림에서 잘린 상대 장문 메시지가 있음 → D01·D03 "인식에 실패한 장문 메시지가 있어요"
+  // (끝낸 세션의 장문, D04로 보완한 메시지는 빠짐)
+  hasTruncated: boolean;
   // 06 E03에서 상대 계정의 분석을 꺼서 빠진 1:1 (D02에서 체크 해제 + 누를 수 없게, #86 리뷰)
   accountAnalysisOff?: boolean;
-  // 같은 친구의 여러 1:1 대화방(메신저·계정)을 한 줄로 묶은 경우 그 대화방들 (최근 순, 자신 포함, #115).
-  // 대화방이 하나면 없음. 묶음은 화면 목록·알림 센터에서만 (mergeLinkedRooms), 서비스 list()는 대화방마다 한 줄
-  rooms?: ConversationSummary[];
 }
 
 // 05 연락 D04 긴 메시지 보완: 알림에서 잘린 메시지 하나
@@ -145,15 +143,26 @@ export interface TruncatedItem {
   message: Message;
 }
 
-// 한 대화방의 요약 (같은 친구의 대화방 묶음 rooms가 없는 것)
-export type RoomSummary = Omit<ConversationSummary, "rooms">;
+// 05 연락 D03 "최근 연락"의 세션 하나 (#143): AI가 한 번에 요약한 메시지 묶음(1시간 묶음 자동 요약 단위)
+// + 아직 요약 전인 새 메시지 묶음. 세션마다 요약 카드 하나와 답장하기(답장 추천 받기·나중에 답하기·이번에는 답장하지 않기)
+// 답장했거나 "이번에는 답장하지 않기"를 누른 세션은 끝난 것으로 보고 화면에서 뺌 (원문·요약 기록·친구 관계는 그대로)
+export interface ConversationSession {
+  // 세션 첫 메시지 시각(ms) 문자열. 새 메시지가 붙어도 바뀌지 않음
+  id: string;
+  // 이 세션의 원문 (오래된 것 → 최근, 내 메시지·안내 문구 포함)
+  messages: Message[];
+  lastMessageAt: string;
+  // 이 세션의 요약·답장 필요·입장 필요("question" 태그). 아직 요약 전이면 status "pending"(대화방을 열 때만)
+  analysis: Analysis;
+  deferred?: DeferredReply;
+}
 
-export interface ConversationDetail extends RoomSummary {
+export interface ConversationDetail extends ConversationSummary {
   messages: Message[];
   events: ContactEvent[];
   // "원문 확인하기"에 보여 줄 메시지 id (#120): 요약 카드가 본 범위 + 그 요약 뒤 새로 온 메시지.
   // 없으면(mock 등) messages 전부. 화면은 sourceMessagesOf로 읽음
   sourceMessageIds?: string[];
-  // 같은 친구의 다른 1:1 대화방이 있으면 이 대화방을 포함한 전부 (최근 순, #115). D03이 계정마다 카드로 나눔
-  rooms?: ConversationDetail[];
+  // 끝나지 않은 세션 (최근 순, #143). 1:1 D03이 세션마다 카드로 나눔. 단톡(D05)은 아직 대화방 단위 그대로
+  sessions: ConversationSession[];
 }

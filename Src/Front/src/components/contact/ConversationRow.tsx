@@ -7,12 +7,12 @@ import {
   formatRelative,
   isMustCare,
 } from "@constants/contact";
-import { roomAppsOf, type ConversationSummary } from "@services";
+import type { ConversationSummary } from "@services";
 
 // 05 연락 D01 연락 목록 · D02 분석 대화방 관리 공통 줄 (720px 시안 ÷2)
 // 줄 높이 72 · 왼쪽 28 · 아바타 44 → 12 → 이름(+ 꼭 챙길 연락 "!")·요약 / 오른쪽 30 안쪽에 시간·메신저 로고
 // 글자: 이름 titleSection 14/20 · 요약 captionDense 11/12 · 시간 captionHero 11/17 (디자이너 확인)
-// 같은 친구의 여러 1:1 대화방(메신저·계정)은 한 줄 + 로고 여러 개 (#115, item.rooms, useConversations가 묶음)
+// 같은 친구라도 메신저(대화방)마다 한 줄 + 그 메신저 로고 하나 (Figma D01, #143)
 interface ConversationRowProps {
   item: ConversationSummary;
   onPress: () => void;
@@ -43,15 +43,13 @@ const ConversationRow = ({
     ? `${lastMessage.senderName}: ${lastMessage.text}`
     : lastMessage.text;
   const time = meta ?? formatRelative(conversation.lastMessageAt);
-  // 같은 친구의 여러 대화방을 묶은 줄은 메신저 로고 여러 개 (#115, 최근 순·같은 앱은 하나)
-  const apps = roomAppsOf(item);
 
   const label = [
     conversation.title,
     mustCare ? "꼭 챙길 연락" : null,
     time,
     body,
-    apps.map(app => APP_LABEL[app]).join(", "),
+    APP_LABEL[conversation.app],
     lockedNote,
   ]
     .filter(Boolean)
@@ -97,9 +95,7 @@ const ConversationRow = ({
       <Side>
         <Time numberOfLines={1}>{time}</Time>
         <Logos>
-          {apps.map(app => (
-            <Logo key={app} source={APP_LOGO_SMALL[app]} accessible={false} />
-          ))}
+          <Logo source={APP_LOGO_SMALL[conversation.app]} accessible={false} />
         </Logos>
       </Side>
     </Row>
