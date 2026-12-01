@@ -30,7 +30,7 @@ import * as s from "./Contact_styled";
 // - 확인하고 보내기: 알림의 바로 답장이 가능할 때만 보이고, 누르면 확인 팝업을 꼭 거침
 // 친구에게 먼저 보내는 첫마디는 받은 알림이 없어서 복사하고 메신저 열기만
 // (나중에 답하기는 #77에서 연락 상세의 시트로 옮김)
-// 복사·앱 열기는 Kotlin Messenger 모듈(#69). 바로 답장(RemoteInput)은 아직 mock (TODO(네이티브))
+// 복사·앱 열기는 Kotlin Messenger 모듈(#69), 바로 답장(RemoteInput)은 #91 ReplyActions
 type SendState = "idle" | "copied" | "sending" | "unavailable" | "error";
 
 const ReplyEdit = () => {
@@ -63,9 +63,10 @@ const ReplyEdit = () => {
       };
     }
     const id = conversationId!;
+    // 바로 답장 확인만 실패하면 메신저 열기로 (D03과 같게, 화면 전체를 오류로 만들지 않음)
     const [detail, direct] = await Promise.all([
       services.conversation.get(id),
-      services.messenger.canReplyDirectly(id),
+      services.messenger.canReplyDirectly(id).catch(() => false),
     ]);
     return {
       name: detail.conversation.title,
@@ -153,15 +154,17 @@ const ReplyEdit = () => {
     setSendState("sending");
     try {
       await services.messenger.sendReply(conversationId, text.trim());
-      await services.conversation.markReplied(conversationId);
-      navigation.popToTop();
     } catch (error) {
       setSendState(
         getErrorCode(error) === CONVERSATION_ERROR_CODE.replyUnavailable
           ? "unavailable"
           : "error"
       );
+      return;
     }
+    // 보내기는 끝났으니 답장함 표시가 실패해도 보낸 것으로 (실패로 보이면 두 번 보낼 수 있음, D03과 같게)
+    await services.conversation.markReplied(conversationId).catch(() => {});
+    navigation.popToTop();
   };
 
   const intro = personId

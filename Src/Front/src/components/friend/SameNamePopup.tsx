@@ -1,6 +1,7 @@
 import { Modal, Pressable, StyleSheet } from "react-native";
 import styled from "styled-components/native";
 import { Button } from "@core/ui/button";
+import { dialogShadow } from "@core/ui/dialog";
 import { CloseIcon } from "@core/ui/icon";
 import type { Account } from "@services";
 import { AppLogo } from "./AccountLine";
@@ -95,11 +96,7 @@ const Card = styled.View`
   border-radius: 20px;
   border: 1px solid ${({ theme }) => theme.colors.borderDefault};
   background-color: ${({ theme }) => theme.colors.surfaceDefault};
-  shadow-color: #2e241f;
-  shadow-offset: 0px 8px;
-  shadow-opacity: 0.18;
-  shadow-radius: 12px;
-  elevation: 8;
+  ${dialogShadow}
 `;
 
 const Close = styled.Pressable`

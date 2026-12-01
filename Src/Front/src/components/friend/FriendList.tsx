@@ -3,6 +3,7 @@ import { ActivityIndicator, FlatList } from "react-native";
 import styled, { useTheme } from "styled-components/native";
 import { Button } from "@core/ui/button";
 import { UnderlineTabs } from "@core/ui/tabs";
+import { useToast } from "@core/ui/toast";
 import Notice from "@components/onboarding/Notice";
 import FriendRow from "@components/friend/FriendRow";
 import FriendSearchBar from "@components/friend/FriendSearchBar";
@@ -44,6 +45,7 @@ const FriendList = ({
   focusSearchKey,
 }: FriendListProps) => {
   const theme = useTheme();
+  const toast = useToast();
   const [query, setQuery] = useState("");
   const [ownTab, setOwnTab] = useState<FriendTab>("all");
   const tab = tabProp ?? ownTab;
@@ -86,6 +88,9 @@ const FriendList = ({
   const toggleFavorite = async (personId: string, favorite: boolean) => {
     try {
       await services.friends.setFavorite(personId, favorite);
+    } catch {
+      // 실패하면 원래대로 돌아가니 알려 줌 (문구는 다른 저장 실패와 같음)
+      toast.show("저장하지 못했어요. 다시 시도해 주세요", { icon: "error" });
     } finally {
       await reload();
     }

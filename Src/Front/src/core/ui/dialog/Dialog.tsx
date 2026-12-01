@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { Modal, Pressable, StyleSheet } from "react-native";
-import styled from "styled-components/native";
+import styled, { css } from "styled-components/native";
 import { Button } from "../button";
 import { CloseMdIcon, SuccessIcon } from "../icon";
 import { useKeyboardHeight } from "../sheet/useKeyboardHeight";
@@ -28,6 +28,16 @@ export interface DialogProps {
   onDismiss?: () => void;
 }
 
+// 팝업 카드 그림자 (Figma: 0 8px 24px rgba(46, 36, 31, 0.18)).
+// Modal로 따로 조합한 팝업(06 E04 SameNamePopup)도 같은 값을 쓰도록 내보냄 (색 토큰에 없는 값이라 여기 한 곳에만)
+export const dialogShadow = css`
+  shadow-color: #2e241f;
+  shadow-offset: 0px 8px;
+  shadow-opacity: 0.18;
+  shadow-radius: 12px;
+  elevation: 8;
+`;
+
 const Dim = styled.View<{ $keyboard: number }>`
   flex: 1;
   justify-content: center;
@@ -49,12 +59,7 @@ const Card = styled.View<{ $withClose: boolean }>`
   border-radius: 20px;
   border: 1px solid ${({ theme }) => theme.colors.borderDefault};
   background-color: ${({ theme }) => theme.colors.surfaceDefault};
-  /* Figma: 0 8px 24px rgba(46, 36, 31, 0.18) */
-  shadow-color: #2e241f;
-  shadow-offset: 0px 8px;
-  shadow-opacity: 0.18;
-  shadow-radius: 12px;
-  elevation: 8;
+  ${dialogShadow}
 `;
 
 const CloseRow = styled.View`
