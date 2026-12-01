@@ -1,23 +1,25 @@
 import styled from "styled-components/native";
-import type {
-  SettingsMenuItem,
-  SettingsMenuSection,
-} from "@constants/settings";
+// 줄 하나: 설정 메인 메뉴(SettingsMenuItem)·약관 보기 목록(#129)처럼 key·제목·설명이 있는 것
+interface MenuItem {
+  key: string;
+  title: string;
+  description?: string;
+}
 
 // 08 설정 메뉴 묶음 (Figma H01 Section Header + Card / 직접 써볼 수 있어요)
 // 묶음 이름(높이 26, 좌우 10) 아래에 흰 카드 줄(좌우 16·위아래 10, 제목 13 Medium + 설명 12 Regular)
-interface SettingsMenuGroupProps {
-  section: SettingsMenuSection;
-  // 없으면 그 줄은 누를 수 없음 (화면이 아직 없는 메뉴)
-  onPress: (item: SettingsMenuItem) => void;
-  isEnabled: (item: SettingsMenuItem) => boolean;
+interface SettingsMenuGroupProps<T extends MenuItem> {
+  section: { title: string; items: T[] };
+  onPress: (item: T) => void;
+  // false면 그 줄은 누를 수 없음 (화면이 아직 없는 메뉴). 없으면 모두 누를 수 있음
+  isEnabled?: (item: T) => boolean;
 }
 
-export const SettingsMenuGroup = ({
+export const SettingsMenuGroup = <T extends MenuItem>({
   section,
   onPress,
-  isEnabled,
-}: SettingsMenuGroupProps) => (
+  isEnabled = () => true,
+}: SettingsMenuGroupProps<T>) => (
   <Group>
     <SectionHeader>
       <SectionTitle accessibilityRole="header">{section.title}</SectionTitle>
