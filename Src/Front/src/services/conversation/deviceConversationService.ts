@@ -167,6 +167,8 @@ interface StoredState {
   sessionDeferred: Record<string, Record<string, DeferredReply>>;
   /** 대화방 id → 앱에서 보낸 내 답장 (#143, AI 참고 메시지로만 씀) */
   sentReplies: Record<string, SentReply[]>;
+  /** 대화방 id → 목록에서 치울 때 그 방의 마지막 메시지 시각(ms) (#170). 그 뒤에 메시지가 오면 다시 보임 */
+  dismissed: Record<string, number>;
 }
 
 interface SentReply {
@@ -185,6 +187,7 @@ const emptyState = (): StoredState => ({
   sessionDeferred: {},
   sentReplies: {},
   pastedSummaries: {},
+  dismissed: {},
 });
 
 const KAKAO = "com.kakao.talk";
@@ -536,6 +539,12 @@ export const createDeviceConversationService = ({
       return id ? [id, accountIdOf(conversation.app, id)] : [];
     });
     return linkConversation(conversation, ids, links, state.relations[key]);
+  };
+
+  /** 목록에서 치운 대화인지 (#170): 치운 뒤 새 메시지가 없으면 */
+  const isDismissed = (key: string, rows: StoredNotification[], state: StoredState) => {
+    const at = state.dismissed[key];
+    return at !== undefined && rows.every(r => r.messageTime <= at);
   };
 
   /**
@@ -1043,7 +1052,11 @@ export const createDeviceConversationService = ({
     async list({ includeAnalysisOff = false } = {}) {
       const [loaded, state, links] = await Promise.all([loadGroups(), readState(), friendLinks()]);
       // 내 메시지만 있고 친구도 아닌 대화는 목록에서 뺌 (#169, 저장된 예전 알림에도 적용. 친구 NEW도 이 목록으로 만들어서 같이 빠짐)
-      const all = loaded.filter(([key, rows]) => !isSelfOnlyStranger(key, rows, state, links));
+      // 치운 대화(#170)는 그 뒤에 새 메시지가 올 때까지 뺌
+      const all = loaded.filter(
+        ([key, rows]) =>
+          !isSelfOnlyStranger(key, rows, state, links) && !isDismissed(key, rows, state)
+      );
       // 분석: 대화방(D02)과 상대 계정(06 E03)이 모두 켜져 있을 때만
       const groups = includeAnalysisOff
         ? all
@@ -1252,6 +1265,20 @@ export const createDeviceConversationService = ({
 
     // sessionId(#143)를 주면 그 세션만 끝냄. 없으면 지금까지 온 연락 전부 (단톡·답장 확인 팝업의 예전 기록 등)
     markChecked: (key, sessionId) => endSession(key, "checked", sessionId),
+
+    async dismiss(key) {
+      const rows = await loadRows(key);
+      const last = rows.reduce((t, r) => Math.max(t, r.messageTime), 0);
+      await updateState(s => {
+        s.dismissed[key] = last;
+      });
+    },
+
+    async undoDismiss(key) {
+      await updateState(s => {
+        delete s.dismissed[key];
+      });
+    },
     markReplied: (key, sessionId) => endSession(key, "replied", sessionId),
 
     async deferReply(key, remindAt, sessionId) {
