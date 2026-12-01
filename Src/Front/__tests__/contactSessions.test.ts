@@ -287,7 +287,7 @@ describe("앱에서 보낸 내 답장 (참고 메시지로만)", () => {
 });
 
 describe("장문 안내는 끝나지 않은 세션 기준 (D01·D03·D04)", () => {
-  const LONG = "가".repeat(120);
+  const LONG = "가".repeat(500);
 
   test("장문 뒤에 짧은 메시지가 와도 남고, 그 세션을 끝내면 사라짐", async () => {
     const rows = [

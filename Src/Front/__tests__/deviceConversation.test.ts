@@ -2,7 +2,7 @@ import type { StoredNotification } from "../src/native/NotificationStore";
 import {
   createDeviceConversationService,
   isTruncatedInNotification,
-  KAKAO_TRUNCATED_MIN_LENGTH,
+  KAKAO_TRUNCATED_LENGTH,
   toConversationKey,
   UNKNOWN_GROUP_SENDER,
   type DeviceMessageSource,
@@ -610,27 +610,34 @@ describe("참고 메시지·단톡 구분 (#116)", () => {
   test("붙여 넣은 글 요약도 단톡이면 대화 종류를 보낸다", async () => {
     const group = toConversationKey(KAKAO, "g");
     const { service, calls } = setupSpy([
-      row({ conversationId: "g", conversationTitle: "동아리", isGroupConversation: true, sender: "참여자A", text: "가".repeat(KAKAO_TRUNCATED_MIN_LENGTH) }),
+      row({ conversationId: "g", conversationTitle: "동아리", isGroupConversation: true, sender: "참여자A", text: "가".repeat(KAKAO_TRUNCATED_LENGTH) }),
     ]);
     await service.summarizePasted(group, "이번 주 회의는 금요일 7시");
     expect(calls[0].conversationType).toBe("GROUP");
   });
 });
 
-// #91 카카오톡 잘린 메시지 판별 (실기기: 원래 104자보다 긴 메시지가 알림에는 끝 표시 없이 104자로 옴)
+// #162 카카오톡 잘린 메시지 판별 (실기기 2026-12-02: 1:1 사람 500자, 1:1 채널 200자, 단톡 500자에서 잘림, UTF-16)
 describe("잘린 메시지 판별 (카카오톡)", () => {
   const long = (n: number) => "가".repeat(n);
 
   test.each([
-    ["기준 길이 이상", { text: long(KAKAO_TRUNCATED_MIN_LENGTH) }, true],
-    ["실기기에서 본 104자", { text: long(104) }, true],
-    ["기준보다 짧음", { text: long(KAKAO_TRUNCATED_MIN_LENGTH - 1) }, false],
-    // #142 끝이 "…"여도 기준-5 이상일 때만 (사용자가 직접 쓴 짧은 "…"는 잘림이 아님)
+    ["500자(1:1 사람·단톡에서 잘리는 길이)", { text: long(KAKAO_TRUNCATED_LENGTH) }, true],
+    ["끝 공백이 잘려 498자", { text: long(498) }, true],
+    ["495자", { text: long(495) }, true],
+    ["494자", { text: long(494) }, false],
+    ["실기기 302자는 끝까지 옴", { text: long(302) }, false],
+    ["예전 기준 104자는 잘림이 아님", { text: long(104) }, false],
+    ["1:1 200자(채널에서 잘리는 길이)", { text: long(200) }, true],
+    ["1:1 198자", { text: long(198) }, true],
+    ["1:1 196자는 끝까지 옴", { text: long(196) }, false],
+    ["1:1 201자", { text: long(201) }, false],
+    ["단톡 200자는 잘림이 아님 (단톡 198자가 끝까지 옴)", { text: long(200), isGroupConversation: true }, false],
+    ["단톡 500자", { text: long(500), isGroupConversation: true }, true],
+    // 길이는 UTF-16 (카카오톡이 자르는 단위): 이모지 하나가 2
+    ["이모지 포함 UTF-16 200", { text: `${long(198)}😀` }, true],
     ["짧은데 끝이 말줄임표 한 글자(…)", { text: "내일 얘기하자…" }, false],
-    ["기준-5 이상이고 끝이 …", { text: `${long(KAKAO_TRUNCATED_MIN_LENGTH - 6)}…` }, true],
-    ["기준-5보다 짧고 끝이 …", { text: `${long(KAKAO_TRUNCATED_MIN_LENGTH - 7)}…` }, false],
-    // #142 길이는 글자 수: 이모지 하나는 한 글자 (text.length로는 2)
-    ["이모지는 한 글자로 셈", { text: `${long(KAKAO_TRUNCATED_MIN_LENGTH - 2)}😀` }, false],
+    ["끝 …도 길이가 아니면 잘림이 아님", { text: `${long(150)}…` }, false],
     ["사용자가 쓴 ...는 잘림이 아님", { text: "그래..." }, false],
     ["내 메시지", { text: long(150), fromMe: true }, false],
     ["안내 문구", { text: long(150), isPlaceholder: true }, false],
@@ -642,8 +649,8 @@ describe("잘린 메시지 판별 (카카오톡)", () => {
 
   test("목록·상세의 메시지에 잘림 표시, D04 목록은 최근 순", async () => {
     const service = setup([
-      row({ conversationId: "room-1", text: long(104), messageTime: 1_000 }),
-      row({ conversationId: "room-2", conversationTitle: "하늘", sender: "하늘", text: long(120), messageTime: 2_000 }),
+      row({ conversationId: "room-1", text: long(500), messageTime: 1_000 }),
+      row({ conversationId: "room-2", conversationTitle: "하늘", sender: "하늘", text: long(200), messageTime: 2_000 }),
       row({ conversationId: "room-2", conversationTitle: "하늘", sender: "하늘", text: "짧은 말", messageTime: 3_000 }),
     ]);
     const detail = await service.get(toConversationKey(KAKAO, "room-1"));
@@ -655,15 +662,15 @@ describe("잘린 메시지 판별 (카카오톡)", () => {
   });
 
   test("분석을 끈 대화방은 D04 전체 목록에서 빠진다", async () => {
-    const service = setup([row({ text: long(104) })]);
+    const service = setup([row({ text: long(500) })]);
     await service.setAnalysisOffIds([toConversationKey(KAKAO, "room-1")]);
     expect(await service.listTruncated()).toEqual([]);
   });
 
   test("붙여넣기로 보완하면 그 메시지는 더 이상 잘린 메시지가 아니다", async () => {
     const service = setup([
-      row({ text: long(104), messageTime: 1_000 }),
-      row({ text: long(110), messageTime: 2_000 }),
+      row({ text: long(500), messageTime: 1_000 }),
+      row({ text: long(200), messageTime: 2_000 }),
     ]);
     const key = toConversationKey(KAKAO, "room-1");
     const [first, second] = (await service.get(key)).messages;
@@ -747,7 +754,7 @@ describe("친구 정보와 연결", () => {
   });
 
   test("D04 잘린 메시지 전체 목록도 분석을 끈 친구 계정의 1:1은 빼고, 연결된 친구의 관계를 쓴다", async () => {
-    const long = "가".repeat(KAKAO_TRUNCATED_MIN_LENGTH);
+    const long = "가".repeat(KAKAO_TRUNCATED_LENGTH);
     const rows = [
       row({ text: long }),
       row({ conversationId: "g", isGroupConversation: true, conversationTitle: "동아리", sender: "민지", text: long }),
@@ -915,7 +922,7 @@ describe("답장 말투 (#102)", () => {
   });
 
   test("붙여 넣은 글 요약도 관계 설명 말투로 받는다 (#104)", async () => {
-    const { service, calls } = setupSpy([row({ text: "가".repeat(KAKAO_TRUNCATED_MIN_LENGTH) })]);
+    const { service, calls } = setupSpy([row({ text: "가".repeat(KAKAO_TRUNCATED_LENGTH) })]);
     await service.saveRelation(key, { relation: "family", note: "존댓말" });
     await service.summarizePasted(key, "전체 공지입니다");
     expect(calls[0].relation).toBe("SUPERIOR");
@@ -926,7 +933,7 @@ describe("답장 말투 (#102)", () => {
     const { service, calls } = setupSpy([
       row({ text: "안녕하세요 공지 확인 부탁" }),
       row({ sender: "나", fromMe: true, text: "응 볼게", messageTime: 2_000 }),
-      row({ text: "가".repeat(KAKAO_TRUNCATED_MIN_LENGTH), messageTime: 3_000 }),
+      row({ text: "가".repeat(KAKAO_TRUNCATED_LENGTH), messageTime: 3_000 }),
     ]);
     await service.summarizePasted(key, "안녕하세요 전체 공지입니다");
     expect(calls[0].relation).toBe("FRIEND");
@@ -938,7 +945,7 @@ describe("답장 말투 (#102)", () => {
 
 // #142 D04 붙여넣기·잘린 메시지 안내
 describe("D04 붙여넣기 (#142)", () => {
-  const LONG = "가".repeat(KAKAO_TRUNCATED_MIN_LENGTH);
+  const LONG = "가".repeat(KAKAO_TRUNCATED_LENGTH);
   const roomKey = toConversationKey(KAKAO, "room-1");
 
   // limit을 지키는 출처 (실기기처럼 최근 limit개만)
