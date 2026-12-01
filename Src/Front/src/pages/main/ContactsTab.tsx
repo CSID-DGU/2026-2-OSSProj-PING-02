@@ -5,6 +5,9 @@ import { Button } from "@core/ui/button";
 import ContactListControls from "@components/contact/ContactListControls";
 import ConversationRow from "@components/contact/ConversationRow";
 import LongMessageNotice from "@components/contact/LongMessageNotice";
+import NotificationAccessNotice, {
+  isNotificationAccessOff,
+} from "@components/contact/NotificationAccessNotice";
 import HomeHero from "@components/home/HomeHero";
 import TabScreen from "@components/main/TabScreen";
 import Notice from "@components/onboarding/Notice";
@@ -18,6 +21,8 @@ import { useAuthNavigation } from "@hooks/useAuthNavigation";
 import { useOpenConversation } from "@hooks/useConversationDetail";
 import { useConversations } from "@hooks/useConversations";
 import { useHomeHelp } from "@hooks/useHomeHelp";
+import { usePermissionStep } from "@hooks/usePermissionStep";
+import { NOTIFICATION_ACCESS_COPY } from "@constants/onboarding";
 import * as s from "./ContactsTab_styled";
 
 // 05 연락 D01 연락 목록 (Figma "05 연락 최종")
@@ -46,6 +51,13 @@ const ContactsTab = ({ title }: { title: string }) => {
   const navigation = useAuthNavigation();
   const { state, retry } = useConversations();
   const { mode } = useHomeHelp();
+  // 알림 접근이 꺼져 있으면 새 연락이 모이지 않음 → 빈 상태 대신 권한 안내 (#119)
+  // 설정에서 돌아오면(앱이 앞으로 오면) 다시 확인
+  const access = usePermissionStep(
+    "notificationListener",
+    NOTIFICATION_ACCESS_COPY.label
+  );
+  const accessOff = isNotificationAccessOff(access);
   const [tab, setTab] = useState<ContactTab>("all");
   const [relation, setRelation] = useState<RelationFilter>("all");
 
@@ -103,6 +115,7 @@ const ContactsTab = ({ title }: { title: string }) => {
         onRelationChange={setRelation}
         onSettings={() => navigation.navigate("AnalysisRooms")}
       />
+      <NotificationAccessNotice state={access} />
       {truncated && (
         <s.NoticeSlot>
           <LongMessageNotice
@@ -113,7 +126,8 @@ const ContactsTab = ({ title }: { title: string }) => {
     </>
   );
 
-  const empty = (
+  // 권한 안내가 머리말에 있거나 아직 확인 중이면 빈 상태 문구는 보이지 않음
+  const empty = accessOff || access.load === "loading" ? undefined : (
     <s.Empty>
       <Notice align="center" title={EMPTY_TEXT[tab].title}>
         {EMPTY_TEXT[tab].body}

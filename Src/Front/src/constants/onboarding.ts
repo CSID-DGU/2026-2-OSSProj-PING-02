@@ -20,6 +20,13 @@ export const ONBOARDING_STEPS = [
 
 export type OnboardingStep = (typeof ONBOARDING_STEPS)[number];
 
+// 04 알림 접근 권한 문구. 연락 탭에서 권한이 꺼져 있을 때 안내(#119)도 같은 문구를 씀
+export const NOTIFICATION_ACCESS_COPY = {
+  label: "알림 접근",
+  action: "알림 접근 허용하기",
+  consequence: "꺼 두면 대화 정리와 답장 제안을 쓸 수 없어요.",
+} as const;
+
 // 없어진 단계(#59: AI 모델 다운로드·배터리 최적화)가 저장돼 있으면 그다음 단계부터 이어서
 const REMOVED_STEP_NEXT: Record<string, OnboardingStep> = {
   ModelDownload: "NotificationTypes",
