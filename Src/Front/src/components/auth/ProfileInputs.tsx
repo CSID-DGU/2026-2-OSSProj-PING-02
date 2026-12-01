@@ -56,12 +56,15 @@ interface BirthdateFieldProps {
   value: BirthValue;
   onChange: (next: BirthValue) => void;
   error?: string;
+  // 칸 제목을 부르는 쪽이 따로 그릴 때 (06 친구 기본 정보 "생일", #139)
+  hideLabel?: boolean;
 }
 
 export const BirthdateField = ({
   value,
   onChange,
   error,
+  hideLabel = false,
 }: BirthdateFieldProps) => {
   // 연·월이 바뀌어 고른 날짜가 없어지면(2/30 등) 일 선택을 비움
   const change = (next: BirthValue) => {
@@ -71,7 +74,11 @@ export const BirthdateField = ({
     );
   };
   return (
-    <Field label="생년월일" helper={error} state={error ? "error" : "default"}>
+    <Field
+      label={hideLabel ? undefined : "생년월일"}
+      helper={error}
+      state={error ? "error" : "default"}
+    >
       <Row>
         <Select
           placeholder="YYYY"
