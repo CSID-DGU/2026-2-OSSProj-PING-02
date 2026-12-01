@@ -1,6 +1,4 @@
-import { useCallback, useState } from "react";
 import { ActivityIndicator, ScrollView } from "react-native";
-import { useFocusEffect } from "@react-navigation/native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useTheme } from "styled-components/native";
 import seed from "@assets/img/auth/seed.png";
@@ -21,7 +19,8 @@ import { LINKED_APP_OPTIONS } from "@constants/onboarding";
 import type { MainTabKey } from "@constants/tabs";
 import { useAuthNavigation } from "@hooks/useAuthNavigation";
 import { useOpenConversation } from "@hooks/useConversationDetail";
-import { useConversations } from "@hooks/useConversations";
+import { subscribeConversations, useConversations } from "@hooks/useConversations";
+import { useFocusLoad } from "@hooks/useFocusLoad";
 import { useHomeHelp } from "@hooks/useHomeHelp";
 import { services, type CalendarEvent, type ConversationSummary } from "@services";
 import {
@@ -93,21 +92,15 @@ const HomeTab = ({ onOpenTab }: HomeTabProps) => {
 };
 
 // 다가오는 일정: 화면에 올 때마다 다시 읽음 (실패하면 섹션을 숨김)
+// 보는 동안 새 메시지가 저장되거나 앱이 앞으로 와도 다시 읽음 (#136)
+const loadUpcomingEvent = () =>
+  services.calendar.list().then(selectUpcomingEvent);
+
 const useUpcomingEvents = () => {
-  const [event, setEvent] = useState<CalendarEvent | undefined>();
-  useFocusEffect(
-    useCallback(() => {
-      let alive = true;
-      services.calendar
-        .list()
-        .then(list => alive && setEvent(selectUpcomingEvent(list)))
-        .catch(() => alive && setEvent(undefined));
-      return () => {
-        alive = false;
-      };
-    }, [])
-  );
-  return event;
+  const { state } = useFocusLoad(loadUpcomingEvent, {
+    subscribe: subscribeConversations,
+  });
+  return state.status === "ready" ? state.data : undefined;
 };
 
 const LoadingState = () => {
