@@ -35,6 +35,8 @@ const input = (over: Partial<SignupInput> = {}): SignupInput => ({
   termsAgreements: [
     { termsId: "terms-service", agreed: true },
     { termsId: "terms-privacy", agreed: true },
+    // #149 외부 AI 전송 동의도 필수
+    { termsId: "terms-ai-transfer", agreed: true },
   ],
   ...over,
 });
@@ -77,6 +79,22 @@ describe("mock 인증 (백엔드 main 동작)", () => {
       "REQUIRED_TERMS_NOT_AGREED",
       422,
     ]);
+
+    // #149 외부 AI 전송 동의(AI_TRANSFER)도 필수: 서비스·개인정보만 동의하면 가입할 수 없음
+    const noAi = await catchError(
+      auth.signup(
+        input({
+          loginId: "newseed09",
+          termsAgreements: [
+            { termsId: "terms-service", agreed: true },
+            { termsId: "terms-privacy", agreed: true },
+            { termsId: "terms-ai-transfer", agreed: false },
+          ],
+        })
+      )
+    );
+    expect([noAi.code, noAi.status]).toEqual(["REQUIRED_TERMS_NOT_AGREED", 422]);
+    expect((await auth.getTerms()).find(t => t.type === "AI_TRANSFER")?.required).toBe(true);
 
     const taken = await catchError(
       auth.signup(input({ loginId: MOCK_DEMO_ACCOUNT.loginId }))
