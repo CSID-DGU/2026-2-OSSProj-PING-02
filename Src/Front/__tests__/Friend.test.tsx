@@ -253,7 +253,8 @@ describe("06 E01 친구 목록", () => {
 
     services.friends = createMockFriendService({ latency: 50, empty: true });
     await press(root, "다시 불러오기");
-    await waitForText(root, "아직 친구가 없어요");
+    // 친구 0명: Figma "E02 / 연락처 연동 전(친구없음 상태)" 문구 (#137)
+    await waitForText(root, "아직 친구가 없어요.\n연락처를 연동해볼까요?");
     // 친구가 없으면 검색창도 숨김
     expect(
       root.findAll(n => n.props.accessibilityLabel === "친구 이름 검색").length
