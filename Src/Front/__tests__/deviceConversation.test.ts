@@ -497,9 +497,11 @@ describe("새 메시지만 AI로 보내기 (#108)", () => {
     const lines = calls[1].text.split("\n");
     expect(lines).toHaveLength(2);
     expect(calls[1].text).not.toContain("회식");
-    // 보낸 사람은 서로 다른 자리표시로 구분됨
-    expect(lines[0]).toMatch(/\[이름1\]: 과제 마감/);
-    expect(lines[1]).toMatch(/\[이름2\]: 금요일이야/);
+    // 앞 대화는 참고 메시지로 (#116). 참고·메시지를 함께 가려 보낸 사람마다 다른 자리표시
+    expect(calls[1].context).toMatch(/\[이름1\]: 회식 장소/);
+    expect(lines[0]).toMatch(/\[이름2\]: 과제 마감/);
+    expect(lines[1]).toMatch(/\[이름3\]: 금요일이야/);
+    expect(calls[1].conversationType).toBe("GROUP");
   });
 
   test("새 메시지 없이 말투만 바뀌어 다시 받을 때는 같은 새 메시지를 다시 보낸다", async () => {
@@ -548,6 +550,66 @@ describe("새 메시지만 AI로 보내기 (#108)", () => {
 
     expect(calls[0].text).toContain("놀러 올래");
     expect(calls[0].text).toContain("일요일도 괜찮아");
+  });
+});
+
+describe("참고 메시지·단톡 구분 (#116)", () => {
+  const key = toConversationKey(KAKAO, "room-1");
+  const before = Date.now() - 60_000;
+  const after = Date.now() + 60_000;
+
+  const setupSpy = (rows: StoredNotification[]) => {
+    const { ai, calls } = spyAi();
+    const storage = createMemoryStorage();
+    const service = createDeviceConversationService({
+      source: fakeSource(rows),
+      storage,
+      ai,
+      aiReplies: createKeyValueAiReplyStore(storage),
+    });
+    return { service, calls };
+  };
+
+  test("처음 요약은 참고 메시지 없이, 1:1은 대화 종류를 보내지 않는다", async () => {
+    const { service, calls } = setupSpy([row({ text: "토요일에 놀러 올래?", messageTime: before })]);
+    await service.analyze(key);
+    expect(calls[0]).not.toHaveProperty("context");
+    expect(calls[0]).not.toHaveProperty("conversationType");
+  });
+
+  test("새 메시지 바로 앞의 메시지 3개를 참고 메시지로 보낸다 (내 메시지 포함, 안내 문구 제외)", async () => {
+    const rows = [
+      row({ text: "첫 번째", messageTime: before }),
+      row({ text: "두 번째", messageTime: before + 1 }),
+      row({ sender: "나", fromMe: true, text: "세 번째", messageTime: before + 2 }),
+      row({ text: "사진을 보냈습니다.", isPlaceholder: true, contentType: "image", messageTime: before + 3 }),
+      row({ text: "네 번째", messageTime: before + 4 }),
+    ];
+    const { service, calls } = setupSpy(rows);
+    await service.analyze(key);
+
+    rows.push(row({ text: "ㅇㅇ 좋아", messageTime: after }));
+    await service.analyze(key);
+
+    const context = calls[1].context!.split("\n");
+    expect(context).toHaveLength(3);
+    expect(context[0]).toContain("두 번째");
+    expect(context[1]).toContain("나: 세 번째");
+    expect(context[2]).toContain("네 번째");
+    expect(calls[1].context).not.toContain("사진을 보냈습니다");
+    // 참고와 메시지에서 같은 사람은 같은 자리표시
+    expect(context[0]).toMatch(/\[이름1\]: 두 번째/);
+    expect(calls[1].text).toMatch(/\[이름1\]: ㅇㅇ 좋아$/);
+    expect(calls[1].text).not.toContain("번째");
+  });
+
+  test("붙여 넣은 글 요약도 단톡이면 대화 종류를 보낸다", async () => {
+    const group = toConversationKey(KAKAO, "g");
+    const { service, calls } = setupSpy([
+      row({ conversationId: "g", conversationTitle: "동아리", isGroupConversation: true, sender: "참여자A", text: "공지 확인해" }),
+    ]);
+    await service.summarizePasted(group, "이번 주 회의는 금요일 7시");
+    expect(calls[0].conversationType).toBe("GROUP");
   });
 });
 
