@@ -4,7 +4,7 @@ import styled, { useTheme } from "styled-components/native";
 import { Button } from "@core/ui/button";
 import { UnderlineTabs } from "@core/ui/tabs";
 import { useToast } from "@core/ui/toast";
-import Notice from "@components/onboarding/Notice";
+import Notice, { NoticeDescription } from "@components/onboarding/Notice";
 import FriendRow from "@components/friend/FriendRow";
 import FriendSearchBar from "@components/friend/FriendSearchBar";
 import {
@@ -34,6 +34,8 @@ interface FriendListProps {
   onTabChange?: (tab: FriendTab) => void;
   // 값이 바뀌면 검색칸에 포커스 (상세 화면 검색창 → 목록)
   focusSearchKey?: number;
+  // 친구가 0명일 때 "연락처에서 친구 불러오기" (#133). 없으면 버튼 없음 (E05 친구 고르기)
+  onImportContacts?: () => void;
 }
 
 const FriendList = ({
@@ -43,6 +45,7 @@ const FriendList = ({
   tab: tabProp,
   onTabChange,
   focusSearchKey,
+  onImportContacts,
 }: FriendListProps) => {
   const theme = useTheme();
   const toast = useToast();
@@ -101,7 +104,17 @@ const FriendList = ({
       return (
         <EmptyNotice>
           <Notice align="center" title="아직 친구가 없어요">
-            메신저에서 연락이 오면 같은 사람의 계정끼리 모아 여기에 보여 드릴게요.
+            {/* 버튼과 함께 넣으려고 설명을 직접 감쌈 (Notice 설명과 같은 글자·색) */}
+            <NoticeDescription>
+              메신저에서 연락이 오면 같은 사람의 계정끼리 모아 여기에 보여 드릴게요.
+            </NoticeDescription>
+            {onImportContacts && (
+              // 친구 0명 → 설정 H03 연락처 불러오기 (#133, #125). 시안에 없는 버튼
+              // TODO(Figma 문구 확인): "연락처에서 친구 불러오기"
+              <Button variant="text" onPress={onImportContacts}>
+                연락처에서 친구 불러오기
+              </Button>
+            )}
           </Notice>
         </EmptyNotice>
       );
