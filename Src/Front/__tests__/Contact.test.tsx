@@ -699,8 +699,8 @@ describe("05 연락 D03 상세·답장", () => {
     await press(root, "붙여넣기");
     await waitForText(root, "붙여넣기 성공!");
     expect(inputValue(root, "전체 내용")).toBe(MOCK_CLIPBOARD_TEXT);
-    // 빈 상자 글자 수는 실제 글자 수
-    expect(findText(root, `${MOCK_CLIPBOARD_TEXT.length}/500`).length).toBe(1);
+    // 빈 상자 글자 수는 실제 글자 수, 최대 2,000자 (#158, AI 입력 상한과 같게)
+    expect(findText(root, `${MOCK_CLIPBOARD_TEXT.length}/2000`).length).toBe(1);
 
     await press(root, "확인 완료");
     await waitForText(root, "긴 메시지를 모두 보완했어요");

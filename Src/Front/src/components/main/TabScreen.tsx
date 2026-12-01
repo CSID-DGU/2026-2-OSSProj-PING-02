@@ -11,6 +11,8 @@ import NotificationBell from "./NotificationBell";
 // background: 본문 바탕. 05 연락 시안은 흰색("surface"), 나머지 탭은 크림("base")
 // 키보드: edge-to-edge라 adjustResize만으로는 안 밀려서 AuthLayout처럼 본문을 padding으로 올림 (#132)
 //   키보드가 올라오면 탭바가 숨어(MainTabs) 본문 높이가 바뀌는데, KeyboardAvoidingView가 높이가 바뀔 때 다시 계산함
+//   본문이 줄어든 뒤 입력칸이 가려지지 않게, 입력칸이 있는 화면은 자기 ScrollView에 useScrollToFocusedInput을 붙임
+//   (#158: D03·D04·E03/D06. 스크롤은 화면마다 따로라 이 틀이 아니라 ScrollView 쪽에서)
 interface TabScreenProps {
   title: string;
   children: ReactNode;

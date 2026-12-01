@@ -127,6 +127,18 @@ describe("보완한 잘린 메시지 (#142)", () => {
     // 보완하지 않은 메시지 아래에는 없음
     expect(root.findAll(n => typeof n.props.children === "string" && n.props.children.startsWith("보완한 내용")).filter(n => typeof n.type === "string")).toHaveLength(1);
   });
+
+  test("잘린 글이 마침표·말줄임표로 끝나도 …은 하나만 (#158, \"....\" 겹침 방지)", async () => {
+    const root = await open([
+      { ...msg("name:민지", "민지", "오늘 고마웠어."), truncated: true },
+      { ...msg("name:민지", "민지", "그리고 있잖아..."), truncated: true },
+      { ...msg("name:민지", "민지", "음…"), truncated: true },
+    ]);
+    expect(findText(root, "오늘 고마웠어…")).toHaveLength(1);
+    expect(findText(root, "그리고 있잖아…")).toHaveLength(1);
+    expect(findText(root, "음…")).toHaveLength(1);
+    expect(root.findAll(n => typeof n.type === "string" && typeof n.props.children === "string" && /[.…]{2,}$/.test(n.props.children))).toHaveLength(0);
+  });
 });
 
 describe("요약 카드 본문 (#142)", () => {
