@@ -6,6 +6,7 @@ import { useTheme } from "styled-components/native";
 import { Button } from "@core/ui/button";
 import HelpRow from "@components/home/HelpRow";
 import HomeAppBar from "@components/home/HomeAppBar";
+import type { ContactTab } from "@constants/contact";
 import { MODE_SCREENS } from "@constants/homeHelp";
 import { useAuthNavigation } from "@hooks/useAuthNavigation";
 import { useConversations } from "@hooks/useConversations";
@@ -18,11 +19,20 @@ import {
 import * as s from "./Help_styled";
 
 // 04 홈 C03 추천 선택 · C04 추천 수정 · C05 직접 쓰기 (같은 구성, 문구만 다름)
-// 줄 3개 중 하나를 고르고 아래 버튼으로 이동 (팀 확정)
-// - 꼭 챙길 연락 N개 / 미뤄둔 답장 → 연락 탭, 오랜만에 안부 전하기 → 06 친구 E05 첫마디 보내기
-// - 개수가 0인 줄은 숨김, 안부 줄은 항상 보임
+// 줄 하나를 고르고 아래 버튼으로 이동 (팀 확정)
+// - 새로운 연락(#145, QA 시안 C03 맨 위) → 연락 탭 "전체" (최근 연락 순이라 새 연락이 맨 위)
+// - 꼭 챙길 연락 N개 → 연락 탭 "꼭 챙길 연락", 미뤄둔 답장 → 연락 탭 "미뤄둔 답장" (#145)
+// - 오랜만에 안부 전하기 → 06 친구 E05 첫마디 보내기
+// - 새로운 연락·안부 줄은 항상 보임(개수 없음, 팀 확정), 꼭 챙길·미뤄둔 줄은 0개면 숨김
 // 모드에 따른 답장 화면(후보 선택·뼈대 수정·직접 쓰기)은 연락 상세가 useHomeHelp로 정함 (#77)
-type RowKey = "mustCheck" | "deferred" | "reconnect";
+type RowKey = "newContacts" | "mustCheck" | "deferred" | "reconnect";
+
+// 줄 → 연락 탭(D01)에서 열 탭 (안부는 연락 탭이 아님)
+const CONTACT_TAB: Record<Exclude<RowKey, "reconnect">, ContactTab> = {
+  newContacts: "all",
+  mustCheck: "mustCare",
+  deferred: "later",
+};
 
 const HelpMode = () => {
   const theme = useTheme();
@@ -38,6 +48,12 @@ const HelpMode = () => {
   const deferred = selectDeferredToday(items);
 
   const rows: { key: RowKey; title: string; description: string }[] = [
+    // QA 시안 문구 그대로 (#145)
+    {
+      key: "newContacts",
+      title: "새로운 연락",
+      description: "새로왔거나, 새로오는 연락",
+    },
     ...(mustCheck.length
       ? [
           {
@@ -68,7 +84,10 @@ const HelpMode = () => {
   const go = () =>
     selected === "reconnect"
       ? navigation.navigate("FirstWordsPick")
-      : navigation.navigate("Home", { screen: "contacts" });
+      : navigation.navigate("Home", {
+          screen: "contacts",
+          params: { screen: "ContactsMain", params: { tab: CONTACT_TAB[selected] } },
+        });
 
   return (
     <s.Screen $top={insets.top}>
