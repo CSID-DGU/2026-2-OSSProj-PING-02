@@ -71,7 +71,7 @@
   - 하루 요약·알림 수집 중단·일정 알림은 시안 문구가 없어 아직 없음
 - 앱바 제목: 최종 시안의 탭 안 상세 화면은 모두 ← + **가운데 제목** + 🔔 (Figma `Appbar_back`). `TabScreen`·`Header titleAlign="center"`, `AuthLayout`은 `titleAlign="center"`(#61). 예전 #44 화면(왼쪽 정렬)은 각 영역 최종 시안 반영 때 맞춤
 - 탭 안 `AuthLayout`은 아래 안전 영역을 빼고(탭바가 맡음) 버튼 아래 여백 12dp
-- 키보드 (#132): edge-to-edge라 adjustResize만으로는 안 밀려서 `AuthLayout`·`TabScreen`(본문)·`SettingsLayout`(스크롤 + 아래 버튼) 모두 `KeyboardAvoidingView` behavior="padding". 키보드가 올라오면 탭바가 숨어 본문 높이가 바뀌는데 KAV가 높이 변화 때 다시 계산함. 새 입력 화면도 이 세 틀 중 하나 안에 둘 것. 본문이 줄어든 뒤 입력칸이 키보드 뒤에 남지 않게 입력칸이 든 ScrollView에 `useScrollToFocusedInput(ref)`의 onLayout을 붙임(#158: `SettingsLayout`·D03·D04·E03/D06, 키보드가 올라온 뒤·높이가 바뀔 때 가려졌으면 아래 여백 48까지 스크롤)
+- 키보드 (#132): edge-to-edge라 adjustResize만으로는 안 밀려서 `AuthLayout`·`TabScreen`(본문)·`SettingsLayout`(스크롤 + 아래 버튼) 모두 `KeyboardAvoidingView` behavior="padding". 키보드가 올라오면 탭바가 숨어 본문 높이가 바뀌는데 KAV가 높이 변화 때 다시 계산함. 새 입력 화면도 이 세 틀 중 하나 안에 둘 것. 본문이 줄어든 뒤 입력칸이 키보드 뒤에 남지 않게 입력칸이 든 ScrollView에 `useScrollToFocusedInput(ref)`의 onLayout을 붙임(#158: `SettingsLayout`·D03·D04·E03/D06, #162: `AuthLayout`(회원가입·로그인·찾기), 키보드가 올라온 뒤·높이가 바뀔 때 가려졌으면 아래 여백 48까지 스크롤)
 
 ## UX 원칙
 
