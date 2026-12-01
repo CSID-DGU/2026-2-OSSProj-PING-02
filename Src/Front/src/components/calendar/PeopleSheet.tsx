@@ -5,17 +5,16 @@ import {
   AvatarDefaultIcon,
   CheckIcon,
   SearchIcon,
-  WarningBadgeIcon,
 } from "@core/ui/icon";
 import { BottomSheet, BottomSheetActions } from "@core/ui/sheet";
-import { formatRelative, isMustCare } from "@constants/contact";
+import { formatRelative } from "@constants/contact";
 import { LINKED_APP_OPTIONS } from "@constants/onboarding";
 import { services, type ConversationSummary, type EventPerson } from "@services";
 
 // 인원 설정 시트 (Figma 07 캘린더 Bottom Sheet/인원 설정, 05 연락 D03 인원설정(전체인원·검색중·검색완료및선택))
 // 검색칸 · 1:1 연락 목록(체크 · 아바타 · 이름 · 최근 메시지 · 받은 때 · 앱 로고) · 선택하기 / 취소
 // 목록은 기기 알림으로 만든 실제 연락(services.conversation, 1:1만). 이름으로 검색
-// 이름 앞 노란 "!" = 꼭 챙길 연락 (연락 목록과 같은 isMustCare)
+// 이름 앞 "!"는 없음 (시안 그대로, #143에서 뺌)
 interface PeopleSheetProps {
   visible: boolean;
   selected: EventPerson[];
@@ -124,7 +123,6 @@ const PeopleSheet = ({
 
       {items.map(item => {
         const { conversation, lastMessage, analysis } = item;
-        const mustCare = isMustCare(item);
         const person = { id: conversation.id, name: conversation.title };
         const checked = picked.some(p => p.id === person.id);
         const summary =
@@ -137,13 +135,7 @@ const PeopleSheet = ({
             onPress={() => toggle(person)}
             accessibilityRole="checkbox"
             accessibilityState={{ checked }}
-            accessibilityLabel={[
-              conversation.title,
-              mustCare ? "꼭 챙길 연락" : null,
-              summary,
-            ]
-              .filter(Boolean)
-              .join(", ")}
+            accessibilityLabel={[conversation.title, summary].join(", ")}
           >
             <Box $checked={checked}>
               {checked && <CheckIcon size={16} color={theme.colors.textOnDark} />}
@@ -153,7 +145,6 @@ const PeopleSheet = ({
             </Avatar>
             <Texts>
               <NameRow>
-                {mustCare && <WarningBadgeIcon size={16} />}
                 <Name numberOfLines={1}>{conversation.title}</Name>
                 <Time>{formatRelative(conversation.lastMessageAt)}</Time>
               </NameRow>
