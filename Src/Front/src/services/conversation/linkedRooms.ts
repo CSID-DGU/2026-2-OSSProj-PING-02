@@ -62,6 +62,7 @@ export const mergeRooms = (rooms: ConversationSummary[]): ConversationSummary =>
     },
     deferred: earliestDeferred(sorted.map(r => r.deferred)),
     replied: sorted.every(r => r.replied),
+    hasTruncated: sorted.some(r => r.hasTruncated),
     rooms: sorted,
   };
 };

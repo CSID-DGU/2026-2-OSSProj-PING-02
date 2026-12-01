@@ -146,6 +146,8 @@ interface StoredState {
   relations: Record<string, { relation: FriendRelation; note: string }>;
   /** D04 붙여넣기로 보완한 잘린 메시지 id (알림 DB 행 id, 최근 RESOLVED_LIMIT개) */
   resolvedTruncated: string[];
+  /** D04에서 그 메시지에 붙여 넣은 내용의 요약 (메시지 id → 요약, resolvedTruncated에 남은 것만, #142) */
+  pastedSummaries: Record<string, string>;
 }
 
 const emptyState = (): StoredState => ({
@@ -155,6 +157,7 @@ const emptyState = (): StoredState => ({
   analysisOff: [],
   relations: {},
   resolvedTruncated: [],
+  pastedSummaries: {},
 });
 
 const KAKAO = "com.kakao.talk";
@@ -164,12 +167,25 @@ const KAKAO = "com.kakao.talk";
  * TODO(샘플로 기준 길이 확인): 99·100·101·150자 메시지 샘플로 정확한 기준 길이를 다시 맞추기
  */
 export const KAKAO_TRUNCATED_MIN_LENGTH = 100;
+/** 끝이 "…"인 메시지는 기준 길이보다 이만큼 짧아도 잘린 것으로 봄 (#142) */
+const ELLIPSIS_MARGIN = 5;
+/** D04 붙여넣기에서 그 메시지를 찾을 때 읽을 대화방 메시지 수 (#142: 상세 200개보다 오래된 메시지도. 네이티브 최대 1000 = 목록 LIST_LIMIT) */
+const TRUNCATED_SEARCH_LIMIT = 1000;
 const RESOLVED_LIMIT = 500;
+/** 저장하지 않는 AI 결과 저장소 (#142 붙여넣기 요약은 대화방 결과로 남기지 않음) */
+const DISCARD_STORE: AiReplyStore = {
+  save: async () => {},
+  listByConversation: async () => [],
+  stats: async () => ({ summaries: 0, replies: 0 }),
+  clearAll: async () => 0,
+};
 
 /**
  * 알림에서 잘린 긴 메시지인지 (#91 판별 규칙, 팀 확정)
  * - 카카오톡: 본문이 기준 길이 이상이면 잘린 것 (알림에 잘림 표시·전용 키가 없어서 길이로만 판단)
- *   끝이 "…"(말줄임표 한 글자)면 길이와 상관없이 잘린 것으로 봄 (보조). 사용자가 흔히 쓰는 "..."는 보지 않음
+ *   끝이 "…"(말줄임표 한 글자)여도 기준-5 이상일 때만 잘린 것 (#142: 사용자가 직접 쓴 짧은 "…" 메시지를 잘림으로 보지 않게)
+ *   사용자가 흔히 쓰는 "..."는 보지 않음
+ *   길이는 글자 수(Array.from, 이모지도 한 글자. #142 예전 text.length는 이모지를 2로 셈)
  * - 내 메시지·안내 문구("사진을 보냈습니다." 등)·사진 등 글자가 아닌 메시지는 제외
  * - 다른 앱은 아직 판별하지 않음 (샘플 없음)
  */
@@ -178,7 +194,15 @@ export const isTruncatedInNotification = (row: StoredNotification) =>
   !row.fromMe &&
   !row.isPlaceholder &&
   row.contentType === "text" &&
-  (row.text.length >= KAKAO_TRUNCATED_MIN_LENGTH || row.text.endsWith("…"));
+  isLongEnough(row.text);
+
+const isLongEnough = (text: string) => {
+  const length = Array.from(text).length;
+  return (
+    length >= KAKAO_TRUNCATED_MIN_LENGTH ||
+    (text.endsWith("…") && length >= KAKAO_TRUNCATED_MIN_LENGTH - ELLIPSIS_MARGIN)
+  );
+};
 
 /**
  * "원문 확인하기"에 보여 줄 메시지 (#120): 요약 카드가 본 범위 + 그 요약 뒤에 새로 온 메시지.
@@ -221,7 +245,8 @@ const byTimeAsc = (a: StoredNotification, b: StoredNotification) =>
 const toMessage = (
   key: string,
   row: StoredNotification,
-  resolved: ReadonlySet<string> = new Set()
+  resolved: ReadonlySet<string> = new Set(),
+  pasted: Readonly<Record<string, string>> = {}
 ): Message => ({
   id: String(row.id),
   conversationId: key,
@@ -232,7 +257,18 @@ const toMessage = (
   receivedAt: iso(row.messageTime),
   // 알림에서 잘린 긴 메시지 (D04 붙여넣기로 보완했으면 더 이상 잘린 것이 아님)
   truncated: isTruncatedInNotification(row) && !resolved.has(String(row.id)),
+  ...(pasted[String(row.id)] ? { pastedSummary: pasted[String(row.id)] } : {}),
 });
+
+// 저장된 상태의 보완 기록으로 메시지 만들기 (#142 붙여 넣은 요약 포함)
+const messageOf = (key: string, row: StoredNotification, state: StoredState) =>
+  toMessage(key, row, new Set(state.resolvedTruncated), state.pastedSummaries);
+
+// 아직 보완하지 않은 잘린 메시지가 있는지 (#142 D01 안내: 대화의 모든 메시지 기준)
+const hasTruncatedIn = (rows: StoredNotification[], state: StoredState) => {
+  const resolved = new Set(state.resolvedTruncated);
+  return rows.some(r => isTruncatedInNotification(r) && !resolved.has(String(r.id)));
+};
 
 /** 알림 한 줄의 보낸 사람 id (문자 tel·인스타 ig, 카카오톡은 이름) */
 
@@ -377,6 +413,19 @@ export const createDeviceConversationService = ({
     return [...rows].sort(byTimeAsc);
   };
 
+  // D04 붙여넣기에서 메시지 하나 찾기 (#142): 상세 행에 없으면 더 오래된 메시지까지 읽어 찾음
+  const findRow = async (key: string, rows: StoredNotification[], messageId: string) => {
+    const near = rows.filter(r => String(r.id) === messageId);
+    if (near.length > 0) return near;
+    const { packageName, conversationId } = parseConversationKey(key);
+    const older = await source.getConversationMessages(
+      packageName,
+      conversationId,
+      TRUNCATED_SEARCH_LIMIT
+    );
+    return older.filter(r => String(r.id) === messageId);
+  };
+
   /**
    * 마지막 메시지 이후에 만든 AI 결과 (그 전 것은 지난 대화라 쓰지 않음).
    * 예전 형식으로 저장된 결과(#65 전, replies[{ label }])는 답장 화면에서 쓸 수 없어 없는 것으로 보고 다시 받음.
@@ -494,7 +543,8 @@ export const createDeviceConversationService = ({
       return {
         conversation,
         accountAnalysisOff,
-        lastMessage: toMessage(key, last, new Set(state.resolvedTruncated)),
+        lastMessage: messageOf(key, last, state),
+        hasTruncated: hasTruncatedIn(rows, state),
         analysis: notAnalyzed(key),
         deferred: state.deferred[key],
         replied: (state.replied[key] ?? 0) >= last.messageTime,
@@ -513,7 +563,8 @@ export const createDeviceConversationService = ({
     return {
       conversation,
       accountAnalysisOff,
-      lastMessage: toMessage(key, last, new Set(state.resolvedTruncated)),
+      lastMessage: messageOf(key, last, state),
+      hasTruncated: hasTruncatedIn(rows, state),
       analysis,
       deferred: state.deferred[key],
       replied: (state.replied[key] ?? 0) >= last.messageTime,
@@ -565,7 +616,7 @@ export const createDeviceConversationService = ({
     links: FriendLinks
   ): Promise<ConversationDetail> => ({
     ...(await summarize(key, rows, state, links, true)),
-    messages: rows.map(r => toMessage(key, r, new Set(state.resolvedTruncated))),
+    messages: rows.map(r => messageOf(key, r, state)),
     sourceMessageIds: await sourceIdsOf(key, rows),
     // 메시지에서 찾은 일정은 services.calendar(findEventsInMessages, #80)가 맡음
     events: [],
@@ -857,13 +908,17 @@ export const createDeviceConversationService = ({
         .sort((a, b) => b.message.receivedAt.localeCompare(a.message.receivedAt));
     },
 
+    // D04 붙여넣기 (#142)
+    // - messageId: 그 메시지 행을 직접 찾음 (상세의 최근 200개(DETAIL_LIMIT)보다 오래된 메시지도)
+    //   없으면 그 대화의 보완하지 않은 잘린 메시지 전부. 찾은 게 0건이면 AI를 부르지 않고 오류
+    // - 보낸 사람은 그 메시지의 보낸 사람 (단톡에서 이름이 빈 메시지는 #107 임시 이름)
+    // - 요약은 그 메시지에만 남기고(pastedSummaries) 대화방 "전체 대화" 요약(latestAiReply)은 바꾸지 않음
     async summarizePasted(key, text, messageId) {
       const trimmed = text.trim();
       if (!trimmed) {
         throw new ServiceError(CONVERSATION_ERROR_CODE.analysisFailed, "요약할 내용이 없습니다.");
       }
       const [rows, state, links] = await Promise.all([loadRows(key), readState(), friendLinks()]);
-      const last = rows[rows.length - 1];
       const linked = linkOf(key, rows, state, links);
       if (linked.accountAnalysisOff) {
         throw new ServiceError(
@@ -871,29 +926,48 @@ export const createDeviceConversationService = ({
           "연락 분석을 꺼 둔 친구라 요약하지 않아요"
         );
       }
+      const resolved = new Set(state.resolvedTruncated);
+      const targets = messageId
+        ? (await findRow(key, rows, messageId)).filter(isTruncatedInNotification)
+        : rows.filter(r => isTruncatedInNotification(r) && !resolved.has(String(r.id)));
+      if (targets.length === 0) {
+        throw new ServiceError(
+          CONVERSATION_ERROR_CODE.analysisFailed,
+          "보완할 잘린 메시지를 찾지 못했어요"
+        );
+      }
+      const target = targets[targets.length - 1];
+      const group = linked.conversation.kind === "group";
+      const sender =
+        group && !target.sender.trim() ? UNKNOWN_GROUP_SENDER : target.sender || linked.conversation.title;
       const aiRequest = aiRequestOf(key, rows, linked, links);
       const saved = await requestAiReply(
         {
           conversationId: key,
-          messages: [{ sender: last.sender || toConversation(key, rows).title, text: trimmed }],
-          // 말투는 붙여 넣은 글이 아니라 그 대화로 정함 (대화방을 열 때 같은 말투라 다시 받지 않음, #102)
+          messages: [{ sender, text: trimmed }],
+          // 말투는 붙여 넣은 글이 아니라 그 대화로 정함 (#102)
           relation: linked.conversation.relation,
           relationNote: linked.conversation.relationNote,
           relationMessages: aiRequest.messages.length > 0 ? aiRequest.messages : undefined,
           ...(aiRequest.group && { conversationType: "GROUP" as const }),
           names: await namesFor(rows),
         },
-        { ai, store: aiReplies, network }
+        // 대화방 AI 결과 저장소에 넣지 않음: 넣으면 그 대화방 "전체 대화" 요약이 붙여 넣은 글 요약으로 바뀜
+        { ai, store: DISCARD_STORE, network }
       );
-      // 보완한 잘린 메시지 표시 (messageId가 없으면 그 대화의 잘린 메시지 전부)
-      const done = rows
-        .filter(r => isTruncatedInNotification(r) && (!messageId || String(r.id) === messageId))
-        .map(r => String(r.id));
-      if (done.length > 0) {
-        await updateState(s => {
-          s.resolvedTruncated = [...new Set([...s.resolvedTruncated, ...done])].slice(-RESOLVED_LIMIT);
+      const done = targets.map(r => String(r.id));
+      await updateState(s => {
+        s.resolvedTruncated = [...new Set([...s.resolvedTruncated, ...done])].slice(-RESOLVED_LIMIT);
+        const kept = new Set(s.resolvedTruncated);
+        const summaries: Record<string, string> = {};
+        for (const [id, summary] of Object.entries(s.pastedSummaries)) {
+          if (kept.has(id)) summaries[id] = summary;
+        }
+        done.forEach(id => {
+          summaries[id] = saved.summary;
         });
-      }
+        s.pastedSummaries = summaries;
+      });
       return saved.summary;
     },
 
