@@ -118,7 +118,7 @@ test("회원가입은 필수 항목과 비밀번호 확인을 검사한다", asy
 
   expect(findText(root, "말씨앗을 함께 시작해요").length).toBe(1);
   // 약관은 서비스에서 받아 오므로 목록이 나타난 뒤에 검사
-  await waitForText(root, "[필수] 서비스 이용약관 동의");
+  await waitForText(root, "[필수] 서비스 이용약관");
   await type(root, "비밀번호", "12345678");
   await type(root, "비밀번호 확인", "12345679");
   await press(root, "회원가입");
@@ -225,19 +225,19 @@ test("회원가입: 외부 AI 전송 동의도 [필수], 동의하지 않으면 
   const root = await renderApp();
   await press(root, "시작하기");
   await press(root, "회원가입");
-  await waitForText(root, "[필수] 외부 AI 서버 전송·국외 이전 동의");
-  expect(findText(root, "[선택] 외부 AI 서버 전송·국외 이전 동의").length).toBe(0);
+  await waitForText(root, "[필수] 외부 AI 서버 전송 및 국외 이전 동의");
+  expect(findText(root, "[선택] 외부 AI 서버 전송 및 국외 이전 동의").length).toBe(0);
   // 선택 약관이 없으니 "선택 항목은 동의하지 않아도…" 안내도 없음
   expect(findText(root, "선택 항목은 동의하지 않아도 가입할 수 있어요.").length).toBe(0);
 
   // 서비스·개인정보만 동의하면 아직 필수 약관 안내
-  await pressByRole(root, "checkbox", "[필수] 서비스 이용약관 동의");
+  await pressByRole(root, "checkbox", "[필수] 서비스 이용약관");
   await pressByRole(root, "checkbox", "[필수] 개인정보 수집 및 이용 동의");
   await press(root, "회원가입");
   expect(findText(root, "필수 약관에 모두 동의해주세요.").length).toBe(1);
 
   // AI 전송 동의까지 하면 약관 안내는 사라짐 (다른 칸 안내는 그대로)
-  await pressByRole(root, "checkbox", "[필수] 외부 AI 서버 전송·국외 이전 동의");
+  await pressByRole(root, "checkbox", "[필수] 외부 AI 서버 전송 및 국외 이전 동의");
   await press(root, "회원가입");
   expect(findText(root, "필수 약관에 모두 동의해주세요.").length).toBe(0);
   expect(findText(root, "이름을 입력해주세요.").length).toBe(1);

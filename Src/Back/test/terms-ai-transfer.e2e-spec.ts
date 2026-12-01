@@ -23,7 +23,7 @@ async function addAiTerms(required = false): Promise<void> {
     type: TermsType.AI_TRANSFER,
     version: '1.0.0',
     required,
-    title: '외부 AI 서버 전송 및 국외 이전 동의 (초안)',
+    title: '외부 AI 서버 전송 및 국외 이전 동의',
     url: 'https://example.com/terms/ai-transfer',
     effectiveAt: new Date('2026-12-01T00:00:00Z'),
   });
