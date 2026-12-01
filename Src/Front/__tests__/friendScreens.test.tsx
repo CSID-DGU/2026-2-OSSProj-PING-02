@@ -27,6 +27,7 @@ import {
   press,
   pressByRole,
   renderApp,
+  type,
   waitForText,
   type Instance,
 } from "../test-utils/app";
@@ -214,6 +215,15 @@ describe("화면", () => {
     expect(findText(root, "아직 친구가 없어요")).toHaveLength(0);
     await press(root, "연락처 연동하기");
     await waitForText(root, "연락처로 친구 목록을\n만들어볼까요?");
+  });
+
+  test("친구 0명이어도 검색창이 보이고, 검색하면 결과 없음 안내", async () => {
+    const root = await start({ emptyFriends: true });
+    await pressByRole(root, "tab", "친구");
+    await waitForText(root, "아직 친구가 없어요.\n연락처를 연동해볼까요?");
+    await type(root, "친구 이름 검색", "민지");
+    await waitForText(root, "‘민지’ 친구를 찾지 못했어요");
+    expect(findText(root, "연락처 연동하기")).toHaveLength(0);
   });
 
   test("E05 첫마디 친구 고르기의 친구 0명은 연동 버튼 없이 예전 안내", async () => {

@@ -105,6 +105,16 @@ const FriendList = ({
   };
 
   const empty = (() => {
+    // 검색 중이면 친구가 0명이어도 "찾지 못했어요" (#137: 0명일 때도 검색창이 보임)
+    if (searching) {
+      return (
+        <EmptyNotice>
+          <Notice align="center" title={`‘${query.trim()}’ 친구를 찾지 못했어요`}>
+            다른 이름이나 메신저에서 쓰는 이름으로 찾아봐도 괜찮아요.
+          </Notice>
+        </EmptyNotice>
+      );
+    }
     if (friends.length === 0) {
       // 친구 탭: Figma "E02 / 연락처 연동 전(친구없음 상태)" (#137)
       // 문구 → 캐릭터(NEW 빈 상태와 같은 그림 malssi-new-empty) → [연락처 연동하기] → 설정 H03 (#125)
@@ -112,7 +122,7 @@ const FriendList = ({
       if (onImportContacts) {
         return (
           <NewEmpty>
-            {/* TODO(Figma 스타일 확인): 친구 목록 빈 상태 문구와 같은 bodySmallMedium 13/20 */}
+            {/* 시안 13/20 Medium = bodySmallMedium (디자이너 확인) */}
             <NewEmptyText>{"아직 친구가 없어요.\n연락처를 연동해볼까요?"}</NewEmptyText>
             <NewEmptyImage source={newEmptyImage} accessible={false} />
             <NewEmptyActions>
@@ -128,15 +138,6 @@ const FriendList = ({
         <EmptyNotice>
           <Notice align="center" title="아직 친구가 없어요">
             메신저에서 연락이 오면 같은 사람의 계정끼리 모아 여기에 보여 드릴게요.
-          </Notice>
-        </EmptyNotice>
-      );
-    }
-    if (searching) {
-      return (
-        <EmptyNotice>
-          <Notice align="center" title={`‘${query.trim()}’ 친구를 찾지 못했어요`}>
-            다른 이름이나 메신저에서 쓰는 이름으로 찾아봐도 괜찮아요.
           </Notice>
         </EmptyNotice>
       );
@@ -171,13 +172,12 @@ const FriendList = ({
   return (
     <>
       <Top>
-        {friends.length > 0 && (
-          <FriendSearchBar
-            value={query}
-            onChangeText={setQuery}
-            focusKey={focusSearchKey}
-          />
-        )}
+        {/* 친구가 0명이어도 검색창은 보임 (#137 시안 "연락처 연동 전(친구없음 상태)") */}
+        <FriendSearchBar
+          value={query}
+          onChangeText={setQuery}
+          focusKey={focusSearchKey}
+        />
         <Tabs>
           <UnderlineTabs tabs={FRIEND_TABS} value={tab} onChange={setTab} />
         </Tabs>
