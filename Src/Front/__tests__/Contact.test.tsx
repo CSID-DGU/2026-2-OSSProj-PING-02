@@ -724,7 +724,7 @@ describe("05 연락 D03 상세·답장", () => {
 describe("05 연락 D01 목록·D02 분석 대화방 관리", () => {
   beforeEach(() => seed());
 
-  test("꼭 챙길 연락 탭은 별 친구·직장·경조사만, 이름 앞에 꼭 챙길 연락 표시", async () => {
+  test("꼭 챙길 연락 탭은 별 친구·직장·경조사만, 이름 앞 !는 인식 못 한 장문이 있는 대화만 (#143)", async () => {
     const root = await openContacts();
     expect(rowNames(root)).toContain("하늘");
     const label = (name: string) =>
@@ -734,8 +734,10 @@ describe("05 연락 D01 목록·D02 분석 대화방 관리", () => {
           n.props.accessibilityHint === "눌러서 자세히 봐요" &&
           String(n.props.accessibilityLabel).startsWith(`${name}, `)
       ).props.accessibilityLabel as string;
-    expect(label("민지")).toContain("꼭 챙길 연락");
-    expect(label("하늘")).not.toContain("꼭 챙길 연락");
+    // 민지는 잘린 장문이 있음, 준호는 없음
+    expect(label("민지")).toContain("인식에 실패한 장문 메시지 있음");
+    expect(label("준호")).not.toContain("인식에 실패한 장문 메시지 있음");
+    expect(label("민지")).not.toContain("꼭 챙길 연락");
     await pressByRole(root, "tab", "꼭 챙길 연락");
     await waitUntil(() => !rowNames(root).includes("하늘"), "꼭 챙길 연락만");
     // 관계·별/하트는 친구 정보 기준 (#86 리뷰): 민지 친구♥, 예린 직장★ / 김서연 선배는 경조사, 운영진 방은 단톡 관계(직장)
