@@ -13,6 +13,11 @@ export interface SavedAiReply {
   id: string;
   conversationId: string;
   createdAt: number;
+  /**
+   * 이 결과를 만들 때 본 대화의 마지막 메시지 시각 (#108). 다음 요약은 이 시각 뒤의 메시지만 보냄.
+   * 붙여 넣은 글 요약과 #108 전에 저장한 결과는 없음
+   */
+  lastMessageTime?: number;
   relation: Relation;
   /** AI가 판단한 결정 필요 여부. true면 replies가 입장 3 × 말투 3 = 9개 */
   needsDecision: boolean;
