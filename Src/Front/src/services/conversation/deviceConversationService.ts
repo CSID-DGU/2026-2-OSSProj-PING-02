@@ -69,6 +69,11 @@ const DETAIL_LIMIT = 200;
 /** AI에 넘길 최근 메시지 수 (서버 1,000자 상한은 requestAiReply가 오래된 것부터 잘라 맞춤) */
 const AI_MESSAGE_LIMIT = 20;
 export const STATE_KEY = "malssiat.deviceConversationState";
+/**
+ * AI 요청에서 보낸 사람을 모르는 단톡 메시지의 임시 이름 (#107).
+ * 띄어쓰기가 있어 성 뺀 이름이 생기지 않음 (toMaskNames). 가려져도 되돌리면 그대로
+ */
+export const UNKNOWN_GROUP_SENDER = "알 수 없는 참여자";
 /** 자동 요약 한 번에 보낼 최대 대화방 수 (서버 사용자별 한도 분당 10회 아래로, Doc/AI_답장_API_명세.md) */
 export const AUTO_SUMMARY_MAX = 8;
 /** 자동 요약은 마지막 메시지가 이 기간 안인 대화방만 (오래된 대화까지 몰아서 보내지 않게, 알림 센터와 같은 7일) */
@@ -402,15 +407,17 @@ export const createDeviceConversationService = ({
   ) => {
     const offSender = isOffSender(key, linked.conversation.app, links);
     const sendable = rows.filter(r => !offSender(r));
+    const group = linked.conversation.kind === "group";
     // 안내 문구("사진을 보냈습니다." 등)는 대화 내용이 아니라서 AI에 보내지 않음
     const messages: ConversationMessage[] = sendable
       .filter(r => !r.isPlaceholder)
       .slice(-AI_MESSAGE_LIMIT)
       // 내 메시지는 보낸 사람 "나" + fromMe (결정 판단에서 빠지고 내 말투 판단에 씀, 내 인스타 아이디도 보내지 않음, #91)
+      // 단톡에서 보낸 사람 이름이 빈 줄(카톡 미리보기 "표시 안 함")은 ": 내용"이 되지 않게 임시 이름 (#107)
       .map(r =>
         r.fromMe
           ? { sender: "나", text: r.text, fromMe: true }
-          : { sender: r.sender, text: r.text }
+          : { sender: group && !r.sender.trim() ? UNKNOWN_GROUP_SENDER : r.sender, text: r.text }
       );
     const chip = linked.conversation.relation;
     // 관계 설명: 연결된 1:1은 친구 memo, 아니면 대화방 설명 (linkConversation이 채움, #104)

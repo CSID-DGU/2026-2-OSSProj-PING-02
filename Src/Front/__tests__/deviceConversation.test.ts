@@ -409,6 +409,42 @@ describe("내가 보낸 메시지 (#91 from_me)", () => {
   });
 });
 
+describe("단톡 보낸 사람 (#107)", () => {
+  const groupRow = (over: Partial<StoredNotification>) =>
+    row({ conversationId: "g", conversationTitle: "동아리", isGroupConversation: true, ...over });
+
+  test("메시지마다 보낸 사람 이름이 화면용 메시지에 그대로 간다", async () => {
+    const service = setup([
+      groupRow({ sender: "참여자A", text: "회의 언제 해?", messageTime: 1_000 }),
+      groupRow({ sender: "참여자B", text: "금요일 어때?", messageTime: 2_000 }),
+      groupRow({ sender: "나", fromMe: true, text: "좋아", messageTime: 3_000 }),
+    ]);
+    const detail = await service.get(toConversationKey(KAKAO, "g"));
+    expect(detail.messages.map(m => [m.accountId, m.senderName])).toEqual([
+      ["name:참여자A", "참여자A"],
+      ["name:참여자B", "참여자B"],
+      [null, "나"],
+    ]);
+  });
+
+  test("AI 요청에서 보낸 사람 이름이 빈 단톡 줄은 임시 이름으로 채운다 (': 내용'이 되지 않게)", async () => {
+    const { ai, calls } = spyAi();
+    const service = setup(
+      [
+        groupRow({ sender: "참여자A", text: "회의 언제 해?", messageTime: 1_000 }),
+        groupRow({ sender: "", text: "금요일 어때?", messageTime: 2_000 }),
+      ],
+      ai
+    );
+    await service.analyze(toConversationKey(KAKAO, "g"));
+    expect(calls).toHaveLength(1);
+    const lines = calls[0].text.split("\n");
+    expect(lines).toHaveLength(2);
+    // 임시 이름도 보낸 사람 이름처럼 가려져 자리표시로 감
+    lines.forEach(line => expect(line).toMatch(/^\[이름\d+\]: /));
+  });
+});
+
 // #91 카카오톡 잘린 메시지 판별 (실기기: 원래 104자보다 긴 메시지가 알림에는 끝 표시 없이 104자로 옴)
 describe("잘린 메시지 판별 (카카오톡)", () => {
   const long = (n: number) => "가".repeat(n);
