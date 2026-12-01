@@ -13,6 +13,9 @@ export const AI_DEFAULTS = {
   timeoutMs: 30_000,
   maxOutputTokens: 1500,
   anthropicMaxOutputTokens: 4096,
+  // #111: 앱이 단톡방처럼 여러 메시지를 묶어 보낼 수 있게 1000 → 2000. 참고 메시지(context)는 따로 500
+  maxInputChars: 2000,
+  maxContextChars: 500,
 } as const;
 
 export default () => {
@@ -53,7 +56,8 @@ export default () => {
       model: process.env.AI_MODEL ?? '',
       timeoutMs: toInt(process.env.AI_TIMEOUT_MS, AI_DEFAULTS.timeoutMs),
       maxOutputTokens: toInt(process.env.AI_MAX_OUTPUT_TOKENS, AI_DEFAULTS.maxOutputTokens),
-      maxInputChars: toInt(process.env.AI_MAX_INPUT_CHARS, 1000),
+      maxInputChars: toInt(process.env.AI_MAX_INPUT_CHARS, AI_DEFAULTS.maxInputChars),
+      maxContextChars: toInt(process.env.AI_MAX_CONTEXT_CHARS, AI_DEFAULTS.maxContextChars),
       perMinute: toInt(process.env.AI_RATE_PER_MINUTE, 10),
       perDay: toInt(process.env.AI_RATE_PER_DAY, 300),
       // 어느 통로를 쓸지. 비어 있으면 주 통로(openrouter). anthropic 은 보조(테스트용) 통로.
