@@ -21,6 +21,7 @@ import ProfileCard from "@components/contact/ProfileCard";
 import { APP_LABEL, RELATION_OPTIONS } from "@constants/contact";
 import { FRIEND_TABS, type FriendTab } from "@constants/friend";
 import { useAuthNavigation } from "@hooks/useAuthNavigation";
+import { subscribeConversations } from "@hooks/useConversations";
 import { useFocusLoad } from "@hooks/useFocusLoad";
 import {
   appsOf,
@@ -84,7 +85,10 @@ const FriendDetail = () => {
   const busy = useRef(false);
 
   const load = useCallback(() => services.friends.get(personId), [personId]);
-  const { state, retry, reload } = useFocusLoad(load);
+  // 새 메시지가 저장되면 다시 읽음 (#136). 기본 정보 입력칸은 처음 값만 받아서 쓰던 글자는 그대로
+  const { state, retry, reload } = useFocusLoad(load, {
+    subscribe: subscribeConversations,
+  });
   const detail = state.status === "ready" ? state.data : null;
   const isNew = detail ? !detail.person.isFriend : false;
 
