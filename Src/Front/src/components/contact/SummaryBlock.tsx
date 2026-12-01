@@ -1,7 +1,7 @@
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import styled, { useTheme } from "styled-components/native";
 import { ChevronDownIcon } from "@core/ui/icon";
-import { APP_ICON, APP_LABEL, formatRelative } from "@constants/contact";
+import { accountLabelOf, APP_ICON, APP_LABEL, formatRelative } from "@constants/contact";
 import type { Message, MessengerApp } from "@services";
 
 // 05 연락 D03 "요약" / D05 "전체 대화"·"나를 언급한 내용"·"답장 필요" 구역 (시안 ÷2)
@@ -24,7 +24,12 @@ interface SummaryBlockProps {
   //   보낸 사람(cardTitle, titleSection 14/20 SemiBold) · 본문 captionDense 11/12 두 줄 ·
   //   시각은 받은 시각(captionHero 11/17, 오늘이면 "8:45")을 이름 줄 높이에
   variant?: "summary" | "message";
+  // 단톡(D05, #107): 원문 말풍선 위에 보낸 사람 이름(내 메시지는 "나"). 1:1은 그대로
+  group?: boolean;
 }
+
+// 단톡 원문에서 내 메시지의 이름 줄 (시안에 없어 정함, #107)
+const MY_NAME = "나";
 
 // "8:45" (오늘) / 그 전은 "11월 25일"
 const formatClock = (iso: string, now = new Date()) => {
@@ -43,6 +48,7 @@ const SummaryBlock = ({
   receivedAt,
   messages,
   variant = "summary",
+  group = false,
 }: SummaryBlockProps) => {
   const theme = useTheme();
   const [open, setOpen] = useState(false);
@@ -76,15 +82,28 @@ const SummaryBlock = ({
 
       {open && (
         <Originals accessibilityLabel={`${title} 원문`}>
-          {messages.map(m => (
-            <BubbleRow key={m.id}>
-              <Tail />
-              <Bubble>
-                {/* TODO(Figma 스타일 확인): 가장 가까운 captionRegular 12/17 */}
-                <BubbleText>{m.truncated ? `${m.text}…` : m.text}</BubbleText>
-              </Bubble>
-            </BubbleRow>
-          ))}
+          {messages.map((m, i) => {
+            // 단톡(D05 원문 시안 12/1, #107): 말풍선은 1:1과 같고 모두 왼쪽, 위에 보낸 사람 이름
+            // 내 메시지는 "나". 같은 사람이 이어 보내면 첫 말풍선에만, 이름이 빈 메시지(카톡 미리보기 "표시 안 함")는 생략
+            const sender = !group
+              ? ""
+              : m.accountId === null
+              ? MY_NAME
+              : accountLabelOf(app, m).trim();
+            const showName = !!sender && messages[i - 1]?.accountId !== m.accountId;
+            return (
+              <Fragment key={m.id}>
+                {showName && <SenderName numberOfLines={1}>{sender}</SenderName>}
+                <BubbleRow>
+                  <Tail />
+                  <Bubble>
+                    {/* TODO(Figma 스타일 확인): 가장 가까운 captionRegular 12/17 */}
+                    <BubbleText>{m.truncated ? `${m.text}…` : m.text}</BubbleText>
+                  </Bubble>
+                </BubbleRow>
+              </Fragment>
+            );
+          })}
         </Originals>
       )}
 
@@ -155,6 +174,9 @@ const Originals = styled.View`
   background-color: ${({ theme }) => theme.colors.feedbackInfoBg};
 `;
 
+// 말풍선 꼬리 폭. 단톡 보낸 사람 이름 줄도 이만큼 들여 말풍선 몸통과 맞춤
+const TAIL_WIDTH = 9;
+
 const BubbleRow = styled.View`
   flex-direction: row;
   align-items: center;
@@ -166,10 +188,17 @@ const Tail = styled.View`
   height: 0px;
   border-top-width: 5px;
   border-bottom-width: 5px;
-  border-right-width: 9px;
+  border-right-width: ${TAIL_WIDTH}px;
   border-top-color: transparent;
   border-bottom-color: transparent;
   border-right-color: ${({ theme }) => theme.colors.brandSeed};
+`;
+
+// 단톡 보낸 사람 이름 (D05 원문 시안 12/1, #107): Caption/Regular 12/17 · text/primary
+const SenderName = styled.Text`
+  padding-left: ${TAIL_WIDTH}px;
+  ${({ theme }) => theme.fonts.captionRegular};
+  color: ${({ theme }) => theme.colors.textPrimary};
 `;
 
 const Bubble = styled.View`
