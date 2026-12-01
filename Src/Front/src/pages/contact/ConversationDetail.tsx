@@ -375,6 +375,15 @@ const DetailBody = ({
                 : conversation.title
             }
             relationLabel={relationLabel}
+            // ✏️ → D06 친구 설정 (#133). 단톡·친구와 연결 안 된 대화는 친구가 없어 숨김
+            onEdit={
+              !group && conversation.personId
+                ? () =>
+                    navigation.navigate("FriendSettings", {
+                      personId: conversation.personId!,
+                    })
+                : undefined
+            }
             apps={
               contact?.apps ?? [...new Set(rooms.map((r) => r.conversation.app))]
             }

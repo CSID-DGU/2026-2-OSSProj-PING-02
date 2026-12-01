@@ -76,6 +76,8 @@ export const createTabStack = (
 
       {/* Friend (05 친구) */}
       <Stack.Screen name="FriendDetail" component={FriendDetail} />
+      {/* 05 연락 D06 친구 설정 (#133): 같은 화면을 머리만 바꿔 씀 */}
+      <Stack.Screen name="FriendSettings" component={FriendDetail} />
       <Stack.Screen name="FirstWords" component={FirstWords} />
       <Stack.Screen name="FirstWordsPick" component={FirstWordsPick} />
     </Stack.Navigator>

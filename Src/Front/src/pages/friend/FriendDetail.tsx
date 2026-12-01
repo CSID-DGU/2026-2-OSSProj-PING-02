@@ -17,11 +17,13 @@ import AccountSheet from "@components/friend/AccountSheet";
 import ConnectFriendSheet from "@components/friend/ConnectFriendSheet";
 import SameNamePopup from "@components/friend/SameNamePopup";
 import { accountAppLabel } from "@components/friend/AccountLine";
-import { APP_LABEL } from "@constants/contact";
+import ProfileCard from "@components/contact/ProfileCard";
+import { APP_LABEL, RELATION_OPTIONS } from "@constants/contact";
 import { FRIEND_TABS, type FriendTab } from "@constants/friend";
 import { useAuthNavigation } from "@hooks/useAuthNavigation";
 import { useFocusLoad } from "@hooks/useFocusLoad";
 import {
+  appsOf,
   services,
   type Account,
   type FriendDetail as Detail,
@@ -32,6 +34,7 @@ import {
 import type { AppParamList } from "@routes/types";
 
 // 06 친구 상세 (Figma "06 친구 최종" E02 · E03 · E03-1~4 · E04 · E04-1, 720px ÷2)
+// + 05 연락 D06 친구 설정 (라우트 FriendSettings, #133): 앱바 "친구 설정" + D03 프로필 카드 → 하위 탭, 내용은 같음
 // 앱바("친구", 뒤로가기, 🔔) → 검색창 → 6개 탭 → 친구 줄 → 하위 탭(기본 정보 · 연결 계정 · 원문 관리)
 // - 검색창·6개 탭은 목록으로 가는 길: 탭을 누르면 목록으로 돌아가 그 탭, 검색창을 누르면 목록 검색칸에 포커스
 //   (6개 탭에는 이 친구가 속한 탭이 선택돼 보임: NEW · 관계 · 관계가 없으면 전체)
@@ -67,8 +70,10 @@ const tabOf = ({ person }: Detail): FriendTab =>
 const FriendDetail = () => {
   const navigation = useAuthNavigation();
   const toast = useToast();
-  const { params } = useRoute<RouteProp<AppParamList, "FriendDetail">>();
-  const { personId } = params;
+  const route = useRoute<RouteProp<AppParamList, "FriendDetail" | "FriendSettings">>();
+  const { personId } = route.params;
+  // 05 연락 D06 친구 설정 (#133): 같은 화면, 머리만 "친구 설정" + D03 프로필 카드 (검색창·6개 탭·친구 줄 없음)
+  const settings = route.name === "FriendSettings";
   const [subTab, setSubTab] = useState<SubTab>("info");
   const [connect, setConnect] = useState<ConnectSheet | null>(null);
   const [friends, setFriends] = useState<FriendSummary[]>([]);
@@ -133,7 +138,8 @@ const FriendDetail = () => {
   };
 
   // 이 친구가 다른 친구에 합쳐져 사라지면 그 친구 상세로 바꿔 끼움
-  const openFriend = (id: string) => navigation.replace("FriendDetail", { personId: id });
+  const openFriend = (id: string) =>
+    navigation.replace(settings ? "FriendSettings" : "FriendDetail", { personId: id });
 
   // 고를 친구 목록을 못 읽으면 시트를 열지 않고 안내
   const openConnect = (sheet: ConnectSheet) =>
@@ -312,22 +318,41 @@ const FriendDetail = () => {
 
   return (
     <TabScreen
-      title="친구"
+      title={settings ? "친구 설정" : "친구"}
       divider={false}
       background="surface"
       onBack={() => navigation.goBack()}
     >
       <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={scrollContent}>
-        <Top testID="friend-detail-top">
-          <FriendSearchBar onPress={() => goToList({ focusSearch: Date.now() })} />
-          <Tabs>
-            <UnderlineTabs
-              tabs={FRIEND_TABS}
-              value={detail ? tabOf(detail) : "all"}
-              onChange={tab => goToList({ tab })}
-            />
-          </Tabs>
-        </Top>
+        {settings ? (
+          // D06: D03과 같은 프로필 카드 (✏️는 이 화면이라 숨김)
+          detail && (
+            <ProfileTop>
+              <ProfileCard
+                name={detail.person.displayName}
+                relationLabel={
+                  RELATION_OPTIONS.find(o => o.value === detail.person.relation)?.label
+                }
+                apps={appsOf(detail.accounts)}
+                contact={{
+                  phone: detail.person.phone ?? null,
+                  birthday: detail.person.birthday ?? null,
+                }}
+              />
+            </ProfileTop>
+          )
+        ) : (
+          <Top testID="friend-detail-top">
+            <FriendSearchBar onPress={() => goToList({ focusSearch: Date.now() })} />
+            <Tabs>
+              <UnderlineTabs
+                tabs={FRIEND_TABS}
+                value={detail ? tabOf(detail) : "all"}
+                onChange={tab => goToList({ tab })}
+              />
+            </Tabs>
+          </Top>
+        )}
 
         {!detail ? (
           <LoadState
@@ -338,15 +363,18 @@ const FriendDetail = () => {
           />
         ) : (
           <>
-            <RowSlot>
-              <FriendRow item={detail} />
-            </RowSlot>
-            <SubTabs>
+            {!settings && (
+              <RowSlot>
+                <FriendRow item={detail} />
+              </RowSlot>
+            )}
+            <SubTabs $settings={settings}>
+              {/* D06 하위 탭은 D03 탭(최근 연락·관계·관련 일정)과 같은 글자·자리 */}
               <UnderlineTabs
                 tabs={SUB_TABS}
                 value={subTab}
                 onChange={setSubTab}
-                typo="labelRelationChip"
+                {...(settings ? {} : { typo: "labelRelationChip" as const })}
               />
             </SubTabs>
             {body}
@@ -430,10 +458,15 @@ const RowSlot = styled.View`
   margin-top: 12px;
 `;
 
-// 친구 줄 아래 13 → 하위 탭
-const SubTabs = styled.View`
-  margin-top: 13px;
+// 친구 줄 아래 13 → 하위 탭 / D06은 D03처럼 프로필 카드 아래 16
+const SubTabs = styled.View<{ $settings: boolean }>`
+  margin-top: ${({ $settings }) => ($settings ? 16 : 13)}px;
   padding: 0px 16px;
+`;
+
+// D06: 앱바 아래 프로필 카드 (D03 ConversationDetail Top과 같음)
+const ProfileTop = styled.View`
+  padding-top: 2px;
 `;
 
 // E02: 하위 탭 아래 약 49 → 질문 2줄(headingDialog 18/26) → 30 → 버튼 2개(사이 4, 양옆 16) → 텍스트 버튼
