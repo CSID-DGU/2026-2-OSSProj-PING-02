@@ -118,6 +118,9 @@ export const Calendar = ({
               >
                 {({ pressed }) => (
                   <DayCircle
+                    // #150: 평소엔 바탕이 투명해 새 구조(Fabric)가 이 View를 납작하게 없앴다가(view flattening)
+                    // 눌림·선택으로 색이 생길 때 다시 만들면서 border-radius가 빠져 네모로 보였음 → 항상 실제 View로 둠
+                    collapsable={false}
                     $selected={selected}
                     $pressed={pressed}
                     $size={metric.circle}
