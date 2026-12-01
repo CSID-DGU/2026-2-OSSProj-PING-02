@@ -147,4 +147,38 @@ describe("#158 입력칸 자동 스크롤", () => {
     expect(scrollTo).toHaveBeenCalledWith({ y: 388, animated: true });
     focused.mockRestore();
   });
+
+  test("회원가입(AuthLayout): 입력칸이 가려지면 칸 아래 안내 문구까지 보이게 스크롤 (#162)", async () => {
+    services.tokens.set(null);
+    const root = await renderApp();
+    await press(root, "시작하기");
+    await press(root, "회원가입");
+    const input = await waitForInput(root, "아이디");
+    const scrollNode = scrollOf(input);
+    expect(typeof scrollNode?.props.onLayout).toBe("function");
+    const scroll = scrollNode!.instance as {
+      getNativeScrollRef: () => unknown;
+      getInnerViewRef: () => unknown;
+      scrollTo: (o: { y: number; animated?: boolean }) => void;
+    };
+    const scrollTo = jest.spyOn(scroll, "scrollTo").mockImplementation(() => {});
+    jest.spyOn(scroll, "getInnerViewRef").mockReturnValue({});
+    jest.spyOn(scroll, "getNativeScrollRef").mockReturnValue({
+      measureInWindow: (cb: (x: number, y: number, w: number, h: number) => void) => cb(0, 100, 360, 300),
+    });
+    const focused = jest.spyOn(TextInput.State, "currentlyFocusedInput").mockReturnValue({
+      measureInWindow: (cb: (x: number, y: number, w: number, h: number) => void) => cb(0, 360, 320, 52),
+      measureLayout: (_rel: unknown, ok: (x: number, y: number) => void) => ok(0, 700),
+    } as never);
+
+    await act(async () => {
+      DeviceEventEmitter.emit("keyboardDidShow", {
+        endCoordinates: { screenX: 0, screenY: 500, width: 360, height: 300 },
+      });
+      await new Promise<void>(r => setTimeout(r, 120));
+    });
+    // 700 + 52 + 48 - 300 = 500 (입력칸 아래 여백 48에 안내 문구가 들어감)
+    expect(scrollTo).toHaveBeenCalledWith({ y: 500, animated: true });
+    focused.mockRestore();
+  });
 });

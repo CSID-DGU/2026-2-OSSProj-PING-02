@@ -189,13 +189,19 @@ const emptyState = (): StoredState => ({
 
 const KAKAO = "com.kakao.talk";
 /**
- * 카카오톡이 알림에서 자르는 긴 메시지의 기준 길이 (#91, 실기기 샘플 2026-11).
- * 원래 104자보다 긴 메시지가 알림에는 끝 표시(…) 없이 104자로 왔음 → 100자 이상이면 잘린 것으로 봄.
- * TODO(샘플로 기준 길이 확인): 99·100·101·150자 메시지 샘플로 정확한 기준 길이를 다시 맞추기
+ * 카카오톡이 알림에서 자르는 길이 (#162, 실기기 갤럭시 S24 2026-12-02, UTF-16 글자 수 = text.length)
+ * - 1:1 사람: 152·302자는 끝까지 오고 502·802·1502자는 모두 정확히 500자에서 잘림 (끝 표시 없음)
+ * - 1:1 채널(업체): 정확히 200자에서 잘린 것 2건, 162·192·193·196자는 끝까지
+ * - 단톡: 498자에서 잘린 것 1건(네이티브가 끝 공백을 자름), 158·165·198·286자는 끝까지
+ * #91의 104자 기준은 이제 맞지 않음 (100~500자 메시지가 잘린 것으로 잘못 보였음)
  */
-export const KAKAO_TRUNCATED_MIN_LENGTH = 100;
-/** 끝이 "…"인 메시지는 기준 길이보다 이만큼 짧아도 잘린 것으로 봄 (#142) */
-const ELLIPSIS_MARGIN = 5;
+export const KAKAO_TRUNCATED_LENGTH = 500;
+/** 1:1 채널 메시지가 잘리는 길이 (단톡에는 쓰지 않음: 단톡 198자 메시지가 끝까지 옴) */
+export const KAKAO_DIRECT_SHORT_TRUNCATED_LENGTH = 200;
+/** 잘린 끝이 공백이면 네이티브가 공백을 지워 기준보다 조금 짧아짐 → 이만큼 짧아도 잘린 것 */
+const TRUNCATED_TRIM_MARGIN = 5;
+/** 200자 잘림은 좁게 (1:1에서 196자 메시지가 끝까지 옴) */
+const SHORT_TRUNCATED_MARGIN = 2;
 /** D04 붙여넣기에서 그 메시지를 찾을 때 읽을 대화방 메시지 수 (#142: 상세 200개보다 오래된 메시지도. 네이티브 최대 1000 = 목록 LIST_LIMIT) */
 const TRUNCATED_SEARCH_LIMIT = 1000;
 const RESOLVED_LIMIT = 500;
@@ -208,11 +214,10 @@ const DISCARD_STORE: AiReplyStore = {
 };
 
 /**
- * 알림에서 잘린 긴 메시지인지 (#91 판별 규칙, 팀 확정)
- * - 카카오톡: 본문이 기준 길이 이상이면 잘린 것 (알림에 잘림 표시·전용 키가 없어서 길이로만 판단)
- *   끝이 "…"(말줄임표 한 글자)여도 기준-5 이상일 때만 잘린 것 (#142: 사용자가 직접 쓴 짧은 "…" 메시지를 잘림으로 보지 않게)
- *   사용자가 흔히 쓰는 "..."는 보지 않음
- *   길이는 글자 수(Array.from, 이모지도 한 글자. #142 예전 text.length는 이모지를 2로 셈)
+ * 알림에서 잘린 긴 메시지인지 (#91 → #162 실기기 측정으로 기준 변경)
+ * - 카카오톡: 알림에 잘림 표시·전용 키가 없어서 길이로만 판단. 길이는 UTF-16(text.length, 카카오톡이 자르는 단위)
+ *   500자 근처(495 이상)면 잘린 것, 1:1은 200자 근처(198~200)도 잘린 것(채널 메시지)
+ *   끝 "…"는 보지 않음 (#162: 실제 잘린 5건 모두 끝 표시 없음)
  * - 내 메시지·안내 문구("사진을 보냈습니다." 등)·사진 등 글자가 아닌 메시지는 제외
  * - 다른 앱은 아직 판별하지 않음 (샘플 없음)
  */
@@ -221,13 +226,15 @@ export const isTruncatedInNotification = (row: StoredNotification) =>
   !row.fromMe &&
   !row.isPlaceholder &&
   row.contentType === "text" &&
-  isLongEnough(row.text);
+  isCutLength(row.text, row.isGroupConversation);
 
-const isLongEnough = (text: string) => {
-  const length = Array.from(text).length;
+const isCutLength = (text: string, group: boolean) => {
+  const length = text.length;
+  if (length >= KAKAO_TRUNCATED_LENGTH - TRUNCATED_TRIM_MARGIN) return true;
   return (
-    length >= KAKAO_TRUNCATED_MIN_LENGTH ||
-    (text.endsWith("…") && length >= KAKAO_TRUNCATED_MIN_LENGTH - ELLIPSIS_MARGIN)
+    !group &&
+    length >= KAKAO_DIRECT_SHORT_TRUNCATED_LENGTH - SHORT_TRUNCATED_MARGIN &&
+    length <= KAKAO_DIRECT_SHORT_TRUNCATED_LENGTH
   );
 };
 
