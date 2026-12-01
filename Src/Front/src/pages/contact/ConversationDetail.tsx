@@ -33,6 +33,7 @@ import {
   replyTargetOf,
   roomOfApp,
   services,
+  sourceMessagesOf,
   type ConversationDetail as Detail,
   type MessengerApp,
 } from "@services";
@@ -352,6 +353,11 @@ const DetailBody = ({
     .map((m) => `${m.senderName}: ${m.text}`)
     .join("\n");
   const replyNeeded = group && analysis.needsReply && mentions.length > 0;
+  // 원문 확인하기 범위 (#120): 요약 카드가 본 메시지 + 그 요약 뒤 새로 온 메시지 (sourceMessagesOf)
+  // D05 "나를 언급한 내용"·"답장 필요"는 카드 본문·답장 필요 판단은 그대로 두고, 펼치는 원문만 같은 범위로 거름
+  const source = sourceMessagesOf(target);
+  const sourceIds = new Set(source.map((m) => m.id));
+  const mentionSource = mentions.filter((m) => sourceIds.has(m.id));
 
   const lastMention = mentions.at(-1);
 
@@ -424,7 +430,7 @@ const DetailBody = ({
                     body={summaryBody}
                     app={conversation.app}
                     receivedAt={conversation.lastMessageAt}
-                    messages={messages}
+                    messages={source}
                   />
                 </Block>
                 <Block $top={20}>
@@ -442,7 +448,7 @@ const DetailBody = ({
                     receivedAt={
                       lastMention?.receivedAt ?? conversation.lastMessageAt
                     }
-                    messages={mentions}
+                    messages={mentionSource}
                   />
                 </Block>
                 {replyNeeded && (
@@ -459,7 +465,7 @@ const DetailBody = ({
                         body={mentionBody}
                         app={conversation.app}
                         receivedAt={mentions.at(-1)!.receivedAt}
-                        messages={mentions}
+                        messages={mentionSource}
                       />
                     </Block>
                   </>
@@ -483,7 +489,7 @@ const DetailBody = ({
                       body={summaryOf(room)}
                       app={room.conversation.app}
                       receivedAt={room.conversation.lastMessageAt}
-                      messages={room.messages}
+                      messages={sourceMessagesOf(room)}
                     />
                   </Block>
                 );

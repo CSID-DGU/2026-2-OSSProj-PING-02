@@ -151,6 +151,9 @@ export type RoomSummary = Omit<ConversationSummary, "rooms">;
 export interface ConversationDetail extends RoomSummary {
   messages: Message[];
   events: ContactEvent[];
+  // "원문 확인하기"에 보여 줄 메시지 id (#120): 요약 카드가 본 범위 + 그 요약 뒤 새로 온 메시지.
+  // 없으면(mock 등) messages 전부. 화면은 sourceMessagesOf로 읽음
+  sourceMessageIds?: string[];
   // 같은 친구의 다른 1:1 대화방이 있으면 이 대화방을 포함한 전부 (최근 순, #115). D03이 계정마다 카드로 나눔
   rooms?: ConversationDetail[];
 }
