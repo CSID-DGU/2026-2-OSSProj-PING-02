@@ -4,7 +4,7 @@ import { AppException } from '../../common/errors/app.exception';
 import { ErrorCode } from '../../common/errors/error-codes';
 import { AI_DEFAULTS } from '../../config/configuration';
 import { AI_COMPLETION_CLIENT, AiCompletionClient } from './ai-completion.client';
-import { AiReplyDto, Relation, Stance, STANCE_ORDER, Tone, TONE_ORDER } from './dto/ai-reply.dto';
+import { AiReplyDto, ConversationType, Relation, Stance, STANCE_ORDER, Tone, TONE_ORDER } from './dto/ai-reply.dto';
 import { UpstreamError } from './openrouter.client';
 import { buildMessages, ChatMessage, SPEECH } from './prompt.builder';
 import { speechMismatches } from './speech-check';
@@ -42,7 +42,7 @@ export class AiService {
   ) {}
 
   async reply(dto: AiReplyDto): Promise<AiReplyResult> {
-    const maxChars = this.config.get<number>('ai.maxInputChars') ?? 1000;
+    const maxChars = this.config.get<number>('ai.maxInputChars') ?? AI_DEFAULTS.maxInputChars;
     if (dto.text.length > maxChars) {
       throw new AppException(
         ErrorCode.VALIDATION_FAILED,
@@ -52,23 +52,41 @@ export class AiService {
       );
     }
 
+    // 참고 메시지(#111): 공백만 있으면 보내지 않은 것과 같다
+    const context = dto.context?.trim() || undefined;
+    const maxContextChars = this.config.get<number>('ai.maxContextChars') ?? AI_DEFAULTS.maxContextChars;
+    if (context !== undefined && context.length > maxContextChars) {
+      throw new AppException(
+        ErrorCode.VALIDATION_FAILED,
+        `참고 메시지는 ${maxContextChars}자까지 보낼 수 있습니다.`,
+        400,
+        [{ field: 'context', reason: 'maxLength' }],
+      );
+    }
+
     // 마스킹 누락이 있으면 외부로 보내지 않는다. 어떤 종류인지만 알려 주고 값은 응답에 담지 않는다.
-    const kinds = findUnmaskedKinds(dto.text);
-    if (kinds.length > 0) {
+    const unmasked = [
+      ...findUnmaskedKinds(dto.text).map((kind) => ({ field: 'text', reason: kind })),
+      ...(context !== undefined ? findUnmaskedKinds(context) : []).map((kind) => ({ field: 'context', reason: kind })),
+    ];
+    if (unmasked.length > 0) {
       throw new AppException(
         ErrorCode.UNMASKED_CONTENT,
         '개인정보(전화번호, 계좌번호 등)가 가려지지 않아 보낼 수 없습니다.',
         400,
-        kinds.map((kind) => ({ field: 'text', reason: kind })),
+        unmasked,
       );
     }
 
-    // null 은 보내지 않은 것과 같게 본다 (AI 가 판단)
+    // null 은 보내지 않은 것과 같게 본다 (AI 가 판단 / 1:1)
     const needsDecision = dto.needsDecision ?? undefined;
+    const conversationType = dto.conversationType ?? ConversationType.DIRECT;
 
     // 말투를 다시 요청해도 앱 대기 시간을 넘지 않게, 두 호출을 합쳐 AI_TIMEOUT_MS 안에서 끝낸다
     const deadline = Date.now() + (this.config.get<number>('ai.timeoutMs') ?? AI_DEFAULTS.timeoutMs);
-    const messages = buildMessages({ ...dto, needsDecision });
+    const messages = buildMessages({ text: dto.text, relation: dto.relation, needsDecision, context, conversationType });
+    // 대괄호 자리표시 되살리기는 text 와 context 에 있던 이름을 모두 기준으로 한다
+    const placeholderSource = context !== undefined ? `${dto.text}\n${context}` : dto.text;
 
     let content: string;
     try {
@@ -78,8 +96,8 @@ export class AiService {
     }
 
     // 첫 응답이 형식 오류면 기존처럼 502 (다시 요청하지 않음)
-    const first = restorePlaceholders(parseReply(content, needsDecision), dto.text);
-    return this.fixSpeech(first, content, messages, dto, deadline);
+    const first = restorePlaceholders(parseReply(content, needsDecision), placeholderSource);
+    return this.fixSpeech(first, content, messages, dto.relation, placeholderSource, deadline);
   }
 
   /**
@@ -93,10 +111,11 @@ export class AiService {
     first: AiReplyResult,
     firstContent: string,
     messages: ChatMessage[],
-    dto: AiReplyDto,
+    relation: Relation,
+    placeholderSource: string,
     deadline: number,
   ): Promise<AiReplyResult> {
-    const wrong = speechMismatches(first.replies, dto.relation);
+    const wrong = speechMismatches(first.replies, relation);
     if (wrong.length === 0) return first;
 
     const remaining = deadline - Date.now();
@@ -109,21 +128,21 @@ export class AiService {
     const retryMessages: ChatMessage[] = [
       ...messages,
       { role: 'assistant', content: firstContent },
-      { role: 'user', content: speechCorrection(wrong, dto.relation, first.needsDecision) },
+      { role: 'user', content: speechCorrection(wrong, relation, first.needsDecision) },
     ];
 
     let second: AiReplyResult;
     try {
       const { content } = await this.client.complete(retryMessages, { timeoutMs: remaining });
       // 첫 응답의 needsDecision 을 그대로 지키게 한다 (뒤집으면 형식 오류로 보고 첫 응답을 쓴다)
-      second = restorePlaceholders(parseReply(content, first.needsDecision), dto.text);
+      second = restorePlaceholders(parseReply(content, first.needsDecision), placeholderSource);
     } catch (error) {
       const reason = error instanceof UpstreamError ? error.kind : 'invalid_format';
       this.logger.warn(`말투 다시 요청 실패(${reason}), 첫 응답 사용`);
       return first;
     }
 
-    const stillWrong = speechMismatches(second.replies, dto.relation).length;
+    const stillWrong = speechMismatches(second.replies, relation).length;
     if (stillWrong > wrong.length) {
       this.logger.warn(`말투 다시 요청 뒤 불일치 ${stillWrong}개(첫 응답 ${wrong.length}개), 첫 응답 사용`);
       return first;

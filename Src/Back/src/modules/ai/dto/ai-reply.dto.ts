@@ -22,6 +22,14 @@ export enum Tone {
   POLITE = 'POLITE',
 }
 
+/** 대화방 종류 (#111). 단톡방(GROUP)이면 프롬프트에 단톡 지시를 넣는다. 보내지 않으면 1:1(DIRECT). */
+export enum ConversationType {
+  DIRECT = 'DIRECT',
+  GROUP = 'GROUP',
+}
+
+const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
+
 /** 응답의 답장 순서. 결정이 필요하면 입장 × 말투 9개, 아니면 말투 3개 (#65). */
 export const STANCE_ORDER: readonly Stance[] = [Stance.ACCEPT, Stance.HOLD, Stance.DECLINE];
 export const TONE_ORDER: readonly Tone[] = [Tone.SHORT, Tone.WARM, Tone.POLITE];
@@ -32,7 +40,7 @@ export const TONE_ORDER: readonly Tone[] = [Tone.SHORT, Tone.WARM, Tone.POLITE];
  * 여기의 값은 그보다 큰 입력을 아예 읽지 않기 위한 절대 상한이다.
  */
 export class AiReplyDto {
-  @Transform(({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value))
+  @Transform(trim)
   @IsString()
   @IsNotEmpty()
   @MaxLength(5000)
@@ -49,4 +57,20 @@ export class AiReplyDto {
   @IsOptional()
   @IsBoolean()
   needsDecision?: boolean;
+
+  /**
+   * 선택. 앞 대화 흐름을 이해하기 위한 참고 메시지 (#111, 마스킹을 끝낸 문장).
+   * 요약·답장 대상은 text 뿐이고, context 는 참고로만 쓴다. 앞뒤 공백을 지운 뒤 비어 있으면 보내지 않은 것과 같다.
+   * 실제 상한은 AI_MAX_CONTEXT_CHARS 로 서비스에서 확인한다.
+   */
+  @Transform(trim)
+  @IsOptional()
+  @IsString()
+  @MaxLength(2000)
+  context?: string;
+
+  /** 선택. 대화방 종류 (#111). 보내지 않거나 null 이면 DIRECT(1:1). */
+  @IsOptional()
+  @IsEnum(ConversationType)
+  conversationType?: ConversationType;
 }

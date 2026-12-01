@@ -26,7 +26,7 @@ const dto = (over: Partial<AiReplyDto> = {}): AiReplyDto =>
   ({ text: `[이름1]: 금요일에 올 수 있니? ${MARKER}`, relation: Relation.SUPERIOR, ...over }) as AiReplyDto;
 
 const config = (over: Record<string, unknown> = {}) =>
-  ({ get: (key: string) => ({ 'ai.maxInputChars': 1000, 'ai.timeoutMs': 30_000, ...over })[key] }) as unknown as ConfigService;
+  ({ get: (key: string) => ({ 'ai.maxInputChars': 2000, 'ai.timeoutMs': 30_000, ...over })[key] }) as unknown as ConfigService;
 
 /** 차례대로 응답(문자열) 또는 오류를 돌려주는 가짜 AI 통로 */
 function fakeClient(...steps: Array<string | Error>) {
