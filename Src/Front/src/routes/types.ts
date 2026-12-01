@@ -1,4 +1,5 @@
 import type { NavigatorScreenParams } from "@react-navigation/native";
+import type { ContactTab } from "@constants/contact";
 import type { FriendTab } from "@constants/friend";
 import type { HelpMode } from "@constants/homeHelp";
 import type { MainTabKey } from "@constants/tabs";
@@ -13,7 +14,8 @@ import type { ReplyStance as Stance, ReplyTone as Tone } from "@services";
 export type TabStackParamList = {
   // 각 탭의 첫 화면 (자기 탭 스택에만 등록됨)
   HomeMain: undefined;
-  ContactsMain: undefined;
+  // 05 연락 D01 목록. 홈 C03~C05 줄에서 올 때 tab(전체·꼭 챙길 연락·미뤄둔 답장 중 그 탭, #145)
+  ContactsMain: { tab?: ContactTab } | undefined;
   // 06 친구 목록. 상세 화면의 6개 탭·검색창에서 돌아올 때 tab(그 탭 선택)·focusSearch(검색칸 포커스)
   FriendsMain: { tab?: FriendTab; focusSearch?: number } | undefined;
   CalendarMain: undefined;
