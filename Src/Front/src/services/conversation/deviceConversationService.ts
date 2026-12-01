@@ -538,6 +538,30 @@ export const createDeviceConversationService = ({
     return linkConversation(conversation, ids, links, state.relations[key]);
   };
 
+  /**
+   * 상대 메시지 없이 내 메시지(#91 from_me)만 있는 대화인데 등록된 친구의 대화도 아닌지 (#169)
+   * 실기기: 인스타 알림의 바로가기 이름이 내 아이디라 내 메시지만 담긴 대화가 내 아이디 이름으로 연락 목록에 보였음.
+   * 친구(isFriend)의 대화는 남김 (내가 먼저 보내고 답을 기다리는 경우). 내 메시지만 있으면 상대 계정 id가 없어서
+   * 연결된 사람 → 대화방 이름과 같은 이름 계정("앱:name:이름") → 같은 표시 이름의 친구 순으로 찾음
+   */
+  const isSelfOnlyStranger = (
+    key: string,
+    rows: StoredNotification[],
+    state: StoredState,
+    links: FriendLinks
+  ) => {
+    if (rows.length === 0 || rows.some(r => !r.fromMe)) return false;
+    const { conversation } = linkOf(key, rows, state, links);
+    const title = conversation.title.trim();
+    const byName = links.accounts.find(a => a.id === accountIdOf(conversation.app, `name:${title}`));
+    const friendIds = new Set(links.persons.filter(p => p.isFriend).map(p => p.id));
+    const isFriend =
+      (!!conversation.personId && friendIds.has(conversation.personId)) ||
+      (!!byName?.personId && friendIds.has(byName.personId)) ||
+      (!!title && links.persons.some(p => p.isFriend && p.displayName.trim() === title));
+    return !isFriend;
+  };
+
   // 단톡은 목록·분석은 그대로(#79 #86 리뷰), 분석을 끈 친구가 보낸 메시지만 AI 요청에서 뺌 (#88)
   const isOffSender = (key: string, app: MessengerApp, links: FriendLinks) => {
     const off = new Set(links.analysisOff);
@@ -1017,7 +1041,9 @@ export const createDeviceConversationService = ({
       };
     },
     async list({ includeAnalysisOff = false } = {}) {
-      const [all, state, links] = await Promise.all([loadGroups(), readState(), friendLinks()]);
+      const [loaded, state, links] = await Promise.all([loadGroups(), readState(), friendLinks()]);
+      // 내 메시지만 있고 친구도 아닌 대화는 목록에서 뺌 (#169, 저장된 예전 알림에도 적용. 친구 NEW도 이 목록으로 만들어서 같이 빠짐)
+      const all = loaded.filter(([key, rows]) => !isSelfOnlyStranger(key, rows, state, links));
       // 분석: 대화방(D02)과 상대 계정(06 E03)이 모두 켜져 있을 때만
       const groups = includeAnalysisOff
         ? all
