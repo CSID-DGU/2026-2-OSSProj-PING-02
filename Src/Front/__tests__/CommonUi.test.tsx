@@ -334,6 +334,12 @@ describe("Calendar", () => {
       );
     expect(circleOf()).toMatchObject({ width: circle, height: circle, borderTopLeftRadius: circle / 2, borderBottomRightRadius: circle / 2 });
     expect(circleOf().backgroundColor).toBe("transparent");
+    // 실기기(Fabric): 바탕이 투명한 원 View가 납작하게 없어졌다가(view flattening) 색이 생길 때 다시 만들어지며
+    // 둥근 모서리가 빠져 네모로 보였음 → 원 View는 collapsable={false}로 항상 실제 View (#150 후속)
+    const circleView = button.findAll(
+      n => typeof n.type === "string" && StyleSheet.flatten(n.props.style)?.borderTopLeftRadius !== undefined
+    )[0];
+    expect(circleView.props.collapsable).toBe(false);
 
     // 누르기 시작 → 연한 원
     await ReactTestRenderer.act(async () => {
