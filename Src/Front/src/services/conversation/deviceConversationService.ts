@@ -30,11 +30,11 @@ import type {
   FriendRelation,
   Conversation,
   ConversationDetail,
-  ConversationSummary,
   DeferredReply,
   Message,
   MessengerApp,
   ReplyCandidate,
+  RoomSummary,
   ReplyStance,
   ReplyTone,
 } from "./types";
@@ -456,7 +456,7 @@ export const createDeviceConversationService = ({
     state: StoredState,
     links: FriendLinks,
     forDetail = false
-  ): Promise<ConversationSummary> => {
+  ): Promise<RoomSummary> => {
     const linked = linkOf(key, rows, state, links);
     const { conversation, accountAnalysisOff } = linked;
     const last = rows[rows.length - 1];
@@ -492,6 +492,56 @@ export const createDeviceConversationService = ({
       replied: (state.replied[key] ?? 0) >= last.messageTime,
     };
   };
+
+  /**
+   * 같은 친구의 다른 1:1 대화방 키 (#115: 메신저·계정이 다른 대화방).
+   * 단톡·친구와 연결 안 된 대화·상대 계정 분석을 끈 1:1이면 없음. 분석을 끈 대화방(D02)은 빼고 찾음
+   */
+  const siblingsOf = async (
+    key: string,
+    linked: ReturnType<typeof linkOf>,
+    state: StoredState,
+    links: FriendLinks
+  ): Promise<string[]> => {
+    const { conversation } = linked;
+    if (conversation.kind !== "direct" || !conversation.personId || linked.accountAnalysisOff) {
+      return [];
+    }
+    return (await loadGroups())
+      .filter(([k, rows]) => {
+        if (k === key || state.analysisOff.includes(k)) return false;
+        const other = linkOf(k, rows, state, links);
+        return (
+          other.conversation.kind === "direct" &&
+          !other.accountAnalysisOff &&
+          other.conversation.personId === conversation.personId
+        );
+      })
+      .map(([k]) => k);
+  };
+
+  /** 답장함·확인함·미루기를 같이 적용할 대화방: 이 대화방 + 같은 친구의 다른 1:1 (#115, 팀 확정) */
+  const personKeysOf = async (key: string): Promise<string[]> => {
+    try {
+      const [rows, state, links] = await Promise.all([loadRows(key), readState(), friendLinks()]);
+      return [key, ...(await siblingsOf(key, linkOf(key, rows, state, links), state, links))];
+    } catch {
+      // 대화방을 못 읽어도(지워졌거나 친구 정보 실패) 이 대화방 상태는 그대로 바꿈
+      return [key];
+    }
+  };
+
+  const detailOf = async (
+    key: string,
+    rows: StoredNotification[],
+    state: StoredState,
+    links: FriendLinks
+  ): Promise<ConversationDetail> => ({
+    ...(await summarize(key, rows, state, links, true)),
+    messages: rows.map(r => toMessage(key, r, new Set(state.resolvedTruncated))),
+    // TODO(캘린더): 메시지에서 일정 뽑기
+    events: [],
+  });
 
   // 같은 대화의 AI 요청이 동시에 여러 번 오면 한 번만 보냄
   // (09-A 입장 선택 화면은 수락·보류·거절 후보를 동시에 요청함)
@@ -648,13 +698,17 @@ export const createDeviceConversationService = ({
 
     async get(key) {
       const [rows, state, links] = await Promise.all([loadRows(key), readState(), friendLinks()]);
-      const detail: ConversationDetail = {
-        ...(await summarize(key, rows, state, links, true)),
-        messages: rows.map(r => toMessage(key, r, new Set(state.resolvedTruncated))),
-        // TODO(캘린더): 메시지에서 일정 뽑기
-        events: [],
-      };
-      return detail;
+      const detail = await detailOf(key, rows, state, links);
+      // 같은 친구의 다른 1:1 대화방도 함께 (#115: D03이 계정마다 카드로 나눔)
+      const siblings = await siblingsOf(key, linkOf(key, rows, state, links), state, links);
+      if (siblings.length === 0) return detail;
+      const others = await Promise.all(
+        siblings.map(async k => detailOf(k, await loadRows(k), state, links))
+      );
+      const rooms = [detail, ...others].sort((a, b) =>
+        b.conversation.lastMessageAt.localeCompare(a.conversation.lastMessageAt)
+      );
+      return { ...detail, rooms };
     },
 
     async analyze(key) {
@@ -796,50 +850,68 @@ export const createDeviceConversationService = ({
       return saved.summary;
     },
 
+    // 답장함·확인함·미루기·미룬 것 취소는 같은 친구의 모든 1:1 대화방에 같이 적용 (#115, 팀 확정:
+    // 목록에서 한 줄로 보이는데 다른 방 때문에 "답장 필요"가 남지 않게)
     async markChecked(key) {
+      const keys = await personKeysOf(key);
+      const at = Date.now();
       await updateState(s => {
-        s.checked[key] = Date.now();
-        delete s.deferred[key];
+        keys.forEach(k => {
+          s.checked[k] = at;
+          delete s.deferred[k];
+        });
       });
-      await cancelReminder(key);
+      await Promise.all(keys.map(cancelReminder));
     },
 
     async markReplied(key) {
+      const keys = await personKeysOf(key);
+      const at = Date.now();
       await updateState(s => {
-        s.replied[key] = Date.now();
-        delete s.deferred[key];
+        keys.forEach(k => {
+          s.replied[k] = at;
+          delete s.deferred[k];
+        });
       });
-      await cancelReminder(key);
+      await Promise.all(keys.map(cancelReminder));
     },
 
     async deferReply(key, remindAt) {
       const rows = await loadRows(key);
+      const keys = await personKeysOf(key);
       const last = rows.filter(r => !r.isPlaceholder).pop() ?? rows[rows.length - 1];
       const saved = await latestAiReply(key, rows[rows.length - 1].messageTime);
-      const item: DeferredReply = {
-        id: `d-${key}`,
-        conversationId: key,
+      const itemOf = (k: string): DeferredReply => ({
+        id: `d-${k}`,
+        conversationId: k,
         remindAt,
         topic: saved?.summary ?? last.text,
         createdAt: new Date().toISOString(),
-      };
-      await updateState(s => {
-        s.deferred[key] = item;
       });
+      await updateState(s => {
+        keys.forEach(k => {
+          s.deferred[k] = itemOf(k);
+        });
+      });
+      // 알림은 미룬 대화방 하나로만 (같은 친구의 다른 대화방 예약은 지움 → 알림이 겹치지 않게)
       // 날짜 없이 보관하면 예약하지 않고, 예전 예약이 있으면 지움
+      await Promise.all(keys.filter(k => k !== key).map(cancelReminder));
       if (remindAt) {
         await reminders?.schedule(key, remindAt).catch(() => {});
       } else {
         await cancelReminder(key);
       }
-      return item;
+      return itemOf(key);
     },
 
     async cancelDeferred(key) {
+      const keys = await personKeysOf(key);
       await updateState(s => {
-        delete s.deferred[key];
+        keys.forEach(k => {
+          delete s.deferred[k];
+        });
       });
-      await cancelReminder(key);
+      await Promise.all(keys.map(cancelReminder));
     },
 
     async getSmallAction() {
