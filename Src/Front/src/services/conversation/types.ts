@@ -11,8 +11,10 @@ export interface Person {
   isFriend: boolean;
   // 05 친구: 사용자가 남기는 관계 메모 (평가가 아니라 다시 시작하기 위한 메모)
   memo?: string;
-  // 생일 "MM-DD" (연도는 받지 않음)
+  // 생일 "MM-DD"
   birthday?: string;
+  // 태어난 해 (#139, 06 친구 기본 정보에서 고름. 모르면 없음). birthday와 따로 둬서 예전 값("MM-DD")이 그대로 읽힘
+  birthYear?: number;
   // 얼려둔 관계: 사용자가 잠시 쉬어 두기로 한 친구
   frozen: boolean;
   // 05 연락 D03 프로필 카드. 연락처에 없는 친구(알림으로만 잡힌 친구)는 없음 → "전화번호가 없어요"

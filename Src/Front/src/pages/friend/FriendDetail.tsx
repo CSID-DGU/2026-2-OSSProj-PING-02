@@ -19,7 +19,7 @@ import SameNamePopup from "@components/friend/SameNamePopup";
 import { accountAppLabel } from "@components/friend/AccountLine";
 import ProfileCard from "@components/contact/ProfileCard";
 import { APP_LABEL, RELATION_OPTIONS } from "@constants/contact";
-import { FRIEND_TABS, type FriendTab } from "@constants/friend";
+import { FRIEND_INFO_COPY, FRIEND_TABS, type FriendTab } from "@constants/friend";
 import { useAuthNavigation } from "@hooks/useAuthNavigation";
 import { subscribeConversations } from "@hooks/useConversations";
 import { useFocusLoad } from "@hooks/useFocusLoad";
@@ -62,6 +62,8 @@ type ConnectSheet =
 
 type Confirm =
   | { kind: "remove" }
+  // #139 친구(E03·D06)를 친구에서 삭제
+  | { kind: "removeFriend" }
   | { kind: "disconnect"; account: Account }
   | { kind: "suggestion"; account: Account };
 
@@ -199,7 +201,7 @@ const FriendDetail = () => {
       if (!confirm) return;
       const current = confirm;
       setConfirm(null);
-      if (current.kind === "remove") {
+      if (current.kind === "remove" || current.kind === "removeFriend") {
         await services.friends.remove(personId);
         navigation.goBack();
       } else if (current.kind === "disconnect") {
@@ -211,8 +213,11 @@ const FriendDetail = () => {
       }
     });
 
-  const saveInfo = (patch: FriendInfoPatch) =>
-    services.friends.updateInfo(personId, patch);
+  // [기본 정보 저장하기] (#139): 저장한 뒤 다시 읽어 위 친구 줄·칩도 바꿈 (입력칸은 그대로)
+  const saveInfo = async (patch: FriendInfoPatch) => {
+    await services.friends.updateInfo(personId, patch);
+    await reload();
+  };
 
   const setAnalysis = (accountIds: string[], on: boolean) =>
     run(async () => {
@@ -265,6 +270,7 @@ const FriendDetail = () => {
           detail={detail}
           onSave={saveInfo}
           onToggleAnalysis={on => setAnalysis(detail.accounts.map(a => a.id), on)}
+          onRemove={() => setConfirm({ kind: "removeFriend" })}
         />
       );
     }
@@ -294,6 +300,14 @@ const FriendDetail = () => {
 
   const confirmText = (() => {
     if (!confirm) return null;
+    if (confirm.kind === "removeFriend") {
+      // 설명·버튼은 NEW 삭제 팝업과 같음 (지우면 그 계정에서 다시 연락이 올 때 NEW로 다시 보임)
+      return {
+        title: FRIEND_INFO_COPY.removeTitle,
+        description: `‘${name}’을 목록에서 지워요. 다시 연락이 오면 NEW로 다시 보여 드릴게요.`,
+        confirmLabel: "삭제하기",
+      };
+    }
     if (confirm.kind === "remove") {
       return {
         title: "연결하지 않고 삭제할까요?",
