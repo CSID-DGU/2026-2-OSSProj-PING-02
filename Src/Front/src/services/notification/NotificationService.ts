@@ -1,4 +1,5 @@
 import type { ConversationService } from "../conversation/ConversationService";
+import { mergeLinkedRooms } from "../conversation/linkedRooms";
 import type {
   ConversationKind,
   ConversationSummary,
@@ -114,7 +115,8 @@ export const createNotificationService = ({
     };
 
     const [summaries, people] = await Promise.all([
-      conversation.list(),
+      // 같은 친구의 여러 대화방은 연락 목록처럼 한 연락으로 (#115: 미뤄둔 답장이 방마다 겹치지 않게)
+      conversation.list().then(mergeLinkedRooms),
       // 친구 정보를 못 읽어도 연락 알림은 보여 줌
       friends.list().catch(() => []),
     ]);
