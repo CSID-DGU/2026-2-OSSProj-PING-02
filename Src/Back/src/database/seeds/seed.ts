@@ -36,11 +36,12 @@ async function seed(): Promise<void> {
         effectiveAt: new Date('2026-01-01T00:00:00Z'),
       },
       {
-        // 초안: 문구(Doc/terms/ai-transfer.md, 예전 초안 Doc/약관_초안_AI전송.md)와 필수 여부는 법률 검토 후 확정한다.
-        // 선택 동의로 두어 기존 가입 흐름을 바꾸지 않는다. 필수로 바꾸면 가입할 때 반드시 동의해야 한다.
+        // 문구: Doc/terms/ai-transfer.md (예전 초안 Doc/약관_초안_AI전송.md)
+        // #149 팀 결정: 필수 동의. 가입할 때 반드시 동의해야 하고, 철회는 회원 탈퇴로
+        // (같은 버전을 upsert하므로 이미 있는 DB도 seed를 다시 돌리면 required가 바뀜)
         type: TermsType.AI_TRANSFER,
         version: '1.0.0',
-        required: false,
+        required: true,
         title: '외부 AI 서버 전송 및 국외 이전 동의 (초안)',
         url: 'https://github.com/CSID-DGU/2026-2-OSSProj-PING-02/blob/main/Doc/terms/ai-transfer.md',
         effectiveAt: new Date('2026-12-01T00:00:00Z'),
