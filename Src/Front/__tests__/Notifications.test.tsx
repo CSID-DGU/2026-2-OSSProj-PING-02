@@ -330,29 +330,32 @@ describe("C09 알림 센터 화면", () => {
     );
 
     await pressByRole(root, "button", "알림");
-    await waitForText(root, MINJI);
-    expect(findText(root, "새 연락이 도착했어요").length).toBeGreaterThan(0);
+    // 홈 카드에도 친구 이름이 나와서(#172) 알림 센터 글자로 기다림
+    await waitForText(root, "새 연락이 도착했어요");
+    expect(findText(root, MINJI).length).toBeGreaterThan(0);
     expect(selectedTab(root)).toEqual(["홈"]);
     // 알림 센터 안에서는 🔔를 숨김
     expect(findText(root, "알림").length).toBeGreaterThan(0);
 
     await pressBack();
-    await waitForNoText(root, MINJI);
+    await waitForNoText(root, "새 연락이 도착했어요");
   });
 
   test("카드를 누르면 그 알림만 읽음이 되고 연락 상세로, 돌아오면 흰 카드", async () => {
     const root = await renderApp();
     await waitForText(root, "오늘은 어떻게 도와드릴까요?");
     await pressByRole(root, "button", "알림");
-    await waitForText(root, MINJI);
+    await waitForText(root, "새 연락이 도착했어요");
 
+    // 알림 센터 카드만 (#172부터 홈 카드에도 같은 요약이 나옴)
     const card = () =>
       root
         .findAll(
           n =>
             n.props.accessibilityRole === "button" &&
             typeof n.props.onPress === "function" &&
-            findText(n, MINJI).length > 0
+            findText(n, MINJI).length > 0 &&
+            findText(n, "새 연락이 도착했어요").length > 0
         )
         .at(-1)!;
     expect(card().props.accessibilityValue).toEqual({ text: "안 읽음" });
@@ -360,12 +363,12 @@ describe("C09 알림 센터 화면", () => {
       n => n.props.accessibilityValue?.text === "안 읽음" && typeof n.type === "string"
     ).length;
 
-    await press(root, MINJI);
+    await ReactTestRenderer.act(async () => card().props.onPress());
     // 연락 상세(#77 D03, 앱바 제목은 "연락")
     await waitForText(root, "최근 연락");
 
     await pressBack();
-    await waitForText(root, MINJI);
+    await waitForText(root, "새 연락이 도착했어요");
     await waitUntil(
       () => card().props.accessibilityValue === undefined,
       "읽음 카드"

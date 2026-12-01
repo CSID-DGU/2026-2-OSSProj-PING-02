@@ -6,7 +6,7 @@ import { useTheme } from "styled-components/native";
 import { Button } from "@core/ui/button";
 import HelpRow from "@components/home/HelpRow";
 import HomeAppBar from "@components/home/HomeAppBar";
-import type { ContactTab } from "@constants/contact";
+import { filterConversations, type ContactTab } from "@constants/contact";
 import { MODE_SCREENS } from "@constants/homeHelp";
 import { useAuthNavigation } from "@hooks/useAuthNavigation";
 import { useConversations } from "@hooks/useConversations";
@@ -14,7 +14,6 @@ import type { AppParamList } from "@routes/types";
 import {
   mustCheckNames,
   selectDeferredToday,
-  selectMustCheck,
 } from "../../utils/home";
 import * as s from "./Help_styled";
 
@@ -44,7 +43,8 @@ const HelpMode = () => {
   const [picked, setPicked] = useState<RowKey | null>(null);
 
   const items = state.status === "ready" ? state.items : [];
-  const mustCheck = selectMustCheck(items);
+  // #172 "꼭 챙길 연락 N개"는 누르면 가는 연락 탭 "꼭 챙길 연락" 탭과 같은 목록으로 셈 (숫자·이름이 탭 내용과 맞게)
+  const mustCheck = filterConversations(items, "mustCare", "all");
   const deferred = selectDeferredToday(items);
 
   const rows: { key: RowKey; title: string; description: string }[] = [
