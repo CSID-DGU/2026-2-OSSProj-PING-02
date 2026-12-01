@@ -13,8 +13,10 @@ import TabScreen from "@components/main/TabScreen";
 import Notice from "@components/onboarding/Notice";
 import { useAuthNavigation } from "@hooks/useAuthNavigation";
 import { useLoad } from "@hooks/useLoad";
-import { services, type TruncatedItem } from "@services";
+import { useScrollToFocusedInput } from "@hooks/useScrollToFocusedInput";
+import { AI_MAX_INPUT_CHARS, services, type TruncatedItem } from "@services";
 import type { AppParamList } from "@routes/types";
+import { withTruncatedEllipsis } from "../../utils/truncated";
 
 // 05 연락 D04 긴 메시지 보완 (Figma "긴 메시지 보완(1)", "(2)_붙여넣기 전·후" ÷2)
 // 알림에는 긴 메시지의 앞부분만 와서, 메신저에서 전체를 복사해 붙여 넣으면 기기 안에서 정리함
@@ -26,7 +28,8 @@ import type { AppParamList } from "@routes/types";
 //   마지막까지 끝나면 토스트 + 들어온 화면으로 (시안 없음, 팀 확정)
 // TODO(Figma 문구 확인): 시안에 없는 토스트 문구 (빈 클립보드·정리 실패·모두 보완)
 // TODO(네이티브): 메신저 "공유하기"로 받기(공유 인텐트)
-const MAX_LENGTH = 500;
+// 붙여넣기 칸 글자 수: AI 입력 상한(AI_MAX_INPUT_CHARS 2,000자, #118)과 같게 (#158, 디자이너 확인)
+const MAX_LENGTH = AI_MAX_INPUT_CHARS;
 
 const TruncatedMessage = () => {
   const navigation = useAuthNavigation();
@@ -70,6 +73,8 @@ const Flow = ({ items, startAtFirst }: FlowProps) => {
   const navigation = useAuthNavigation();
   const toast = useToast();
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
+  // 전체 내용 칸을 누르면 키보드 위로 (#158)
+  const revealInput = useScrollToFocusedInput(scroll);
   // null = 시작 화면
   const [index, setIndex] = useState<number | null>(startAtFirst ? 0 : null);
   const [text, setText] = useState("");
@@ -124,6 +129,7 @@ const Flow = ({ items, startAtFirst }: FlowProps) => {
   return (
     <ScrollView
       ref={scroll}
+      onLayout={revealInput}
       contentContainerStyle={styles.content}
       keyboardShouldPersistTaps="handled"
     >
@@ -173,7 +179,7 @@ const Flow = ({ items, startAtFirst }: FlowProps) => {
                   title="확인된 내용"
                   titleSize="section"
                   cardTitle={item.message.senderName}
-                  body={`${item.message.text}…`}
+                  body={withTruncatedEllipsis(item.message.text)}
                   app={item.conversation.app}
                   receivedAt={item.message.receivedAt}
                   messages={[]}
