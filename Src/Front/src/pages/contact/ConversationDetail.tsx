@@ -385,6 +385,7 @@ const DetailBody = ({
                   <SummaryBlock
                     title="전체 대화"
                     titleSize="sub"
+                    group
                     cardTitle={conversation.title}
                     body={summaryBody}
                     app={conversation.app}
@@ -396,6 +397,7 @@ const DetailBody = ({
                   <SummaryBlock
                     title="나를 언급한 내용"
                     titleSize="sub"
+                    group
                     cardTitle={
                       lastMention
                         ? accountLabelOf(conversation.app, lastMention)
@@ -418,6 +420,7 @@ const DetailBody = ({
                       <SummaryBlock
                         title="답장 필요"
                         titleSize="sub"
+                        group
                         cardTitle="직접 질문 건"
                         body={mentionBody}
                         app={conversation.app}
