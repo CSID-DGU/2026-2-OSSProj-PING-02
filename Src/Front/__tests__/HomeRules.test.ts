@@ -43,6 +43,7 @@ const item = (
       highlightedMessageIds: [],
     },
     replied: false,
+    hasTruncated: false,
     ...extra,
   };
 };

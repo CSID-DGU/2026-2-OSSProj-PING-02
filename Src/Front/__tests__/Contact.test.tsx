@@ -632,6 +632,21 @@ describe("05 연락 D03 상세·답장", () => {
     expect(rowNames(root)).toEqual(["준호"]);
   });
 
+  test("이번에는 답장하지 않기 (#143): 그 연락 카드를 빼고 안내, 목록에서도 답장 필요가 풀린다", async () => {
+    const root = await openDetail("준호");
+    expect(findText(root, "이번에는 답장하지 않기").length).toBe(1);
+
+    await press(root, "이번에는 답장하지 않기");
+    await waitForText(root, "이번 연락은 답장하지 않고 넘겼어요");
+    await waitForText(root, "새로 온 연락이 없어요.\n답장했거나 넘긴 연락은 여기서 정리돼요.");
+    expect(findText(root, "답장 추천 받기").length).toBe(0);
+
+    const summary = (await services.conversation.list()).find(
+      i => i.conversation.title === "준호"
+    );
+    expect(summary?.analysis.needsReply).toBe(false);
+  });
+
   test("날짜와 시간 직접 선택: 취소하면 첫 시트로, 고른 시간으로 미루면 날짜로 토스트", async () => {
     const root = await openDetail("준호");
     await press(root, "나중에 답하기");
