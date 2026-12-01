@@ -15,6 +15,8 @@ import {
   requestAiReply,
   ServiceError,
   toLines,
+  AI_MAX_CONTEXT_CHARS,
+  AI_MAX_INPUT_CHARS,
   type AiReplyRequest,
   type AiReplyService,
 } from "../src/services";
@@ -243,6 +245,62 @@ describe("메시지 시각 (#108)", () => {
   });
 });
 
+// #116 참고 메시지(context)
+describe("참고 메시지 마스킹 (#116)", () => {
+  test("참고와 메시지를 함께 가려 같은 사람은 같은 자리표시를 받고, 둘로 나눠 돌려준다", () => {
+    const masked = maskConversation(
+      [{ sender: "지은", text: "민수 너도 와?" }],
+      ["민수", "지은"],
+      AI_MAX_INPUT_CHARS,
+      {
+        context: [
+          { sender: "민수", text: "주말에 모일까?" },
+          { sender: "지은", text: "토요일 좋아 010-1234-5678" },
+        ],
+      }
+    );
+    expect(masked.context).toBe("[이름1]: 주말에 모일까?\n[이름2]: 토요일 좋아 [전화번호1]");
+    expect(masked.text).toBe("[이름2]: [이름1] 너도 와?");
+    expect(masked.mapping["[이름1]"]).toBe("민수");
+    expect(masked.mapping["[전화번호1]"]).toBe("010-1234-5678");
+  });
+
+  test("참고가 상한을 넘으면 오래된 줄부터 빼고, 다 넘으면 참고 없이 보낸다", () => {
+    const context = [
+      { sender: "민수", text: "가".repeat(30) },
+      { sender: "민수", text: "짧은 말" },
+    ];
+    const trimmed = maskConversation([{ sender: "민수", text: "좋아" }], ["민수"], 100, {
+      context,
+      contextLimit: 20,
+    });
+    expect(trimmed.context).toBe("[이름1]: 짧은 말");
+
+    const none = maskConversation([{ sender: "민수", text: "좋아" }], ["민수"], 100, {
+      context: [{ sender: "민수", text: "가".repeat(30) }],
+      contextLimit: 20,
+    });
+    expect(none).not.toHaveProperty("context");
+    expect(none.text).toBe("[이름1]: 좋아");
+  });
+
+  test("메시지 상한은 참고와 따로 센다", () => {
+    expect(AI_MAX_INPUT_CHARS).toBe(2000);
+    expect(AI_MAX_CONTEXT_CHARS).toBe(500);
+    const masked = maskConversation(
+      [
+        { sender: "민수", text: "가".repeat(40) },
+        { sender: "민수", text: "나".repeat(40) },
+      ],
+      ["민수"],
+      60,
+      { context: [{ sender: "민수", text: "다".repeat(40) }] }
+    );
+    expect(masked.text).toBe(`[이름1]: ${"나".repeat(40)}`);
+    expect(masked.context).toBe(`[이름1]: ${"다".repeat(40)}`);
+  });
+});
+
 describe("requestAiReply", () => {
   const makeDeps = () => {
     const sent: AiReplyRequest[] = [];
@@ -312,6 +370,43 @@ describe("requestAiReply", () => {
       ],
     });
     expect(await store.listByConversation("room-1")).toEqual([saved]);
+  });
+
+  test("참고 메시지·대화 종류를 보내고, 참고에만 있던 이름도 되돌린다 (#116)", async () => {
+    const sent: AiReplyRequest[] = [];
+    const ai: AiReplyService = {
+      async reply(request) {
+        sent.push(request);
+        return {
+          summary: "[이름2]가 [이름1]의 모임에 갈 수 있는지 물었어요.",
+          needsDecision: false,
+          replies: [
+            { tone: "SHORT", text: "응 갈게" },
+            { tone: "WARM", text: "[이름1]이 말한 날 좋아!" },
+            { tone: "POLITE", text: "응, 갈 수 있어" },
+          ],
+        };
+      },
+    };
+    const store = createKeyValueAiReplyStore(createMemoryStorage(), { now: () => 1000 });
+    const saved = await requestAiReply(
+      {
+        conversationId: "g",
+        names: [],
+        context: [{ sender: "민수", text: "주말에 모일까?" }],
+        messages: [{ sender: "지은", text: "너도 올 수 있어?" }],
+        conversationType: "GROUP",
+      },
+      { ai, store, now: () => 1000 }
+    );
+    expect(sent[0]).toEqual({
+      text: "[이름2]: 너도 올 수 있어?",
+      context: "[이름1]: 주말에 모일까?",
+      conversationType: "GROUP",
+      relation: "FRIEND",
+    });
+    expect(saved.summary).toBe("지은이 민수의 모임에 갈 수 있는지 물었어요.");
+    expect(saved.replies[1].text).toBe("민수가 말한 날 좋아!");
   });
 
   test("이번에 본 마지막 메시지 시각을 결과와 함께 저장한다 (#108)", async () => {
