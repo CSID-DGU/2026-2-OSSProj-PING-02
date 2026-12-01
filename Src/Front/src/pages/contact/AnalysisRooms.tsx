@@ -134,7 +134,7 @@ const AnalysisRooms = () => {
       navigation.goBack();
     } catch {
       setSaving(false);
-      toast.show("저장하지 못했어요. 다시 시도해 주세요");
+      toast.show("저장하지 못했어요. 다시 시도해 주세요", { icon: "error" });
     }
   };
 
