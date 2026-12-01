@@ -223,4 +223,80 @@ class NotificationParserAppFormatsTest {
         assertTrue(ad.isEmpty())
         assertEquals(1, delivery.size) // 택배 같은 알림성 문자는 저장 (팀 결정 전 기본값)
     }
+
+    // ───────── 카카오톡 광고 (#106) ─────────
+
+    private val kakao = "com.kakao.talk"
+
+    private fun kakaoPerson(name: String) = Person.Builder().setName(name).setKey("room-scoped-$name").build()
+
+    private fun kakaoChat(isGroup: Boolean = false, vararg messages: NotificationCompat.MessagingStyle.Message) =
+        messaging("new_message", "485344168831884", isGroup, null, messages.last().person?.name?.toString().orEmpty(), Bundle(), *messages)
+
+    private fun kakaoText(text: String, time: Long = 1L, from: String = "친구1") =
+        NotificationCompat.MessagingStyle.Message(text, time, kakaoPerson(from))
+
+    @Test
+    fun `카카오톡 (광고)로 시작하는 메시지는 저장하지 않는다`() {
+        val n = kakaoChat(false, kakaoText("(광고) [쇼핑몰] 오늘만 50% 할인"))
+
+        val items = NotificationParser.parse(sbn(kakao, "t1", n), "카카오톡", "쇼핑몰")
+
+        assertTrue(items.isEmpty())
+    }
+
+    @Test
+    fun `카카오톡 앞에 공백이 있는 광고도 저장하지 않는다`() {
+        val n = kakaoChat(false, kakaoText("  \n(광고) 이벤트 안내"))
+
+        val items = NotificationParser.parse(sbn(kakao, "t2", n), "카카오톡", "쇼핑몰")
+
+        assertTrue(items.isEmpty())
+    }
+
+    @Test
+    fun `카카오톡 본문 중간의 (광고)는 친구가 인용한 것일 수 있어 저장한다`() {
+        val n = kakaoChat(false, kakaoText("이거 봐 (광고) 50% 할인이래"))
+
+        val item = NotificationParser.parse(sbn(kakao, "t3", n), "카카오톡", "친구1").single()
+
+        assertEquals("이거 봐 (광고) 50% 할인이래", item.text)
+    }
+
+    @Test
+    fun `카카오톡 한 알림에 일반 메시지와 광고가 섞이면 광고만 뺀다`() {
+        val n = kakaoChat(
+            true,
+            kakaoText("내일 몇 시에 볼까?", 1L, "친구1"),
+            kakaoText("(광고) 단톡방 홍보", 2L, "친구2"),
+            kakaoText("[나를 멘션] (광고) 멘션 광고", 3L, "친구2"),
+            kakaoText("7시 어때", 4L, "친구1"),
+        )
+
+        val items = NotificationParser.parse(sbn(kakao, "t4", n), "카카오톡", "단톡방")
+
+        assertEquals(listOf("내일 몇 시에 볼까?", "7시 어때"), items.map { it.text })
+    }
+
+    @Test
+    fun `카카오톡 MessagingStyle이 아닌 알림도 광고면 저장하지 않는다`() {
+        val n = NotificationCompat.Builder(context, "new_message")
+            .setContentTitle("쇼핑몰")
+            .setContentText("(광고) 겨울 신상 입고")
+            .setShortcutId("485344168831884")
+            .build()
+
+        val items = NotificationParser.parse(sbn(kakao, "t5", n), "카카오톡", "쇼핑몰")
+
+        assertTrue(items.isEmpty())
+    }
+
+    @Test
+    fun `카카오톡 인증번호 문구가 있는 일반 메시지는 저장한다 (보안 규칙은 문자만)`() {
+        val n = kakaoChat(false, kakaoText("인증번호 왔어? 나 비밀번호 까먹었어"))
+
+        val item = NotificationParser.parse(sbn(kakao, "t6", n), "카카오톡", "친구1").single()
+
+        assertEquals("인증번호 왔어? 나 비밀번호 까먹었어", item.text)
+    }
 }
