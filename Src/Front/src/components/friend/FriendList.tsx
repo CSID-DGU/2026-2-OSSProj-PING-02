@@ -4,7 +4,7 @@ import styled, { useTheme } from "styled-components/native";
 import { Button } from "@core/ui/button";
 import { UnderlineTabs } from "@core/ui/tabs";
 import { useToast } from "@core/ui/toast";
-import Notice, { NoticeDescription } from "@components/onboarding/Notice";
+import Notice from "@components/onboarding/Notice";
 import FriendRow from "@components/friend/FriendRow";
 import FriendSearchBar from "@components/friend/FriendSearchBar";
 import {
@@ -23,7 +23,8 @@ import newEmptyImage from "@assets/img/friend/malssi-new-empty.png";
 // 검색창(FriendSearchBar) → 탭(양옆 16) → 12 → 줄 (Figma "06 친구 최종", 720px ÷2)
 // - 연락 최신순 (디자이너 댓글), NEW도 함께 보여 줌
 // - 검색: 지금 탭 안에서 친구 이름·앱 계정 이름으로 찾음
-// 시안에 없는 상태(예전 화면 그대로): 불러오는 중 · 오류 · 친구가 아직 없음 · 검색 결과 없음
+// 친구 0명(친구 탭)은 Figma "E02 / 연락처 연동 전(친구없음 상태)" (#137)
+// 시안에 없는 상태(예전 화면 그대로): 불러오는 중 · 오류 · 친구 고르기(E05)의 친구 0명 · 검색 결과 없음
 // 글자 (디자이너 확인): 빈 상태 문구 bodySmallMedium 13/20
 interface FriendListProps {
   onSelect: (item: FriendSummary) => void;
@@ -35,7 +36,7 @@ interface FriendListProps {
   onTabChange?: (tab: FriendTab) => void;
   // 값이 바뀌면 검색칸에 포커스 (상세 화면 검색창 → 목록)
   focusSearchKey?: number;
-  // 친구가 0명일 때 "연락처에서 친구 불러오기" (#133). 없으면 버튼 없음 (E05 친구 고르기)
+  // 친구가 0명일 때 [연락처 연동하기] (#137 시안). 없으면 연동 안내 없이 예전 안내 (E05 친구 고르기)
   onImportContacts?: () => void;
 }
 
@@ -104,30 +105,39 @@ const FriendList = ({
   };
 
   const empty = (() => {
-    if (friends.length === 0) {
-      return (
-        <EmptyNotice>
-          <Notice align="center" title="아직 친구가 없어요">
-            {/* 버튼과 함께 넣으려고 설명을 직접 감쌈 (Notice 설명과 같은 글자·색) */}
-            <NoticeDescription>
-              메신저에서 연락이 오면 같은 사람의 계정끼리 모아 여기에 보여 드릴게요.
-            </NoticeDescription>
-            {onImportContacts && (
-              // 친구 0명 → 설정 H03 연락처 불러오기 (#133, #125). 시안에 없는 버튼
-              // TODO(Figma 문구 확인): "연락처에서 친구 불러오기"
-              <Button variant="text" onPress={onImportContacts}>
-                연락처에서 친구 불러오기
-              </Button>
-            )}
-          </Notice>
-        </EmptyNotice>
-      );
-    }
+    // 검색 중이면 친구가 0명이어도 "찾지 못했어요" (#137: 0명일 때도 검색창이 보임)
     if (searching) {
       return (
         <EmptyNotice>
           <Notice align="center" title={`‘${query.trim()}’ 친구를 찾지 못했어요`}>
             다른 이름이나 메신저에서 쓰는 이름으로 찾아봐도 괜찮아요.
+          </Notice>
+        </EmptyNotice>
+      );
+    }
+    if (friends.length === 0) {
+      // 친구 탭: Figma "E02 / 연락처 연동 전(친구없음 상태)" (#137)
+      // 문구 → 캐릭터(NEW 빈 상태와 같은 그림 malssi-new-empty) → [연락처 연동하기] → 설정 H03 (#125)
+      // 자리·크기는 NEW 빈 상태(E01-4)와 같은 틀
+      if (onImportContacts) {
+        return (
+          <NewEmpty>
+            {/* 시안 13/20 Medium = bodySmallMedium (디자이너 확인) */}
+            <NewEmptyText>{"아직 친구가 없어요.\n연락처를 연동해볼까요?"}</NewEmptyText>
+            <NewEmptyImage source={newEmptyImage} accessible={false} />
+            <NewEmptyActions>
+              <Button variant="primary" fullWidth onPress={onImportContacts}>
+                연락처 연동하기
+              </Button>
+            </NewEmptyActions>
+          </NewEmpty>
+        );
+      }
+      // E05 첫마디 친구 고르기: 연동 버튼 없이 안내만 (시안 없음, 예전 그대로)
+      return (
+        <EmptyNotice>
+          <Notice align="center" title="아직 친구가 없어요">
+            메신저에서 연락이 오면 같은 사람의 계정끼리 모아 여기에 보여 드릴게요.
           </Notice>
         </EmptyNotice>
       );
@@ -162,13 +172,12 @@ const FriendList = ({
   return (
     <>
       <Top>
-        {friends.length > 0 && (
-          <FriendSearchBar
-            value={query}
-            onChangeText={setQuery}
-            focusKey={focusSearchKey}
-          />
-        )}
+        {/* 친구가 0명이어도 검색창은 보임 (#137 시안 "연락처 연동 전(친구없음 상태)") */}
+        <FriendSearchBar
+          value={query}
+          onChangeText={setQuery}
+          focusKey={focusSearchKey}
+        />
         <Tabs>
           <UnderlineTabs tabs={FRIEND_TABS} value={tab} onChange={setTab} />
         </Tabs>
