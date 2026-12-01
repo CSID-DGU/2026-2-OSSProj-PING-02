@@ -187,6 +187,11 @@ const conversation =
     : // 빈 상태·오류 확인: createMockConversationService({ empty: true }) / ({ failList: true })
       createMockConversationService();
 
+// 기기 연락처 (Kotlin Contacts 모듈, #70). 네이티브 모듈이 없으면(Jest) mock 42명
+const contacts = isContactsAvailable()
+  ? createDeviceContactsService(Contacts)
+  : createMockContactsService();
+
 // 친구: 기기 알림의 보낸 사람 + 온보딩 09에서 고른 연락처, 사용자별 기기 저장소 (실기기)
 // 네이티브 알림 모듈이 없으면(Jest) 예시 친구 mock
 // 빈 상태·오류 확인: createMockFriendService({ empty: true }) / ({ failList: true })
@@ -196,6 +201,8 @@ const friends: FriendService =
         storage: userStorage,
         conversation,
         getRetentionDays: () => NotificationStore.getRetentionDays(),
+        // 이름으로 온 문자 계정의 번호 (#158). 연락처 권한이 없으면 오류 → 번호 없이
+        getContacts: () => contacts.getAll(),
       })
     : createMockFriendService();
 
@@ -210,9 +217,7 @@ export const services = {
   permission,
   network,
   // 기기 연락처 (Kotlin Contacts 모듈, #70). 네이티브 모듈이 없으면(Jest) mock 42명
-  contacts: isContactsAvailable()
-    ? createDeviceContactsService(Contacts)
-    : createMockContactsService(),
+  contacts,
   conversation,
   // 알림을 모을 앱 목록 (#83). OnboardingProvider가 연동 앱(05)에 맞추고 로그아웃하면 비움. 네이티브가 없으면(Jest) mock
   collection: isNotificationStoreAvailable()

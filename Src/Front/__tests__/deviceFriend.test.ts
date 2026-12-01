@@ -17,6 +17,7 @@ import {
   type FriendService,
 } from "../src/services";
 import { createMemoryStorage } from "../src/services/storage/memoryStorage";
+import type { Contact } from "../src/services/contacts/ContactsService";
 import type { KeyValueStorage } from "../src/services/storage/KeyValueStorage";
 
 // 실제 친구 서비스: 기기 알림(1:1 대화를 보낸 사람) + 온보딩 09에서 고른 연락처 → 친구, 기기 저장소에 저장
@@ -47,7 +48,11 @@ const row = (over: Partial<StoredNotification>): StoredNotification => ({
   ...over,
 });
 
-const setup = (rows: StoredNotification[], storage: KeyValueStorage = createMemoryStorage()) => {
+const setup = (
+  rows: StoredNotification[],
+  storage: KeyValueStorage = createMemoryStorage(),
+  getContacts?: () => Promise<Contact[]>
+) => {
   const source: DeviceMessageSource = {
     getNotifications: async () => [...rows].reverse(),
     getConversationMessages: async (pkg, id) =>
@@ -62,7 +67,7 @@ const setup = (rows: StoredNotification[], storage: KeyValueStorage = createMemo
     aiReplies: createKeyValueAiReplyStore(storage),
     friendLinks: () => friends.getLinks(),
   });
-  friends = createDeviceFriendService({ storage, conversation });
+  friends = createDeviceFriendService({ storage, conversation, getContacts });
   return { friends, conversation, rows, storage };
 };
 
@@ -540,5 +545,53 @@ describe("연락처 다시 불러오기 전화번호 (#139)", () => {
     expect(after.birthday).toBe("05-18");
     // 연락처 번호를 지워도 문자 계정 번호가 있으면 그 번호가 보임 (#133)
     expect(after.phone).toBe("010-1234-5678");
+  });
+});
+
+// #158 연락처에 저장된 사람은 문자 알림에 번호 대신 이름만 옴 → 계정 id "SMS:name:이름"
+describe("이름으로 온 문자 계정의 전화번호 (#158)", () => {
+  const smsRow = (sender: string) =>
+    row({ packageName: SMS, appName: "메시지", conversationId: `sms-${sender}`, conversationTitle: sender, sender });
+
+  test("기기 연락처에 그 이름이 한 명이면 그 번호를 보여 줌 (저장은 하지 않음)", async () => {
+    const getContacts = jest.fn(async (): Promise<Contact[]> => [
+      { id: "c1", name: "김민지", phone: "+82 10-1234-5678" },
+    ]);
+    const { friends, storage } = setup([smsRow("김민지")], createMemoryStorage(), getContacts);
+    const [minji] = await friends.list();
+    expect(minji.accounts.map(a => a.id)).toEqual(["SMS:name:김민지"]);
+    expect(minji.person.phone).toBe("010-1234-5678");
+    expect((await friends.get(minji.person.id)).person.phone).toBe("010-1234-5678");
+    expect(await storage.getItem("malssiat.friends")).not.toContain("010");
+    // 1분 안에는 연락처를 다시 읽지 않음
+    expect(getContacts).toHaveBeenCalledTimes(1);
+  });
+
+  test("이름이 같은 연락처가 둘이거나, 연락처를 못 읽으면 번호 없음", async () => {
+    const twins = setup([smsRow("김민지")], createMemoryStorage(), async () => [
+      { id: "c1", name: "김민지", phone: "010-1111-1111" },
+      { id: "c2", name: "김민지", phone: "010-2222-2222" },
+    ]);
+    expect((await twins.friends.list())[0].person.phone).toBeUndefined();
+
+    const denied = setup([smsRow("김민지")], createMemoryStorage(), async () => {
+      throw new Error("E_PERMISSION");
+    });
+    expect((await denied.friends.list())[0].person.phone).toBeUndefined();
+  });
+
+  test("번호로 온 문자 계정·카카오톡 이름 계정만 있으면 연락처를 읽지 않음", async () => {
+    const getContacts = jest.fn(async (): Promise<Contact[]> => []);
+    const { friends } = setup(
+      [
+        row({ conversationId: "room-1", sender: "민지" }),
+        row({ packageName: SMS, appName: "메시지", conversationId: "sms-1", conversationTitle: "준호", sender: "준호", senderId: "tel:01099998888" }),
+      ],
+      createMemoryStorage(),
+      getContacts
+    );
+    const list = await friends.list();
+    expect(list.find(f => f.person.displayName === "준호")?.person.phone).toBe("010-9999-8888");
+    expect(getContacts).not.toHaveBeenCalled();
   });
 });
