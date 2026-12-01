@@ -99,7 +99,7 @@ const SMS_NAME_PREFIX = "SMS:name:";
  */
 const INVISIBLE_CHARS = /[\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/g;
 
-// 이름 비교용: 보이지 않는 문자를 지우고 앞뒤 공백을 뺌 ("\u2068거눙\u2069" → "거눙")
+// 이름 비교용: 보이지 않는 문자를 지우고 앞뒤 공백을 뺌 ("\u2068test_user\u2069" → "test_user")
 export const nameKey = (name: string) => name.replace(INVISIBLE_CHARS, "").trim();
 
 /**
