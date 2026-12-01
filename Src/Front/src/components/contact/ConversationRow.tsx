@@ -5,12 +5,12 @@ import {
   APP_LOGO_SMALL,
   APP_LABEL,
   formatRelative,
-  isMustCare,
+  LONG_MESSAGE_LABEL,
 } from "@constants/contact";
 import { roomAppsOf, type ConversationSummary } from "@services";
 
 // 05 연락 D01 연락 목록 · D02 분석 대화방 관리 공통 줄 (720px 시안 ÷2)
-// 줄 높이 72 · 왼쪽 28 · 아바타 44 → 12 → 이름(+ 꼭 챙길 연락 "!")·요약 / 오른쪽 30 안쪽에 시간·메신저 로고
+// 줄 높이 72 · 왼쪽 28 · 아바타 44 → 12 → 이름(+ 잘린 장문이 남아 있으면 "!", #154)·요약 / 오른쪽 30 안쪽에 시간·메신저 로고
 // 글자: 이름 titleSection 14/20 · 요약 captionDense 11/12 · 시간 captionHero 11/17 (디자이너 확인)
 // 같은 친구의 여러 1:1 대화방(메신저·계정)은 한 줄 + 로고 여러 개 (#115, item.rooms, useConversations가 묶음)
 interface ConversationRowProps {
@@ -33,7 +33,9 @@ const ConversationRow = ({
 }: ConversationRowProps) => {
   const { conversation, lastMessage, analysis } = item;
   const selectable = checked !== undefined;
-  const mustCare = isMustCare(item);
+  // 이름 앞 노란 "!" = 알림에서 잘려 아직 보완하지 않은 장문 메시지가 있음 (#154 팀 결정, #142 hasTruncated)
+  // 꼭 챙길 연락(isMustCare)은 탭·묶음으로만 구분하고 "!"는 붙이지 않음
+  const truncated = !!item.hasTruncated;
   const analyzing = analysis.status === "pending";
   const body = analyzing
     ? "정리하는 중…"
@@ -48,7 +50,8 @@ const ConversationRow = ({
 
   const label = [
     conversation.title,
-    mustCare ? "꼭 챙길 연락" : null,
+    // 위 장문 안내 상자와 같은 문구
+    truncated ? LONG_MESSAGE_LABEL : null,
     time,
     body,
     apps.map(app => APP_LABEL[app]).join(", "),
@@ -88,7 +91,7 @@ const ConversationRow = ({
       </Avatar>
       <Texts>
         <NameRow>
-          {mustCare && <WarningBadgeIcon size={16} />}
+          {truncated && <WarningBadgeIcon size={16} />}
           <Name numberOfLines={1}>{conversation.title}</Name>
         </NameRow>
         <Summary numberOfLines={lockedNote ? 1 : 2}>{body}</Summary>

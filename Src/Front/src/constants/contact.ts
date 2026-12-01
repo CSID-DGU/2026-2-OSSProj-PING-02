@@ -216,3 +216,6 @@ export const formatRemind = (iso: string | null, now = new Date()) => {
 // D03·D05 원문 확인하기: D04에서 보완한 잘린 메시지 말풍선 아래 한 줄 (#142)
 // TODO(Figma 문구 확인): 시안 없음. 앞에 붙이는 짧은 표시
 export const PASTED_SUMMARY_LABEL = "보완한 내용";
+
+// 장문 안내 상자 제목 (D01·D03 LongMessageNotice). D01·D02 줄 "!"(#154)를 스크린리더로 읽어 줄 때도 같은 문구
+export const LONG_MESSAGE_LABEL = "인식에 실패한 장문 메시지가 있어요";
