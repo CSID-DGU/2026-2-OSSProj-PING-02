@@ -405,8 +405,7 @@ const Signup = () => {
           {terms.length > 0 && (
             <s.Terms>
               <s.AgreeAllBox $error={!!errors.terms}>
-                {/* "(선택 항목 포함)"은 선택 약관이 있을 때만 (#158 후속: #149부터 서버 약관이 모두 필수)
-                    TODO(Figma 문구 확인): 시안 PNG가 약관 영역 앞에서 잘려 있어 문구를 확인하지 못함 */}
+                {/* "(선택 항목 포함)"은 선택 약관이 있을 때만 (#158 후속: #149부터 서버 약관이 모두 필수) */}
                 <Checkbox
                   label={
                     terms.some((t) => !t.required)
