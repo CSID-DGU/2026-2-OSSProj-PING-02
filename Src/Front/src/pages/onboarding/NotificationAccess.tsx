@@ -4,6 +4,7 @@ import AuthIntro from "@components/auth/AuthIntro";
 import Illustration from "@components/onboarding/Illustration";
 import PermissionGuide from "@components/onboarding/PermissionGuide";
 import SkipButton from "@components/onboarding/SkipButton";
+import { NOTIFICATION_ACCESS_COPY } from "@constants/onboarding";
 import { ONBOARDING_IMAGES } from "@constants/onboardingImages";
 import { useOnboardingStep } from "@hooks/useOnboardingStep";
 import {
@@ -11,7 +12,7 @@ import {
   usePermissionStep,
 } from "@hooks/usePermissionStep";
 
-const LABEL = "알림 접근";
+const LABEL = NOTIFICATION_ACCESS_COPY.label;
 
 // 04 / 알림 접근 권한 (NotificationListenerService → 설정 화면으로 이동)
 // Figma에 없는 상태(거절·설정 복귀·나중에 하기·로딩·오류)는 PermissionGuide + 텍스트 버튼
@@ -42,7 +43,7 @@ const NotificationAccess = () => {
           >
             {state.granted
               ? "다음"
-              : permissionActionLabel(state, "알림 접근 허용하기")}
+              : permissionActionLabel(state, NOTIFICATION_ACCESS_COPY.action)}
           </Button>
           {/* Figma 04에는 없지만 유지하기로 확인함 (#59 Q5). 텍스트 버튼은 주 버튼 아래 */}
           {!state.granted && (
@@ -62,7 +63,7 @@ const NotificationAccess = () => {
       <PermissionGuide
         state={state}
         label={LABEL}
-        consequence="꺼 두면 대화 정리와 답장 제안을 쓸 수 없어요."
+        consequence={NOTIFICATION_ACCESS_COPY.consequence}
       />
     </AuthLayout>
   );
