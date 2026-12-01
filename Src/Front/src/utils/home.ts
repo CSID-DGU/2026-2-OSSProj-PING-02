@@ -6,15 +6,24 @@ import type { ConversationSummary } from "@services";
 
 export const MUST_CHECK_MAX = 3;
 
-// 꼭 챙길 연락: 중요 + 답장 필요 + 아직 답하지 않음·미루지 않음, 광고 제외, 최신순 최대 3개
+// 꼭 챙길 연락: 답장 필요 + (중요 또는 직장·별/하트 친구의 최근 연락) + 아직 답하지 않음·미루지 않음, 광고 제외, 최신순 최대 3개
 // (기관 연락은 광고가 아니면 남김. Figma 디자이너 댓글: 최신순, 광고가 들어가지 않게)
-export const selectMustCheck = (items: ConversationSummary[]) =>
+// #172 관계 "직장"이거나 별·하트 친구의 답장 필요 대화도 (사람 1:1 업무 연락은 마감 말이 없어 "high"가 안 됨)
+// 최근 3일 안 것만: 업무 요청은 보통 며칠 안에 처리하고, "오늘" 화면에 오래된 연락이 남지 않게
+export const MUST_CHECK_RELATION_DAYS = 3;
+const DAY_MS = 24 * 60 * 60_000;
+
+const isImportantPerson = (i: ConversationSummary, now: number) =>
+  (!!i.conversation.favorite || i.conversation.relation === "work") &&
+  Date.parse(i.conversation.lastMessageAt) >= now - MUST_CHECK_RELATION_DAYS * DAY_MS;
+
+export const selectMustCheck = (items: ConversationSummary[], now: number = Date.now()) =>
   items
     .filter(
       i =>
         i.analysis.status === "done" &&
-        i.analysis.priority === "high" &&
         i.analysis.needsReply &&
+        (i.analysis.priority === "high" || isImportantPerson(i, now)) &&
         !i.replied &&
         !i.deferred &&
         !isAdMessage(i.lastMessage.text)
