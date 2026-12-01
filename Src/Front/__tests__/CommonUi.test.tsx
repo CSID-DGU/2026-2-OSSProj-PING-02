@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { DeviceEventEmitter, Keyboard } from "react-native";
+import { DeviceEventEmitter, Keyboard, StyleSheet } from "react-native";
 import ReactTestRenderer from "react-test-renderer";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { MalssiatProvider } from "../src/core";
@@ -307,6 +307,44 @@ describe("Calendar", () => {
     expect(day("2026년 11월 28일").props.accessibilityLabel).toBe(
       "2026년 11월 28일 토요일"
     );
+    unmount();
+  });
+
+  // #150 눌렀을 때 칸 전체 네모 하이라이트 대신 선택 원과 같은 동그라미
+  test.each([
+    ["sheet", 32],
+    ["month", 40],
+  ] as const)("눌림 표시는 선택 원과 같은 지름 %s(%d)의 동그라미, 날짜 버튼은 focusable이 아님 (#150)", async (size, circle) => {
+    const { root, unmount } = await render(
+      <Calendar
+        size={size}
+        initialMonth={new Date(2026, 10, 1)}
+        value={new Date(2026, 10, 25)}
+        onChange={() => {}}
+      />
+    );
+    const button = byRole(root, "button").find(
+      n => n.props.accessibilityLabel === "2026년 11월 3일 화요일" && typeof n.type === "string"
+    )!;
+    expect(button.props.focusable).toBe(false);
+    const circleOf = () =>
+      StyleSheet.flatten(
+        button.findAll(n => typeof n.type === "string" && StyleSheet.flatten(n.props.style)?.borderTopLeftRadius !== undefined)[0]
+          .props.style
+      );
+    expect(circleOf()).toMatchObject({ width: circle, height: circle, borderTopLeftRadius: circle / 2, borderBottomRightRadius: circle / 2 });
+    expect(circleOf().backgroundColor).toBe("transparent");
+
+    // 누르기 시작 → 연한 원
+    await ReactTestRenderer.act(async () => {
+      button.props.onResponderGrant({
+        nativeEvent: { pageX: 0, pageY: 0, locationX: 0, locationY: 0, timestamp: 0, touches: [], changedTouches: [] },
+        persist: () => {},
+        currentTarget: { measure: () => {} },
+      });
+    });
+    expect(circleOf().backgroundColor).not.toBe("transparent");
+    expect(circleOf()).toMatchObject({ width: circle, height: circle, borderTopLeftRadius: circle / 2, borderBottomRightRadius: circle / 2 });
     unmount();
   });
 

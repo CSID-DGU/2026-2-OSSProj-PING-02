@@ -106,6 +106,9 @@ export const Calendar = ({
                 onPress={() => onChange(day)}
                 hitSlop={metric.hitSlop}
                 disabled={disabled}
+                // #150: 안드로이드에서 눌렀을 때 칸 전체에 네모 하이라이트가 생기지 않게 (Pressable 기본 focusable의
+                // 시스템 포커스 표시). 스크린리더는 접근성 포커스를 써서 영향 없음
+                focusable={false}
                 accessibilityRole="button"
                 accessibilityLabel={`${formatDate(day, { withYear: true })}${
                   isToday ? ", 오늘" : ""
@@ -113,18 +116,24 @@ export const Calendar = ({
                 accessibilityState={{ selected, disabled }}
                 $height={metric.dayHeight}
               >
-                <DayCircle $selected={selected} $size={metric.circle}>
-                  <DayLabel
+                {({ pressed }) => (
+                  <DayCircle
                     $selected={selected}
-                    $today={isToday}
-                    $disabled={disabled}
+                    $pressed={pressed}
+                    $size={metric.circle}
                   >
-                    {day.getDate()}
-                  </DayLabel>
-                  {mark ? (
-                    <Dot $color={mark} $bottom={metric.dotBottom} />
-                  ) : null}
-                </DayCircle>
+                    <DayLabel
+                      $selected={selected}
+                      $today={isToday}
+                      $disabled={disabled}
+                    >
+                      {day.getDate()}
+                    </DayLabel>
+                    {mark ? (
+                      <Dot $color={mark} $bottom={metric.dotBottom} />
+                    ) : null}
+                  </DayCircle>
+                )}
               </DayButton>
             );
           })}
@@ -210,14 +219,23 @@ const DayButton = styled.Pressable<{ $height: number }>`
   align-items: center;
 `;
 
-const DayCircle = styled.View<{ $selected: boolean; $size: number }>`
+// 누르는 동안(#150)은 선택 원과 같은 크기의 연한 원 (선택된 날은 그대로 노란 원)
+const DayCircle = styled.View<{
+  $selected: boolean;
+  $pressed: boolean;
+  $size: number;
+}>`
   width: ${({ $size }) => $size}px;
   height: ${({ $size }) => $size}px;
   border-radius: ${({ $size }) => $size / 2}px;
   justify-content: center;
   align-items: center;
-  background-color: ${({ theme, $selected }) =>
-    $selected ? theme.colors.brandSeed : "transparent"};
+  background-color: ${({ theme, $selected, $pressed }) =>
+    $selected
+      ? theme.colors.brandSeed
+      : $pressed
+      ? theme.colors.stateSelectedBg
+      : "transparent"};
 `;
 
 const Dot = styled.View<{ $color: string; $bottom: number }>`
