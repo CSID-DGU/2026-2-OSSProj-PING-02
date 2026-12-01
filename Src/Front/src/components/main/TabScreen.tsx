@@ -9,6 +9,8 @@ import NotificationBell from "./NotificationBell";
 // onBack: 탭 안 상세 화면도 같은 앱바를 쓸 때 (예: 05 연락 D02 분석 대화방 관리)
 // divider: 앱바 아래 구분선 (05 연락 D01·D02 시안은 없음)
 // background: 본문 바탕. 05 연락 시안은 흰색("surface"), 나머지 탭은 크림("base")
+// 키보드: edge-to-edge라 adjustResize만으로는 안 밀려서 AuthLayout처럼 본문을 padding으로 올림 (#132)
+//   키보드가 올라오면 탭바가 숨어(MainTabs) 본문 높이가 바뀌는데, KeyboardAvoidingView가 높이가 바뀔 때 다시 계산함
 interface TabScreenProps {
   title: string;
   children: ReactNode;
@@ -34,7 +36,9 @@ const TabScreen = ({
         onBack={onBack}
         right={<NotificationBell />}
       />
-      <Body $surface={background === "surface"}>{children}</Body>
+      <Body behavior="padding" $surface={background === "surface"}>
+        {children}
+      </Body>
     </Wrapper>
   );
 };
@@ -46,7 +50,7 @@ const Wrapper = styled.View<{ $top: number }>`
   background-color: ${({ theme }) => theme.colors.surfaceDefault};
 `;
 
-const Body = styled.View<{ $surface: boolean }>`
+const Body = styled.KeyboardAvoidingView<{ $surface: boolean }>`
   flex: 1;
   background-color: ${({ theme, $surface }) =>
     $surface ? theme.colors.surfaceDefault : theme.colors.backgroundBase};
