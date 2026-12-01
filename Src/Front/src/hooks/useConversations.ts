@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useFocusEffect } from "@react-navigation/native";
-import { services, type ConversationSummary } from "@services";
+import { mergeLinkedRooms, services, type ConversationSummary } from "@services";
 import { useAppForeground } from "./useAppForeground";
 
 export type ConversationsState =
@@ -28,7 +28,8 @@ export const useConversations = () => {
     // 처음에만 로딩 화면, 다시 불러올 때는 이전 목록을 그대로 보여 줌
     if (!loadedOnce.current) setState({ status: "loading" });
     try {
-      const items = await services.conversation.list();
+      // 같은 친구의 여러 1:1 대화방(메신저·계정)은 한 줄로 (#115)
+      const items = mergeLinkedRooms(await services.conversation.list());
       if (seq !== latestLoad.current) return;
       loadedOnce.current = true;
       setState({ status: "ready", items });

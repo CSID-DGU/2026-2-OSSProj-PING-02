@@ -51,7 +51,8 @@ const controllableConversations = () => {
       extra = [
         {
           ...template,
-          conversation: { ...template.conversation, id: `new-${title}`, title },
+          // 처음 보는 보낸 사람 (친구와 연결 안 됨: 같은 친구면 #115로 기존 줄에 묶임)
+          conversation: { ...template.conversation, id: `new-${title}`, title, personId: null },
         },
         ...extra,
       ];

@@ -30,6 +30,8 @@ import {
   appsOf,
   CONVERSATION_ERROR_CODE,
   getErrorCode,
+  replyTargetOf,
+  roomOfApp,
   services,
   type ConversationDetail as Detail,
   type MessengerApp,
@@ -78,6 +80,21 @@ const directDialogText = (kind: ReplySendKind) => ({
 
 const messengerDialogTitle = (kind: ReplySendKind) =>
   `${SEND_WORD[kind]} 답장을 지금 보내볼까요?`;
+
+// 요약 카드 본문: AI 요약 → 분석 중 안내 → 마지막 메시지
+const summaryOf = ({ analysis, lastMessage }: Detail) =>
+  analysis.status === "done" && analysis.summary
+    ? analysis.summary
+    : analysis.status === "pending"
+    ? "정리하는 중이에요…"
+    : lastMessage.text;
+
+// D03 메시지 카드의 계정 이름 (Figma Frame 68): 그 대화방에서 상대가 보낸 마지막 메시지의 계정
+const accountLabelFor = ({ conversation, messages, lastMessage }: Detail) => {
+  const counterpart =
+    [...messages].reverse().find((m) => m.accountId !== null) ?? lastMessage;
+  return accountLabelOf(conversation.app, counterpart) || conversation.title;
+};
 
 const ConversationDetail = () => {
   const navigation = useAuthNavigation();
@@ -133,7 +150,13 @@ const DetailBody = ({
   const toast = useToast();
   const replyConfirm = useReplyConfirm();
   const { mode } = useHomeHelp();
-  const { conversation, messages, analysis, lastMessage } = detail;
+  // 같은 친구의 1:1 대화방들 (#115, 메신저·계정마다 카드). 없으면 이 대화방 하나
+  const rooms = detail.rooms ?? [detail];
+  const linkedRooms = rooms.length > 1;
+  // 답장(후보·바로 보내기·메신저 열기·답장함·미루기)은 상대가 마지막으로 보낸 방 기준 (#115)
+  // 아래 conversation·messages·analysis는 그 방의 것 (단톡·대화방이 하나면 연 대화방 그대로)
+  const target = linkedRooms ? replyTargetOf(rooms) : detail;
+  const { conversation, messages, analysis } = target;
   const group = conversation.kind === "group";
   const [tab, setTab] = useState<DetailTab>("recent");
   const [contact, setContact] = useState<ContactInfo | null>(null);
@@ -249,11 +272,14 @@ const DetailBody = ({
   // 메신저 열기 → 고른 앱을 열고, 앱에 돌아오면 "답장을 보내셨나요?" (ReplyConfirmProvider, Figma Frame 66)
   // - 그 대화의 앱이면 그 대화방을 바로 엶 (#69), 다른 앱이면 그 앱 첫 화면
   // - 앱을 못 열어도 복사는 됐으니 그대로 둠
+  // - 같은 친구의 다른 메신저를 고르면 그 메신저의 대화방 (같은 앱 계정이 여럿이면 최근 방, #115)
   const openMessenger = async (app: MessengerApp) => {
     setSendDialog(null);
     await replyConfirm.remember(conversation.id);
+    const room =
+      app === conversation.app ? target : roomOfApp(rooms, app);
     await services.messenger
-      .openApp(app, app === conversation.app ? conversation.id : undefined)
+      .openApp(app, room?.conversation.id)
       .catch(() => {});
   };
 
@@ -305,13 +331,18 @@ const DetailBody = ({
   const relationLabel = RELATION_OPTIONS.find(
     (o) => o.value === conversation.relation
   )?.label;
-  const truncated = messages.some((m) => m.truncated);
-  const summaryBody =
-    analysis.status === "done" && analysis.summary
-      ? analysis.summary
-      : analysis.status === "pending"
-      ? "정리하는 중이에요…"
-      : lastMessage.text;
+  // 잘린 메시지 안내: 같은 친구의 어느 대화방이든 있으면 (누르면 그 방의 D04)
+  const truncatedRoom = rooms.find((room) =>
+    room.messages.some((m) => m.truncated)
+  );
+  const truncated = !!truncatedRoom;
+  const summaryBody = summaryOf(target);
+  // 관련 일정 탭은 같은 친구의 모든 대화방 메시지로 찾음
+  const scheduleMessages = linkedRooms
+    ? rooms
+        .flatMap((room) => room.messages)
+        .sort((a, b) => a.receivedAt.localeCompare(b.receivedAt))
+    : messages;
 
   // D05: 나를 언급한 메시지 (없으면 "나를 언급한 질문은 없어요", 디자이너 확인)
   const mentions = messages.filter((m) =>
@@ -322,13 +353,6 @@ const DetailBody = ({
     .join("\n");
   const replyNeeded = group && analysis.needsReply && mentions.length > 0;
 
-  // D03 메시지 카드의 계정 이름 (Figma Frame 68): 상대가 보낸 마지막 메시지의 계정
-  // TODO(06 친구): "최근 대화"를 계정별로 나누기 (같은 사람의 인스타 계정이 2개면 대화창 2개).
-  //   친구 데이터(person·account)를 연락과 합친 뒤에 함
-  const counterpart =
-    [...messages].reverse().find((m) => m.accountId !== null) ?? lastMessage;
-  const accountLabel =
-    accountLabelOf(conversation.app, counterpart) || conversation.title;
   const lastMention = mentions.at(-1);
 
   return (
@@ -339,9 +363,15 @@ const DetailBody = ({
       >
         <Top>
           <ProfileCard
-            name={conversation.title}
+            name={
+              linkedRooms
+                ? conversation.personName || conversation.title
+                : conversation.title
+            }
             relationLabel={relationLabel}
-            apps={contact?.apps ?? [conversation.app]}
+            apps={
+              contact?.apps ?? [...new Set(rooms.map((r) => r.conversation.app))]
+            }
             contact={
               group
                 ? undefined
@@ -362,18 +392,18 @@ const DetailBody = ({
         {tab === "schedule" && (
           <ConversationSchedule
             conversation={conversation}
-            messages={messages}
+            messages={scheduleMessages}
             backRef={scheduleBack}
           />
         )}
         {tab === "recent" && (
           <>
-            {truncated && (
+            {truncatedRoom && (
               <Block $top={12}>
                 <LongMessageNotice
                   onPress={() =>
                     navigation.navigate("TruncatedMessage", {
-                      conversationId: conversation.id,
+                      conversationId: truncatedRoom.conversation.id,
                     })
                   }
                 />
@@ -436,17 +466,28 @@ const DetailBody = ({
                 )}
               </>
             ) : (
-              <Block $top={truncated ? 18 : 30}>
-                <SummaryBlock
-                  title="요약"
-                  titleSize="section"
-                  cardTitle={accountLabel}
-                  body={summaryBody}
-                  app={conversation.app}
-                  receivedAt={conversation.lastMessageAt}
-                  messages={messages}
-                />
-              </Block>
+              // 1:1 요약: 메신저·계정마다 카드 하나 (Figma Frame 68, 최근 순, #115)
+              // 원문 확인하기는 카드마다 (팀 확정): 펼치면 그 계정의 말풍선만
+              rooms.map((room, i) => {
+                const label = accountLabelFor(room);
+                return (
+                  <Block
+                    key={room.conversation.id}
+                    $top={i > 0 ? 12 : truncated ? 18 : 30}
+                  >
+                    <SummaryBlock
+                      title={i === 0 ? "요약" : ""}
+                      titleSize="section"
+                      originsName={linkedRooms ? label : undefined}
+                      cardTitle={label}
+                      body={summaryOf(room)}
+                      app={room.conversation.app}
+                      receivedAt={room.conversation.lastMessageAt}
+                      messages={room.messages}
+                    />
+                  </Block>
+                );
+              })
             )}
 
             <Block $top={20}>
