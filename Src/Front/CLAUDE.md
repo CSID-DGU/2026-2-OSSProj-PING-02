@@ -99,10 +99,13 @@
     - TODO: 분석을 끈 친구(#79)는 머지 후 빼기, AI 전송 동의(`AI_TRANSFER`) 확인은 지금처럼 아직 없음
     - 아직 보내지 못한 대화방은 예전처럼 대화방을 열 때 보냄
   - **AI로 보내는 내용 (#108)**: 처음 요약하는 대화방은 최근 메시지 20개(`AI_MESSAGE_LIMIT`), 그 뒤로는 **이전 요약 뒤에 온 메시지만** 보냄 (이미 요약한 메시지가 새 요약에 섞이지 않게). 기준은 결과에 같이 저장하는 `SavedAiReply.lastMessageTime`(`summarizedUntil`). 자동 요약·대화방 열기·답장 후보 요청이 모두 `aiReplyFor` 하나를 지남
-    - 줄마다 시각: `(12/1 14:05) [이름1]: 내용`, 같은 날은 `(14:40)`만 (`toLines`, 기기 시간대). 1,000자를 넘어 앞 줄을 빼면 남은 첫 줄에 날짜가 다시 붙음
+    - 줄마다 시각: `(12/1 14:05) [이름1]: 내용`, 같은 날은 `(14:40)`만 (`toLines`, 기기 시간대). 2,000자(`AI_MAX_INPUT_CHARS`, #116 전 1,000자)를 넘어 앞 줄을 빼면 남은 첫 줄에 날짜가 다시 붙음
     - 말투만 바뀌어 다시 받을 때는 같은 새 메시지를 다시 보냄. 말투(relation)는 보내는 메시지가 아니라 최근 대화 전체로 정함(`relationMessages`, 캐시 확인과 같은 기준)
     - 예외로 최근 메시지를 보냄: 새 메시지가 안내 문구뿐일 때, 기준이 없을 때(#108 전 결과·보관 기간이 지나 지워짐)
-    - TODO(백엔드): 직전 2~3개를 참고용 `context`로, 단톡 구분 `conversationType`, 입력 상한 상향은 백엔드 담당자에게 요청함. 반영되면 붙이기
+    - **참고 메시지 (#116, 백엔드 #111)**: 새 메시지 바로 앞 메시지 3개(`AI_CONTEXT_LIMIT`, 내 메시지 포함·안내 문구 제외)를 `context`로 보냄. AI는 흐름 이해에만 쓰고 요약·답장하지 않음. 처음 요약·최근 메시지로 보낼 때는 보내지 않음
+      - `text`와 `context`는 **한 번에 가린 뒤 경계(`\n\0\n`)에서 나눔** (`maskConversation`의 `context` 옵션). 따로 가리면 같은 사람이 다른 자리표시가 됨. mapping 하나로 둘 다 되돌림
+      - `context` 500자(`AI_MAX_CONTEXT_CHARS`)를 넘으면 오래된 줄부터 빼고, 다 빠지면 보내지 않음. `text` 상한과 따로 셈
+    - **단톡 구분 (#116)**: 단톡방이면 `conversationType: "GROUP"`(붙여 넣은 글 요약 포함). 1:1은 보내지 않음(서버 기본 DIRECT)
   - **자동 갱신 (#71)**: 알림 리스너가 새 메시지를 저장하면 `NotificationEvents` → `NotificationStoreModule`이 JS 이벤트(`malssiat.notificationsSaved`, 내용 없음)를 보냄 → `ConversationService.onChange` → `useConversations`가 화면이 보이는 동안 0.5초 안의 이벤트를 묶어 다시 읽음. 앱이 앞으로 올 때도 다시 읽음. 로딩 표시 없이 내용만 바뀌고 AI는 부르지 않음. 연락 탭 목록은 `maintainVisibleContentPosition`으로 보던 자리 유지. 당겨서 새로고침은 없음
   - **연락 탭 알림 접근 안내 (#119)**: D01이 `usePermissionStep("notificationListener")`로 확인해 꺼져 있으면 빈 상태 대신 `NotificationAccessNotice`(안내 상자 + 텍스트 버튼 "알림 접근 허용하기", 문구는 온보딩 04 `NOTIFICATION_ACCESS_COPY`, 제목 "알림 접근 권한이 꺼져 있어요"만 `TODO(Figma 문구 확인)`). 설정에서 돌아오면 다시 확인해 켜졌으면 목록. 연락이 있어도 머리말에 안내
   - **알림 수집 켜기 (#83)**: 알림 리스너는 알림 접근 허용 + 수집 앱 목록(`services.collection`, 네이티브 `MonitoredAppsStore`)에 있는 앱만 저장. 온보딩 04가 알림 접근 설정을 실제로 열고(`devicePermissionService`의 `notificationListener`), 05 연동 앱이 수집 목록이 됨(`collectPackagesFor`, 문자는 삼성·Google 메시지 둘 다). `OnboardingProvider`가 진행 상황을 읽을 때·연동 앱을 바꿀 때 맞추고(연동 앱이 비면 그대로), 로그인하지 않은 상태면 비움(쌓인 알림은 그대로). 개발용 `NotificationDebug` 화면에서 직접 바꿀 수도 있음(다음 로그인 때 연동 앱 기준으로 다시 맞춰짐)
