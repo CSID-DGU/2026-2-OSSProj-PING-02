@@ -23,7 +23,7 @@ export const useConversationDetail = (conversationId: string) => {
     status: "loading",
   });
   const loadedOnce = useRef(false);
-  const analyzing = useRef(new Set<string>());
+  const analyzing = useRef(false);
   const focused = useRef(false);
   // 여러 번 겹쳐 불렀을 때 늦게 끝난 옛 결과가 새 결과를 덮지 않게
   const latestLoad = useRef(0);
@@ -73,46 +73,34 @@ export const useConversationDetail = (conversationId: string) => {
     load();
   }, [load]);
 
-  // 분석 중(pending)인 대화방: 이 대화방 + 같은 친구의 다른 1:1 대화방(#115, 계정마다 카드)
-  const pendingIds =
-    state.status === "ready"
-      ? (state.detail.rooms ?? [state.detail])
-          .filter(room => room.analysis.status === "pending")
-          .map(room => room.conversation.id)
-          .join("\n")
-      : "";
+  // 가장 최근 세션이 아직 요약 전(pending)이면 대화방을 연 김에 분석 요청 → 끝나면 다시 불러와 세션 카드에 반영 (#143)
+  // 같은 마지막 메시지로는 한 번만 (다시 불러와도 pending이면 그대로 두어 요청이 반복되지 않게)
+  const pendingFor =
+    state.status === "ready" && state.detail.analysis.status === "pending"
+      ? state.detail.lastMessage.id
+      : null;
+  const analyzedFor = useRef<string | null>(null);
 
   useEffect(() => {
-    if (!pendingIds) return;
-    pendingIds.split("\n").forEach(id => {
-      if (analyzing.current.has(id)) return;
-      analyzing.current.add(id);
-      services.conversation
-        .analyze(id)
-        .then(analysis =>
-          setState(prev => {
-            if (prev.status !== "ready") return prev;
-            const { detail } = prev;
-            return {
-              status: "ready",
-              detail: {
-                ...detail,
-                ...(detail.conversation.id === id ? { analysis } : {}),
-                ...(detail.rooms && {
-                  rooms: detail.rooms.map(room =>
-                    room.conversation.id === id ? { ...room, analysis } : room
-                  ),
-                }),
-              },
-            };
-          })
-        )
-        .catch(() => {})
-        .finally(() => {
-          analyzing.current.delete(id);
-        });
-    });
-  }, [pendingIds]);
+    if (!pendingFor || analyzing.current || analyzedFor.current === pendingFor) return;
+    analyzing.current = true;
+    analyzedFor.current = pendingFor;
+    services.conversation
+      .analyze(conversationId)
+      .then(analysis => {
+        setState(prev =>
+          prev.status === "ready"
+            ? { status: "ready", detail: { ...prev.detail, analysis } }
+            : prev
+        );
+        // 세션 카드의 요약은 get()이 다시 나눠 줌
+        if (analysis.status === "done") load();
+      })
+      .catch(() => {})
+      .finally(() => {
+        analyzing.current = false;
+      });
+  }, [pendingFor, conversationId, load]);
 
   return { state, retry, reload: load };
 };

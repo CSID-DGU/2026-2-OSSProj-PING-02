@@ -22,6 +22,8 @@ import type { ReplyFlow } from "@hooks/useReplyFlow";
 //   추천 수정: 선택한 답장 수정하기 / 직접 답장 쓰기
 //   직접 쓰기: 처음부터 직접 쓰기 상자 + 작성 완료 (복사는 상자 안 아이콘)
 // "선택한 답장 복사하기"·"수정 완료"·"작성 완료"는 onSend → 부모가 보내기 팝업을 띄움
+// 시작 단계 맨 아래 "이번에는 답장하지 않기"(Figma D03 405:9102 "Action / 취소", #143): onSkip이 있을 때만 (1:1 세션 카드)
+//   328×44 가운데 글자 11/20 Medium textSecondary → 가장 가까운 토큰 labelLink 11/17 (TODO(Figma 스타일 확인): 행간 20)
 export type ReplySendKind = "selected" | "edited" | "written";
 
 interface ReplySectionProps {
@@ -31,6 +33,10 @@ interface ReplySectionProps {
   onDefer: () => void;
   onCopy: (text: string) => void;
   onSend: (text: string, kind: ReplySendKind) => void;
+  // 이 연락(세션)은 답장하지 않고 넘김 (#143)
+  onSkip?: () => void;
+  // 같은 화면에 세션 카드가 여러 개일 때 버튼을 구분해 읽어 줄 이름 (예: "오후 3:20 연락")
+  accessibilityContext?: string;
 }
 
 const ReplySection = ({
@@ -40,8 +46,11 @@ const ReplySection = ({
   onDefer,
   onCopy,
   onSend,
+  onSkip,
+  accessibilityContext,
 }: ReplySectionProps) => {
   const { step } = flow;
+  const hint = accessibilityContext ? `${accessibilityContext}, ` : "";
 
   const title = (
     <Title accessibilityRole="header">답장하기</Title>
@@ -52,7 +61,12 @@ const ReplySection = ({
       <Section>
         {title}
         <Actions $top={9}>
-          <Button fullWidth typo="labelButtonCompact" onPress={flow.start}>
+          <Button
+            fullWidth
+            typo="labelButtonCompact"
+            onPress={flow.start}
+            accessibilityLabel={`${hint}${startLabel}`}
+          >
             {startLabel}
           </Button>
           <Button
@@ -60,9 +74,20 @@ const ReplySection = ({
             fullWidth
             typo="labelButtonCompact"
             onPress={onDefer}
+            accessibilityLabel={`${hint}나중에 답하기`}
           >
             나중에 답하기
           </Button>
+          {onSkip && (
+            <Skip
+              onPress={onSkip}
+              accessibilityRole="button"
+              accessibilityLabel={`${hint}이번에는 답장하지 않기`}
+              hitSlop={2}
+            >
+              <SkipText>이번에는 답장하지 않기</SkipText>
+            </Skip>
+          )}
         </Actions>
       </Section>
     );
@@ -365,6 +390,19 @@ const CopyButton = styled.Pressable`
   height: 20px;
   justify-content: center;
   align-items: center;
+`;
+
+// "이번에는 답장하지 않기": 버튼 아래 5 → 높이 44(+hitSlop 2 = 48dp), 가로는 버튼 영역(20) 밖까지 328
+const Skip = styled.Pressable`
+  height: 44px;
+  margin: 0px -4px;
+  justify-content: center;
+  align-items: center;
+`;
+
+const SkipText = styled.Text`
+  ${({ theme }) => theme.fonts.labelLink};
+  color: ${({ theme }) => theme.colors.textSecondary};
 `;
 
 const Waiting = styled.View`

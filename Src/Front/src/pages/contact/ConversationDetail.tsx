@@ -18,7 +18,9 @@ import ReplySection, {
   type ReplySendKind,
 } from "@components/contact/ReplySection";
 import SendMessengerDialog from "@components/contact/SendMessengerDialog";
+import SessionCard from "@components/contact/SessionCard";
 import SummaryBlock from "@components/contact/SummaryBlock";
+import newEmptyImage from "@assets/img/friend/malssi-new-empty.png";
 import ConversationSchedule from "@components/calendar/ConversationSchedule";
 import TabScreen from "@components/main/TabScreen";
 import { accountLabelOf, RELATION_OPTIONS } from "@constants/contact";
@@ -30,8 +32,6 @@ import {
   appsOf,
   CONVERSATION_ERROR_CODE,
   getErrorCode,
-  replyTargetOf,
-  roomOfApp,
   services,
   sourceMessagesOf,
   type ConversationDetail as Detail,
@@ -42,7 +42,9 @@ import { useReplyConfirm } from "@stores/ReplyConfirmProvider";
 
 // 05 연락 D03 연락 상세 (1:1) · D05 단체방 (Figma "05 연락 최종")
 // 앱바: ← 가운데 "연락" + 🔔 / 프로필 카드 / 탭(최근 연락·관계·관련 일정)
-// 최근 연락: 장문 안내(잘린 메시지가 있을 때) → 요약(원문 확인하기) → 답장하기
+// 최근 연락: 장문 안내(잘린 메시지가 있을 때) → 1:1은 세션마다 요약 카드 + 답장하기 (#143, SessionCard)
+//   단톡(D05)은 대화방 단위 요약 → 답장하기 그대로
+// 같은 친구라도 누른 메신저(대화방)의 연락만 (Figma D01·D03, #143: #115의 계정별 카드 묶기를 되돌림)
 // 예전 08·09-A·09-B·09-C·10 화면을 이 한 화면의 구역으로 합침 (팀 확정)
 type DetailTab = "recent" | "relation" | "schedule";
 
@@ -62,6 +64,8 @@ interface SendDialogState {
   mode: "direct" | "messenger";
   kind: ReplySendKind;
   text: string;
+  // 1:1 세션 카드에서 보낸 경우 그 세션 (#143)
+  sessionId?: string;
 }
 
 const SEND_WORD: Record<ReplySendKind, string> = {
@@ -82,8 +86,7 @@ const directDialogText = (kind: ReplySendKind) => ({
 const messengerDialogTitle = (kind: ReplySendKind) =>
   `${SEND_WORD[kind]} 답장을 지금 보내볼까요?`;
 
-// 요약 카드 본문: AI 요약 → 분석 중 안내 → 마지막 메시지
-// 요약 카드 본문. 카드가 본 범위(#120)의 마지막 메시지를 D04에서 보완했으면 그 요약을 먼저 (#142:
+// 단톡 요약 카드 본문 (1:1 세션 카드는 SessionCard의 bodyOf가 같은 순서로). 카드가 본 범위(#120)의 마지막 메시지를 D04에서 보완했으면 그 요약을 먼저 (#142:
 // 붙여 넣은 요약은 대화방 AI 결과에 넣지 않아서, 1:1에서 보완한 마지막 메시지가 카드에 바로 보이게)
 export const summaryOf = (room: Detail) => {
   const { analysis, lastMessage } = room;
@@ -94,13 +97,6 @@ export const summaryOf = (room: Detail) => {
     : analysis.status === "pending"
     ? "정리하는 중이에요…"
     : lastMessage.text;
-};
-
-// D03 메시지 카드의 계정 이름 (Figma Frame 68): 그 대화방에서 상대가 보낸 마지막 메시지의 계정
-const accountLabelFor = ({ conversation, messages, lastMessage }: Detail) => {
-  const counterpart =
-    [...messages].reverse().find((m) => m.accountId !== null) ?? lastMessage;
-  return accountLabelOf(conversation.app, counterpart) || conversation.title;
 };
 
 const ConversationDetail = () => {
@@ -157,24 +153,28 @@ const DetailBody = ({
   const toast = useToast();
   const replyConfirm = useReplyConfirm();
   const { mode } = useHomeHelp();
-  // 같은 친구의 1:1 대화방들 (#115, 메신저·계정마다 카드). 없으면 이 대화방 하나
-  const rooms = detail.rooms ?? [detail];
-  const linkedRooms = rooms.length > 1;
-  // 답장(후보·바로 보내기·메신저 열기·답장함·미루기)은 상대가 마지막으로 보낸 방 기준 (#115)
-  // 아래 conversation·messages·analysis는 그 방의 것 (단톡·대화방이 하나면 연 대화방 그대로)
-  const target = linkedRooms ? replyTargetOf(rooms) : detail;
-  const { conversation, messages, analysis } = target;
+  const { conversation, messages, analysis, sessions } = detail;
   const group = conversation.kind === "group";
   const [tab, setTab] = useState<DetailTab>("recent");
   const [contact, setContact] = useState<ContactInfo | null>(null);
   // null = 아직 확인 중
   const [direct, setDirect] = useState<boolean | null>(null);
   const [sendDialog, setSendDialog] = useState<SendDialogState | null>(null);
-  const [deferOpen, setDeferOpen] = useState(false);
+  // 나중에 답하기 시트: 연 세션 (단톡은 sessionId 없음)
+  const [deferFor, setDeferFor] = useState<{ sessionId?: string } | null>(null);
   const [deferSaving, setDeferSaving] = useState(false);
   const sending = useRef(false);
   // 관련 일정 탭 안 일정 상세가 열려 있으면 뒤로가기를 그쪽이 처리
   const scheduleBack = useRef<(() => boolean) | null>(null);
+  // 1:1 세션 카드마다 답장 단계 되돌리기 (#143)
+  const sessionBacks = useRef(new Map<string, () => boolean>());
+  const registerBack = useCallback(
+    (sessionId: string, fn: (() => boolean) | null) => {
+      if (fn) sessionBacks.current.set(sessionId, fn);
+      else sessionBacks.current.delete(sessionId);
+    },
+    []
+  );
 
   // 알림의 바로 답장을 쓸 수 있는지 (보내기 팝업 종류)
   useEffect(() => {
@@ -188,20 +188,21 @@ const DetailBody = ({
     };
   }, [conversation.id]);
 
+  // 단톡(D05) 답장하기: 대화방 단위 그대로
   const flow = useReplyFlow({
     conversationId: conversation.id,
     needsStance: analysis.tags.includes("question"),
     startWithWrite: mode === "write",
   });
 
-  // 07 캘린더 F02 "답장 보내기"로 왔으면 답장하기를 바로 시작 (처음 한 번만)
+  // 07 캘린더 F02 "답장 보내기"로 왔으면 답장하기를 바로 시작 (처음 한 번만, 1:1은 가장 최근 세션 카드)
   // 직접 쓰기 모드면 이미 작성 상자부터라 그대로
   const autoStarted = useRef(false);
   useEffect(() => {
-    if (!startReply || autoStarted.current) return;
+    if (!group || !startReply || autoStarted.current) return;
     autoStarted.current = true;
     if (flow.step.kind === "start") flow.start();
-  }, [startReply, flow]);
+  }, [group, startReply, flow]);
 
   // 1:1 친구: 전화번호·생일·연결된 메신저 (번호는 가져온 기기 연락처, 친구 정보에서 읽음)
   useEffect(() => {
@@ -224,9 +225,18 @@ const DetailBody = ({
     };
   }, [group, conversation.personId, conversation.app]);
 
+  // 답장 단계를 한 단계 되돌림 (단톡은 대화방 flow, 1:1은 답장을 고르는 중인 세션 카드)
+  const replyBack = () => {
+    if (group) return flow.back();
+    for (const back of sessionBacks.current.values()) {
+      if (back()) return true;
+    }
+    return false;
+  };
+
   // 앱바 ←와 안드로이드 뒤로가기가 같은 동작: 답장 단계를 한 단계씩 되돌리고, 첫 단계면 나감
   const back = () => {
-    if (tab === "recent" && flow.back()) return;
+    if (tab === "recent" && replyBack()) return;
     if (tab === "schedule" && scheduleBack.current?.()) return;
     onLeave();
   };
@@ -234,13 +244,15 @@ const DetailBody = ({
     useCallback(() => {
       const sub = BackHandler.addEventListener("hardwareBackPress", () =>
         tab === "recent"
-          ? flow.back()
+          ? replyBack()
           : tab === "schedule"
           ? scheduleBack.current?.() ?? false
           : false
       );
       return () => sub.remove();
-    }, [tab, flow])
+      // replyBack은 렌더마다 새로 만들어지지만 읽는 값(group·flow·ref)은 deps로 충분
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [tab, flow, group])
   );
 
   // 입력 상자 안 복사 아이콘 (시안에 토스트 없음, 팀 확정)
@@ -256,7 +268,7 @@ const DetailBody = ({
   // 보내기 팝업 (Figma "Dialog_선택한 답장 복사하기 이후 메신저 열기 / 바로 보내기 팝업창")
   // - 바로 답장이 되는 대화: "바로 보내기" 팝업 (자동 전송 없음, 팝업에서 눌러야 보냄)
   // - 안 되는 대화: 누르는 순간 복사 → "메신저 열기" 팝업
-  const send = async (text: string, kind: ReplySendKind) => {
+  const send = async (text: string, kind: ReplySendKind, sessionId?: string) => {
     // 화면을 열자마자 눌러 아직 모르면 그때 확인
     const canDirect =
       direct ??
@@ -264,12 +276,12 @@ const DetailBody = ({
         .canReplyDirectly(conversation.id)
         .catch(() => false));
     if (canDirect) {
-      setSendDialog({ mode: "direct", kind, text });
+      setSendDialog({ mode: "direct", kind, text, sessionId });
       return;
     }
     try {
       await services.messenger.copyText(text.trim());
-      setSendDialog({ mode: "messenger", kind, text });
+      setSendDialog({ mode: "messenger", kind, text, sessionId });
     } catch {
       toast.show("복사하지 못했어요. 다시 시도해 주세요", { icon: "error" });
     }
@@ -279,20 +291,26 @@ const DetailBody = ({
   // 메신저 열기 → 고른 앱을 열고, 앱에 돌아오면 "답장을 보내셨나요?" (ReplyConfirmProvider, Figma Frame 66)
   // - 그 대화의 앱이면 그 대화방을 바로 엶 (#69), 다른 앱이면 그 앱 첫 화면
   // - 앱을 못 열어도 복사는 됐으니 그대로 둠
-  // - 같은 친구의 다른 메신저를 고르면 그 메신저의 대화방 (같은 앱 계정이 여럿이면 최근 방, #115)
+  // - 복사한 답장은 내가 보낸 메시지로 남겨 다음 AI 요약의 참고로 씀 (#143, "아직 보내지 않았어요"면 지움)
   const openMessenger = async (app: MessengerApp) => {
+    const dialog = sendDialog;
     setSendDialog(null);
-    await replyConfirm.remember(conversation.id);
-    const room =
-      app === conversation.app ? target : roomOfApp(rooms, app);
+    await replyConfirm.remember(conversation.id, dialog?.sessionId);
+    if (dialog) {
+      await services.conversation
+        .recordSentReply(conversation.id, dialog.text)
+        .catch(() => {});
+    }
     await services.messenger
-      .openApp(app, room?.conversation.id)
+      .openApp(app, app === conversation.app ? conversation.id : undefined)
       .catch(() => {});
   };
 
-  // 바로 보내기 → 보낸 뒤 토스트 + 목록으로. 실패하면 토스트만 (상세에 남음)
+  // 바로 보내기 → 보낸 뒤 토스트. 남은 세션이 없으면 목록으로, 있으면 상세에 남아 다음 카드를 보여 줌
+  // 실패하면 토스트만 (상세에 남음)
   const sendDirectly = async () => {
     if (!sendDialog || sending.current) return;
+    const { sessionId } = sendDialog;
     const text = sendDialog.text.trim();
     setSendDialog(null);
     sending.current = true;
@@ -310,8 +328,18 @@ const DetailBody = ({
       return;
     }
     // 보내기는 끝났으니 답장함 표시가 실패해도 보낸 것으로 안내
-    await services.conversation.markReplied(conversation.id).catch(() => {});
+    await services.conversation
+      .recordSentReply(conversation.id, text)
+      .catch(() => {});
+    await services.conversation
+      .markReplied(conversation.id, sessionId)
+      .catch(() => {});
     toast.show("답장을 보냈어요");
+    sending.current = false;
+    if (sessionId && sessions.length > 1) {
+      onReload();
+      return;
+    }
     navigation.popToTop();
   };
 
@@ -322,34 +350,41 @@ const DetailBody = ({
     try {
       await services.conversation.deferReply(
         conversation.id,
-        remindAt.toISOString()
+        remindAt.toISOString(),
+        deferFor?.sessionId
       );
       toast.show(`${label}에 다시 알려드릴게요`);
+      onReload();
     } catch {
       toast.show("잠시 문제가 생겼어요. 조금 뒤에 다시 해 주세요", {
         icon: "error",
       });
     } finally {
       setDeferSaving(false);
-      setDeferOpen(false);
+      setDeferFor(null);
+    }
+  };
+
+  // 이번에는 답장하지 않기 (#143, Figma D03 "Action / 취소"): 그 세션을 끝내고 카드를 뺌
+  // 원문·요약 기록·친구 관계는 그대로. TODO(Figma 문구 확인): 토스트 문구 (시안 없음)
+  const skip = async (sessionId: string) => {
+    try {
+      await services.conversation.markChecked(conversation.id, sessionId);
+      toast.show("이번 연락은 답장하지 않고 넘겼어요");
+      onReload();
+    } catch {
+      toast.show("잠시 문제가 생겼어요. 조금 뒤에 다시 해 주세요", {
+        icon: "error",
+      });
     }
   };
 
   const relationLabel = RELATION_OPTIONS.find(
     (o) => o.value === conversation.relation
   )?.label;
-  // 잘린 메시지 안내: 같은 친구의 어느 대화방이든 있으면 (누르면 그 방의 D04)
-  const truncatedRoom = rooms.find((room) =>
-    room.messages.some((m) => m.truncated)
-  );
-  const truncated = !!truncatedRoom;
-  const summaryBody = summaryOf(target);
-  // 관련 일정 탭은 같은 친구의 모든 대화방 메시지로 찾음
-  const scheduleMessages = linkedRooms
-    ? rooms
-        .flatMap((room) => room.messages)
-        .sort((a, b) => a.receivedAt.localeCompare(b.receivedAt))
-    : messages;
+  // 장문 안내: 끝나지 않은 세션에 잘린 상대 장문이 있을 때만 (#143, 끝낸 세션의 장문은 다시 묻지 않음)
+  const truncated = detail.hasTruncated;
+  const summaryBody = summaryOf(detail);
 
   // D05: 나를 언급한 메시지 (없으면 "나를 언급한 질문은 없어요", 디자이너 확인)
   const mentions = messages.filter((m) =>
@@ -361,7 +396,7 @@ const DetailBody = ({
   const replyNeeded = group && analysis.needsReply && mentions.length > 0;
   // 원문 확인하기 범위 (#120): 요약 카드가 본 메시지 + 그 요약 뒤 새로 온 메시지 (sourceMessagesOf)
   // D05 "나를 언급한 내용"·"답장 필요"는 카드 본문·답장 필요 판단은 그대로 두고, 펼치는 원문만 같은 범위로 거름
-  const source = sourceMessagesOf(target);
+  const source = sourceMessagesOf(detail);
   const sourceIds = new Set(source.map((m) => m.id));
   const mentionSource = mentions.filter((m) => sourceIds.has(m.id));
 
@@ -375,11 +410,7 @@ const DetailBody = ({
       >
         <Top>
           <ProfileCard
-            name={
-              linkedRooms
-                ? conversation.personName || conversation.title
-                : conversation.title
-            }
+            name={conversation.title}
             relationLabel={relationLabel}
             // ✏️ → D06 친구 설정 (#133). 단톡·친구와 연결 안 된 대화는 친구가 없어 숨김
             onEdit={
@@ -390,9 +421,7 @@ const DetailBody = ({
                     })
                 : undefined
             }
-            apps={
-              contact?.apps ?? [...new Set(rooms.map((r) => r.conversation.app))]
-            }
+            apps={contact?.apps ?? [conversation.app]}
             contact={
               group
                 ? undefined
@@ -413,18 +442,18 @@ const DetailBody = ({
         {tab === "schedule" && (
           <ConversationSchedule
             conversation={conversation}
-            messages={scheduleMessages}
+            messages={messages}
             backRef={scheduleBack}
           />
         )}
         {tab === "recent" && (
           <>
-            {truncatedRoom && (
+            {truncated && (
               <Block $top={12}>
                 <LongMessageNotice
                   onPress={() =>
                     navigation.navigate("TruncatedMessage", {
-                      conversationId: truncatedRoom.conversation.id,
+                      conversationId: conversation.id,
                     })
                   }
                 />
@@ -485,51 +514,59 @@ const DetailBody = ({
                     </Block>
                   </>
                 )}
+                <Block $top={20}>
+                  <ReplySection
+                    flow={flow}
+                    mode={mode}
+                    startLabel={
+                      replyNeeded ? "답장 필요 건에 답장하기" : "답장 추천 받기"
+                    }
+                    onDefer={() => setDeferFor({})}
+                    onCopy={copy}
+                    onSend={(text, kind) => send(text, kind)}
+                  />
+                </Block>
               </>
+            ) : sessions.length > 0 ? (
+              // 1:1: 세션마다 요약 카드 + 답장하기 (최근 순, #143)
+              <Block $top={truncated ? 18 : 30}>
+                {sessions.map((session, i) => (
+                  <SessionCard
+                    key={session.id}
+                    conversation={conversation}
+                    session={session}
+                    first={i === 0}
+                    multiple={sessions.length > 1}
+                    roomStatus={analysis.status}
+                    mode={mode}
+                    autoStart={startReply && i === 0}
+                    registerBack={registerBack}
+                    onCopy={copy}
+                    onSend={(sessionId, text, kind) =>
+                      send(text, kind, sessionId)
+                    }
+                    onDefer={(sessionId) => setDeferFor({ sessionId })}
+                    onSkip={skip}
+                  />
+                ))}
+              </Block>
             ) : (
-              // 1:1 요약: 메신저·계정마다 카드 하나 (Figma Frame 68, 최근 순, #115)
-              // 원문 확인하기는 카드마다 (팀 확정): 펼치면 그 계정의 말풍선만
-              rooms.map((room, i) => {
-                const label = accountLabelFor(room);
-                return (
-                  <Block
-                    key={room.conversation.id}
-                    $top={i > 0 ? 12 : truncated ? 18 : 30}
-                  >
-                    <SummaryBlock
-                      title={i === 0 ? "요약" : ""}
-                      titleSize="section"
-                      originsName={linkedRooms ? label : undefined}
-                      cardTitle={label}
-                      body={summaryOf(room)}
-                      app={room.conversation.app}
-                      receivedAt={room.conversation.lastMessageAt}
-                      messages={sourceMessagesOf(room)}
-                    />
-                  </Block>
-                );
-              })
+              // 남은 세션이 없음 (모두 답장했거나 넘김). 06 친구 E02 빈 상태(Figma 786:18885)의 문구 + 캐릭터 모양을
+              // 그대로 쓰고 문구만 바꿈 (사용자 확인, #143). 연락처 연동 버튼은 없음
+              <Empty $top={truncated ? 18 : 32}>
+                <EmptyText accessibilityRole="header">
+                  {"새로 온 연락이 없어요.\n답장했거나 넘긴 연락은 여기서 정리돼요."}
+                </EmptyText>
+                <EmptyImage source={newEmptyImage} accessible={false} />
+              </Empty>
             )}
-
-            <Block $top={20}>
-              <ReplySection
-                flow={flow}
-                mode={mode}
-                startLabel={
-                  replyNeeded ? "답장 필요 건에 답장하기" : "답장 추천 받기"
-                }
-                onDefer={() => setDeferOpen(true)}
-                onCopy={copy}
-                onSend={send}
-              />
-            </Block>
           </>
         )}
       </ScrollView>
 
       <DeferSheet
-        visible={deferOpen}
-        onClose={() => setDeferOpen(false)}
+        visible={!!deferFor}
+        onClose={() => setDeferFor(null)}
         onConfirm={defer}
         saving={deferSaving}
       />
@@ -565,6 +602,26 @@ const TabsSlot = styled.View`
 
 const Block = styled.View<{ $top: number }>`
   margin-top: ${({ $top }) => $top}px;
+`;
+
+// 06 친구 E02 빈 상태(Figma 786:18885)와 같은 배치: 탭 아래 32 → 문구(13/20 Medium, 가운데) → 32 → 캐릭터 120×110
+// 그림은 친구 탭 빈 상태와 같은 malssi-new-empty (#137)
+const Empty = styled.View<{ $top: number }>`
+  margin-top: ${({ $top }) => $top}px;
+  align-items: center;
+  gap: 32px;
+  padding: 0px 40px;
+`;
+
+const EmptyText = styled.Text`
+  ${({ theme }) => theme.fonts.bodySmallMedium};
+  color: ${({ theme }) => theme.colors.textPrimary};
+  text-align: center;
+`;
+
+const EmptyImage = styled.Image`
+  width: 120px;
+  height: 110px;
 `;
 
 const BigTitle = styled.Text`

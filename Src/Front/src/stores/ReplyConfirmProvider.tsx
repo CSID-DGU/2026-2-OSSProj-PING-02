@@ -25,18 +25,21 @@ import { useSession } from "./SessionProvider";
 // - 앱을 완전히 껐다 켜도 물어봄: 사용자별 기기 저장소(userStorage)에 저장 (다른 계정에는 보이지 않음)
 // - 마지막으로 연 대화 하나만 기억 (다른 대화에서 다시 열면 바뀜)
 // - 보냈어요 → 답장함 + 토스트 / 아직 보내지 않았어요 → 미뤄둔 답장(내일 오전 9시) + 토스트 / X → 닫기만
+// - D03 세션 카드(#143)에서 열었으면 그 세션만 답장함·미룸. 아직 보내지 않았으면 남겨 둔 내 답장도 지움
 // - 바로 보내기는 보내자마자 답장함이라 묻지 않음 (ConversationDetail)
 const PENDING_KEY = "malssiat.pendingReplyConfirm";
 
 interface Pending {
   conversationId: string;
+  // 답장한 D03 세션 (#143). 없으면 대화방 전체 (예전 기록·단톡)
+  sessionId?: string;
   // 메신저를 연 시각 (나중에 너무 오래된 것은 묻지 않을 때 쓸 수 있게 남겨 둠)
   openedAt: string;
 }
 
 interface ReplyConfirmContextValue {
   /** 메신저를 열기 직전에 부름. 앱에 돌아오면 이 대화에 대해 물어봄 */
-  remember: (conversationId: string) => Promise<void>;
+  remember: (conversationId: string, sessionId?: string) => Promise<void>;
 }
 
 const ReplyConfirmContext = createContext<ReplyConfirmContextValue | null>(null);
@@ -46,7 +49,11 @@ const parse = (raw: string | null): Pending | null => {
   try {
     const value = JSON.parse(raw) as Partial<Pending>;
     return typeof value.conversationId === "string"
-      ? { conversationId: value.conversationId, openedAt: String(value.openedAt ?? "") }
+      ? {
+          conversationId: value.conversationId,
+          ...(typeof value.sessionId === "string" && { sessionId: value.sessionId }),
+          openedAt: String(value.openedAt ?? ""),
+        }
       : null;
   } catch {
     return null;
@@ -86,8 +93,12 @@ export const ReplyConfirmProvider = ({ children }: { children: ReactNode }) => {
     if (pending.current) setAsking(pending.current);
   });
 
-  const remember = useCallback(async (conversationId: string) => {
-    const next = { conversationId, openedAt: new Date().toISOString() };
+  const remember = useCallback(async (conversationId: string, sessionId?: string) => {
+    const next: Pending = {
+      conversationId,
+      ...(sessionId && { sessionId }),
+      openedAt: new Date().toISOString(),
+    };
     pending.current = next;
     await services.userStorage
       .setItem(PENDING_KEY, JSON.stringify(next))
@@ -101,11 +112,11 @@ export const ReplyConfirmProvider = ({ children }: { children: ReactNode }) => {
   };
 
   // 저장에 실패하면 팝업을 그대로 두어 다시 누를 수 있게
-  const answer = async (save: (id: string) => Promise<string>) => {
+  const answer = async (save: (pending: Pending) => Promise<string>) => {
     if (!asking || busy) return;
     setBusy(true);
     try {
-      const message = await save(asking.conversationId);
+      const message = await save(asking);
       forget();
       toast.show(message);
     } catch {
@@ -117,16 +128,22 @@ export const ReplyConfirmProvider = ({ children }: { children: ReactNode }) => {
 
   // TODO(Figma 문구 확인): 토스트 문구 (시안 없음, 팀 확정)
   const sent = () =>
-    answer(async id => {
-      await services.conversation.markReplied(id);
+    answer(async ({ conversationId, sessionId }) => {
+      await services.conversation.markReplied(conversationId, sessionId);
       return "답장한 것으로 표시했어요";
     });
 
   // 나중에 답하기 시트의 기본값(내일 오전 9시)으로 바로 저장 (팀 확정)
   const notYet = () =>
-    answer(async id => {
+    answer(async ({ conversationId, sessionId }) => {
       const remindAt = deferRemindAt(DEFAULT_DEFER_OPTION, new Date());
-      await services.conversation.deferReply(id, remindAt.toISOString());
+      // 메신저를 열 때 남겨 둔 내 답장은 보내지 않았으니 지움 (#143)
+      await services.conversation.forgetSentReply(conversationId).catch(() => {});
+      await services.conversation.deferReply(
+        conversationId,
+        remindAt.toISOString(),
+        sessionId
+      );
       return `${formatDeferAt(remindAt, DEFAULT_DEFER_OPTION)}에 다시 알려드릴게요`;
     });
 
