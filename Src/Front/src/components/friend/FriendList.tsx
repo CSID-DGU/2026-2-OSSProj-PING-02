@@ -13,6 +13,7 @@ import {
   matchesFriendQuery,
   type FriendTab,
 } from "@constants/friend";
+import { subscribeConversations } from "@hooks/useConversations";
 import { useFocusLoad } from "@hooks/useFocusLoad";
 import { services, type FriendSummary } from "@services";
 import newEmptyImage from "@assets/img/friend/malssi-new-empty.png";
@@ -57,7 +58,10 @@ const FriendList = ({
     onTabChange?.(next);
   };
   const load = useCallback(() => services.friends.list(), []);
-  const { state, retry, reload } = useFocusLoad(load);
+  // 친구 목록은 연락 목록으로 만들어서(NEW·최근 연락) 새 메시지가 저장되면 다시 읽음 (#136)
+  const { state, retry, reload } = useFocusLoad(load, {
+    subscribe: subscribeConversations,
+  });
 
   if (state.status === "loading") {
     return (
