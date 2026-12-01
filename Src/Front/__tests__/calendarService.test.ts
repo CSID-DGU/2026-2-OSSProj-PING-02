@@ -105,12 +105,13 @@ describe("메시지에서 일정 찾기 (기기 안 규칙)", () => {
 });
 
 describe("CalendarService", () => {
-  const detail = (texts: string[]) =>
+  const detail = (texts: string[], personId: string | null = null) =>
     ({
+      conversation: { id: "c1", personId },
       messages: texts.map((t, i) => message(t, `m${i + 1}`)),
     }) as unknown as ConversationDetail;
 
-  const setup = (texts: string[] = []) => {
+  const setup = (texts: string[] = [], personId: string | null = null) => {
     const storage = createMemoryStorage();
     const service = createCalendarService({
       storage,
@@ -130,7 +131,7 @@ describe("CalendarService", () => {
             },
           ] as never,
       },
-      conversation: { get: async () => detail(texts) },
+      conversation: { get: async () => detail(texts, personId) },
       now: () => NOW,
     });
     return { storage, service };
@@ -267,6 +268,83 @@ describe("CalendarService", () => {
     });
     expect((await service.findSuggestions("c1")).map(s => s.title)).toEqual([
       "박소현 모임",
+    ]);
+  });
+
+  test("인원이 친구 id인 일정은 그 친구의 다른 대화방에서도, 예전 대화방 id 일정도 계속 나옴 (#140)", async () => {
+    const { service } = setup();
+    const at = (day: number) => new Date(2026, 11, day, 12).toISOString();
+    await service.add({ title: "친구 id 일정", date: at(1), people: [{ id: "p1", name: "이채은" }] });
+    await service.add({ title: "카톡방 일정", date: at(2), people: [{ id: "c1", name: "이채은" }] });
+    await service.add({ title: "인스타방 일정", date: at(3), people: [{ id: "c2", name: "이채은" }] });
+    await service.add({ title: "다른 친구 일정", date: at(4), people: [{ id: "p2", name: "박소현" }] });
+
+    const mine = (list: { title: string; readOnly?: boolean }[]) =>
+      list.filter(e => !e.readOnly).map(e => e.title);
+    // 같은 친구(p1)의 카톡방 c1·인스타방 c2 모두 친구 id 일정이 보이고, 그 방 id 일정도 보임
+    expect(mine(await service.listForConversation("c1", "p1"))).toEqual([
+      "친구 id 일정",
+      "카톡방 일정",
+    ]);
+    expect(mine(await service.listForConversation("c2", "p1"))).toEqual([
+      "친구 id 일정",
+      "인스타방 일정",
+    ]);
+    // personId가 없으면 지금과 같음 (대화방 id만)
+    expect(mine(await service.listForConversation("c1"))).toEqual(["카톡방 일정"]);
+  });
+
+  test("친구를 합쳐 없어진 친구 id 인원의 일정도 합쳐진 친구의 대화방에서 나옴 (#140)", async () => {
+    const storage = createMemoryStorage();
+    // p-new(NEW)를 p1에 합쳤고, p-old는 p-new에 합쳐진 적이 있음 (여러 번 합침)
+    const service = createCalendarService({
+      storage,
+      friends: {
+        list: async () => [],
+        getLinks: async () => ({
+          persons: [],
+          accounts: [],
+          analysisOff: [],
+          mergedInto: { "p-new": "p1", "p-old": "p-new" },
+        }),
+      },
+      conversation: { get: async () => detail([], "p1") },
+      now: () => NOW,
+    });
+    const at = (day: number) => new Date(2026, 11, day, 12).toISOString();
+    await service.add({ title: "NEW 때 만든 일정", date: at(1), people: [{ id: "p-new", name: "010-1234-5678" }] });
+    await service.add({ title: "더 예전 일정", date: at(2), people: [{ id: "p-old", name: "민지" }] });
+    await service.add({ title: "다른 사람 일정", date: at(3), people: [{ id: "p2", name: "박소현" }] });
+
+    expect((await service.listForConversation("c9", "p1")).map(e => e.title)).toEqual([
+      "NEW 때 만든 일정",
+      "더 예전 일정",
+    ]);
+  });
+
+  test("새 일정 발견: 같은 친구를 인원으로 넣은 같은 일정이 있으면 안 나옴 (#140)", async () => {
+    const texts = ["11월 29일 오후 1시 청첩장 모임!", "12월 12일 결혼식이야"];
+    const withFriend = setup(texts, "p1");
+    // 다른 대화방에서 그 친구(친구 id)를 인원으로 추가한 같은 날짜·시간 일정
+    await withFriend.service.add({
+      title: "청모",
+      date: new Date(2026, 10, 29, 13).toISOString(),
+      people: [{ id: "p1", name: "이채은" }],
+    });
+    expect((await withFriend.service.findSuggestions("c1")).map(s => s.title)).toEqual([
+      "박소현 결혼식",
+    ]);
+
+    // 대화가 친구와 연결돼 있지 않으면 친구 id 일정은 상관없음 (지금과 같음)
+    const noFriend = setup(texts);
+    await noFriend.service.add({
+      title: "청모",
+      date: new Date(2026, 10, 29, 13).toISOString(),
+      people: [{ id: "p1", name: "이채은" }],
+    });
+    expect((await noFriend.service.findSuggestions("c1")).map(s => s.title)).toEqual([
+      "박소현 청모",
+      "박소현 결혼식",
     ]);
   });
 

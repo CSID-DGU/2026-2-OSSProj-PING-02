@@ -1,6 +1,6 @@
 import { ServiceError } from "../common";
 import type { ConversationService } from "../conversation/ConversationService";
-import type { FriendService } from "../friend/FriendService";
+import { resolvePersonId, type FriendService } from "../friend/FriendService";
 import type { KeyValueStorage } from "../storage/KeyValueStorage";
 import { eventKindOf, findEventsInMessages, sameEventKey } from "./findEvents";
 import type {
@@ -22,7 +22,7 @@ export interface CalendarService {
   add(input: EventInput): Promise<CalendarEvent>;
   update(id: string, input: EventInput): Promise<CalendarEvent>;
   remove(id: string): Promise<void>;
-  // 05 연락 D03 관련 일정: 그 대화에서 찾았거나 그 사람이 인원에 있는 일정
+  // 05 연락 D03 관련 일정: 그 대화에서 찾았거나 그 사람(대화방 id 또는 친구 id personId)이 인원에 있는 일정
   // + personId(연결된 친구)가 있으면 그 친구 생일 (날짜순)
   listForConversation(
     conversationId: string,
@@ -48,7 +48,8 @@ const BIRTHDAY_YEARS = [-1, 0, 1];
 
 interface Deps {
   storage: KeyValueStorage;
-  friends: Pick<FriendService, "list">;
+  // getLinks: 합쳐진 친구 기록(mergedInto)을 읽어 예전 친구 id 인원도 지금 친구로 봄 (#140). 없으면 그대로 비교
+  friends: Pick<FriendService, "list"> & Partial<Pick<FriendService, "getLinks">>;
   conversation: Pick<ConversationService, "get">;
   now?: () => Date;
 }
@@ -71,9 +72,20 @@ const readJson = async <T>(
 };
 
 // 05 연락 D03 관련 일정: 그 대화에서 찾았거나 그 사람이 인원에 있는 일정
-const isRelated = (e: CalendarEvent, conversationId: string) =>
+// 인원 id는 친구 id (#140, 같은 친구의 카톡방·인스타방에서 같은 일정이 보임). 예전 일정은 대화방 id라 그것도 인정
+// 친구를 합쳐 인원의 친구 id가 없어졌으면 합쳐진 친구 id로 따라감 (mergedInto)
+const isRelated = (
+  e: CalendarEvent,
+  conversationId: string,
+  personId?: string,
+  mergedInto?: Record<string, string>
+) =>
   e.source?.conversationId === conversationId ||
-  e.people.some(p => p.id === conversationId);
+  e.people.some(
+    p =>
+      p.id === conversationId ||
+      (!!personId && resolvePersonId(p.id, mergedInto) === personId)
+  );
 
 const byDate = (a: CalendarEvent, b: CalendarEvent) =>
   a.date.localeCompare(b.date) || a.title.localeCompare(b.title);
@@ -90,6 +102,9 @@ export const createCalendarService = ({
     storage.setItem(CALENDAR_STORAGE_KEYS.events, JSON.stringify(events));
   const readDismissed = () =>
     readJson<string[]>(storage, CALENDAR_STORAGE_KEYS.dismissed, []);
+  // 합쳐진 친구 기록 (못 읽으면 비움 → 지금 친구 id만 비교)
+  const readMerged = async (): Promise<Record<string, string>> =>
+    (await friends.getLinks?.().catch(() => null))?.mergedInto ?? {};
 
   // 친구 생일 → 일정 (친구 정보를 못 읽어도 저장한 일정은 보여 줌). personId가 있으면 그 친구만
   const birthdays = async (personId?: string): Promise<CalendarEvent[]> => {
@@ -188,11 +203,14 @@ export const createCalendarService = ({
     },
 
     async listForConversation(conversationId, personId) {
-      const [stored, born] = await Promise.all([
+      const [stored, born, merged] = await Promise.all([
         readEvents(),
         personId ? birthdays(personId) : Promise.resolve([]),
+        personId ? readMerged() : Promise.resolve({}),
       ]);
-      const related = stored.filter(e => isRelated(e, conversationId));
+      const related = stored.filter(e =>
+        isRelated(e, conversationId, personId, merged)
+      );
       return [...related, ...born].sort(byDate);
     },
 
@@ -207,8 +225,13 @@ export const createCalendarService = ({
       );
       const hidden = new Set(dismissed);
       // 그 대화에 같은 날짜·시간·장소 일정이 이미 저장돼 있으면 안 보임 (#100, 직접 추가한 것 포함)
+      // 같은 친구의 다른 대화방에서 그 친구를 인원으로 넣은 일정도 포함 (#140)
+      const personId = detail.conversation.personId ?? undefined;
+      const merged = personId ? await readMerged() : {};
       const saved = new Set(
-        stored.filter(e => isRelated(e, conversationId)).map(sameEventKey)
+        stored
+          .filter(e => isRelated(e, conversationId, personId, merged))
+          .map(sameEventKey)
       );
       // 같은 일정을 말한 메시지 중 하나라도 추가·무시했으면 그 일정은 안 보임 (#100)
       return findEventsInMessages(detail.messages).filter(
