@@ -131,9 +131,7 @@ const SummaryBlock = ({
 
       <Card
         accessible
-        accessibilityLabel={[title, cardTitle, body, time, APP_LABEL[app]]
-          .filter(Boolean)
-          .join(". ")}
+        accessibilityLabel={joinSentences([title, cardTitle, body, time, APP_LABEL[app]])}
         $titled={!!cardTitle}
       >
         <Logo source={APP_ICON[app]} accessible={false} />
@@ -268,5 +266,13 @@ const Time = styled.Text<{ $top: number }>`
   ${({ theme }) => theme.fonts.captionHero};
   color: ${({ theme }) => theme.colors.textSecondary};
 `;
+
+
+// 접근성 라벨: 조각을 ". "로 잇되, 이미 문장부호로 끝난 조각(요약 "…했어요.")에는 공백만 (#162: "했어요.." 방지)
+export const joinSentences = (parts: (string | null | undefined | false)[]) =>
+  parts
+    .filter((p): p is string => !!p && !!p.trim())
+    .map(p => p.trim())
+    .reduce((acc, p, i) => (i === 0 ? p : `${acc}${/[.!?…]$/.test(acc) ? " " : ". "}${p}`), "");
 
 export default SummaryBlock;
