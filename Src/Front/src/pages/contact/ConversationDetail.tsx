@@ -173,7 +173,7 @@ const DetailBody = ({
     if (flow.step.kind === "start") flow.start();
   }, [startReply, flow]);
 
-  // 1:1 친구: 전화번호·생일·연결된 메신저 (TODO(06 친구): 기기 연락처와 연결)
+  // 1:1 친구: 전화번호·생일·연결된 메신저 (번호는 가져온 기기 연락처, 친구 정보에서 읽음)
   useEffect(() => {
     if (group || !conversation.personId) return;
     let alive = true;
@@ -219,7 +219,7 @@ const DetailBody = ({
       await services.messenger.copyText(text.trim());
       toast.show("답장을 복사했어요");
     } catch {
-      toast.show("복사하지 못했어요. 다시 시도해 주세요");
+      toast.show("복사하지 못했어요. 다시 시도해 주세요", { icon: "error" });
     }
   };
 
@@ -241,7 +241,7 @@ const DetailBody = ({
       await services.messenger.copyText(text.trim());
       setSendDialog({ mode: "messenger", kind, text });
     } catch {
-      toast.show("복사하지 못했어요. 다시 시도해 주세요");
+      toast.show("복사하지 못했어요. 다시 시도해 주세요", { icon: "error" });
     }
   };
 
@@ -271,7 +271,9 @@ const DetailBody = ({
       if (getErrorCode(error) === CONVERSATION_ERROR_CODE.replyUnavailable) {
         setDirect(false);
       }
-      toast.show("보내지 못했어요. 복사해서 메신저에서 보내 주세요");
+      toast.show("보내지 못했어요. 복사해서 메신저에서 보내 주세요", {
+        icon: "error",
+      });
       return;
     }
     // 보내기는 끝났으니 답장함 표시가 실패해도 보낸 것으로 안내
@@ -291,7 +293,9 @@ const DetailBody = ({
       );
       toast.show(`${label}에 다시 알려드릴게요`);
     } catch {
-      toast.show("잠시 문제가 생겼어요. 조금 뒤에 다시 해 주세요");
+      toast.show("잠시 문제가 생겼어요. 조금 뒤에 다시 해 주세요", {
+        icon: "error",
+      });
     } finally {
       setDeferSaving(false);
       setDeferOpen(false);

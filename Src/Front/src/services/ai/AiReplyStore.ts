@@ -5,8 +5,8 @@ import type { AiReplyCandidate, Relation } from "./AiReplyService";
 // - 사용자별 암호화 저장소(services.userStorage)의 칸 하나에 모든 대화방 결과를 묶어 둠
 //   (react-native-keychain은 칸마다 Keystore 키를 따로 만들어서, 대화방별 칸이면 키가 계속 늘어남)
 // - 오래된 결과는 보관 기간·최대 개수에 맞춰 저장할 때 정리
-// TODO(#47 머지 후): 알림 DB(Room + SQLCipher)에 테이블로 옮기고 같은 인터페이스로 바꿔 끼우기.
-//   그때 보관 기간은 #47의 메시지 보관 기간 설정을 그대로 읽어 씀
+// TODO(네이티브 연결): 알림 DB(Room + SQLCipher, #47 머지됨)에 테이블로 옮기고 같은 인터페이스로 바꿔 끼우기.
+//   그때 보관 기간은 알림 DB의 원문 보관 주기(NotificationRetention)를 그대로 읽어 씀
 
 /** 원래 값으로 되돌린 결과. 마스킹 대응표(mapping)는 저장하지 않음 */
 export interface SavedAiReply {

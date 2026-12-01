@@ -78,7 +78,7 @@ const HomeTab = ({ onOpenTab }: HomeTabProps) => {
             </Notice>
           </s.Center>
         ) : state.items.length === 0 ? (
-          <EmptyHome onOpenTab={onOpenTab} />
+          <EmptyHome />
         ) : (
           <FilledHome
             items={state.items}
@@ -215,13 +215,13 @@ const FilledHome = ({ items, event, onOpen, onOpenTab }: FilledHomeProps) => {
         </s.SectionTitle>
       </s.SectionHeader>
       <ReconnectCard top={13} />
-      <QuickActions onOpenTab={onOpenTab} />
+      <QuickActions />
     </>
   );
 };
 
 // ── C08 홈 빈 상태
-const EmptyHome = ({ onOpenTab }: { onOpenTab: (key: MainTabKey) => void }) => (
+const EmptyHome = () => (
   <>
     <s.SectionHeader $top={12}>
       <s.SectionTitle accessibilityRole="header">
@@ -232,7 +232,7 @@ const EmptyHome = ({ onOpenTab }: { onOpenTab: (key: MainTabKey) => void }) => (
       새 알림이 오면 필요한 연락부터 조용히 정리해드릴게요.
     </s.EmptyDescription>
     <ReconnectCard top={15.5} />
-    <QuickActions onOpenTab={onOpenTab} />
+    <QuickActions />
   </>
 );
 
@@ -284,7 +284,7 @@ const ReconnectCard = ({ top }: { top: number }) => {
 };
 
 // 빠른 기능 2개 (C08)
-const QuickActions = ({ onOpenTab }: { onOpenTab: (key: MainTabKey) => void }) => {
+const QuickActions = () => {
   const navigation = useAuthNavigation();
   return (
   <>
@@ -302,8 +302,14 @@ const QuickActions = ({ onOpenTab }: { onOpenTab: (key: MainTabKey) => void }) =
         <s.QuickTitle>긴 메시지 붙여넣기</s.QuickTitle>
         <s.QuickDescription>요약과 답장 방향을 바로 확인해요</s.QuickDescription>
       </s.QuickCard>
+      {/* 연결 대기 친구 = 친구 탭 NEW (알림 센터 "새 친구"와 같게, 마지막에 보던 탭이 아니라) */}
       <s.QuickCard
-        onPress={() => onOpenTab("friends")}
+        onPress={() =>
+          navigation.navigate("Home", {
+            screen: "friends",
+            params: { screen: "FriendsMain", params: { tab: "new" } },
+          })
+        }
         accessibilityRole="button"
         accessibilityLabel="새 친구 확인"
       >

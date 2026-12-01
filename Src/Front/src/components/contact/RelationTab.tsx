@@ -46,7 +46,7 @@ const RelationTab = ({ conversation, onSaved }: RelationTabProps) => {
       toast.show("관계 정보를 저장했어요");
       onSaved();
     } catch {
-      toast.show("저장하지 못했어요. 다시 시도해 주세요");
+      toast.show("저장하지 못했어요. 다시 시도해 주세요", { icon: "error" });
     } finally {
       setSaving(false);
     }

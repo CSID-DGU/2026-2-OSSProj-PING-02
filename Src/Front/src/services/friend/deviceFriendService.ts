@@ -158,12 +158,15 @@ export const createDeviceFriendService = ({
     storage.setItem(STORE_KEY, JSON.stringify(store));
 
   // 한 번에 하나씩 (읽고 고치고 쓰는 사이에 다른 변경이 끼어들지 않게)
+  // 바뀐 게 없으면 쓰지 않음: 목록을 읽을 때마다 sync, 앱을 켤 때마다 importContacts가 불려서
+  // StrongBox 기기에서 쓰기(약 0.2초, 차례로만)가 쌓여 시작이 느려짐 (#113, #97 updateState와 같은 방식)
   let queue: Promise<unknown> = Promise.resolve();
   const update = <T>(fn: (store: FriendStore) => T | Promise<T>): Promise<T> => {
     const run = queue.then(async () => {
       const store = await read();
+      const before = JSON.stringify(store);
       const result = await fn(store);
-      await write(store);
+      if (JSON.stringify(store) !== before) await write(store);
       return result;
     });
     queue = run.catch(() => {});

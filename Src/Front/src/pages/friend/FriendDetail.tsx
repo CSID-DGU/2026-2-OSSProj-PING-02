@@ -4,6 +4,7 @@ import { useRoute, type RouteProp } from "@react-navigation/native";
 import styled from "styled-components/native";
 import { Button } from "@core/ui/button";
 import { Dialog } from "@core/ui/dialog";
+import { useToast } from "@core/ui/toast";
 import { UnderlineTabs } from "@core/ui/tabs";
 import TabScreen from "@components/main/TabScreen";
 import LoadState from "@components/contact/LoadState";
@@ -39,6 +40,10 @@ import type { AppParamList } from "@routes/types";
 // - 친구: 기본 정보(자동 저장) · 연결 계정(연결 관리 시트) · 원문 관리
 type SubTab = "info" | "accounts" | "raw";
 
+// 실패 토스트 (기존 문구: 연락 관계 저장 실패·연락 상세 일시 오류와 같음)
+const SAVE_FAILED = "저장하지 못했어요. 다시 시도해 주세요";
+const LOAD_FAILED = "잠시 문제가 생겼어요. 조금 뒤에 다시 해 주세요";
+
 const SUB_TABS: { key: SubTab; label: string }[] = [
   { key: "info", label: "기본 정보" },
   { key: "accounts", label: "연결 계정" },
@@ -61,6 +66,7 @@ const tabOf = ({ person }: Detail): FriendTab =>
 
 const FriendDetail = () => {
   const navigation = useAuthNavigation();
+  const toast = useToast();
   const { params } = useRoute<RouteProp<AppParamList, "FriendDetail">>();
   const { personId } = params;
   const [subTab, setSubTab] = useState<SubTab>("info");
@@ -97,12 +103,17 @@ const FriendDetail = () => {
       .catch(() => setSuggestions([]));
   }, [detail, isNew, personId]);
 
-  // 하나씩만 처리 (두 번 눌러도 한 번)
-  const run = async (task: () => Promise<void>) => {
+  // 하나씩만 처리 (두 번 눌러도 한 번). 실패하면 오류 토스트 (문구는 다른 저장 실패와 같음)
+  const run = async (
+    task: () => Promise<void>,
+    failMessage = SAVE_FAILED
+  ) => {
     if (busy.current) return;
     busy.current = true;
     try {
       await task();
+    } catch {
+      toast.show(failMessage, { icon: "error" });
     } finally {
       busy.current = false;
     }
@@ -124,11 +135,13 @@ const FriendDetail = () => {
   // 이 친구가 다른 친구에 합쳐져 사라지면 그 친구 상세로 바꿔 끼움
   const openFriend = (id: string) => navigation.replace("FriendDetail", { personId: id });
 
-  const openConnect = async (sheet: ConnectSheet) => {
-    const all = await services.friends.list();
-    setFriends(all);
-    setConnect(sheet);
-  };
+  // 고를 친구 목록을 못 읽으면 시트를 열지 않고 안내
+  const openConnect = (sheet: ConnectSheet) =>
+    run(async () => {
+      const all = await services.friends.list();
+      setFriends(all);
+      setConnect(sheet);
+    }, LOAD_FAILED);
 
   const connectItems = (): FriendSummary[] => {
     if (!connect) return [];
