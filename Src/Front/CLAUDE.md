@@ -34,6 +34,7 @@
 - 컴포넌트: `@core/ui` 공통 컴포넌트만. 비슷한 컴포넌트를 화면 폴더에 새로 만들지 말고 **조합**으로 해결
 - `@core/ui`에 **새 공통 컴포넌트 추가는 가능** (공통 컴포넌트 담당 팀원 허락, #44). 여러 화면에서 쓰는 것만, 폴더 하나 + `index.ts` + `core/index.ts` export + Playground 예시 + `__tests__/CommonUi.test.tsx`
 - **기존** `src/core` 컴포넌트는 최소한으로만 수정. 예외: 터치 영역 48dp용 `hitSlop`(Header·ChoiceGroup·Checkbox·Dialog·Button(text)·Select), 아이콘 등록
+- 글꼴 (#127): 조선굴림체(`android/app/src/main/assets/fonts/ChosunGu.ttf`, 파일 이름이 `fontFamily.brand`)는 Brand/Logo(`brandLogo` 28/36: 스플래시·계정 시작 "말씨앗")·Brand/Accent(`brandAccent` 14/20: 02-2 서비스 소개 ❶❷❸ 줄)와 디자인 시스템에 적힌 예외(홈 로고·일정 날짜)만. 나머지는 Pretendard
 - #113: 실패 토스트는 모두 `icon: "error"`(문구는 그대로). Modal로 따로 만든 팝업의 그림자는 `@core/ui/dialog`의 `dialogShadow`
 - #60에서 추가: `Button` `variant="danger"`(되돌릴 수 없는 행동, 연한 빨강), `Toast` `icon: "error"`(저장 실패 등), `Dialog` `showCloseIcon`·`onDismiss`(오른쪽 위 X, 아래 글자 버튼이 닫기가 아닐 때), `TextField` `success`(초록 확인 문구), `BottomSheet` 키보드 높이만큼 올림, 아이콘 `PersonCircleIcon`·`IdCardIcon`·`BirthdayHatIcon`·`CloseIcon`·`ErrorCircleIcon`
 - #44에서 추가: `BottomSheet`·`BottomSheetActions`(sheet), `Toast`·`ToastProvider`·`useToast`(toast, App에 Provider 있음), `Switch`·`SwitchRow`(switch), `UnderlineTabs`(tabs, `scrollable`), `Calendar`·`TimeSelect`·`DateTimeSheet`·날짜 도우미(calendar, 패키지 없이 구현), `FooterLayout`(layout, 목록 + 아래 고정 버튼), 아이콘 `ChevronRightIcon`·`BellIcon`

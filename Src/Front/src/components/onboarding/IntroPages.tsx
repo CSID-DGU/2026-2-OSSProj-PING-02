@@ -225,10 +225,11 @@ const Example = styled.View`
   gap: 4px;
 `;
 
+// Figma 02-2 번호 줄(❶ 질문은 수락 · 거절 · 보류)은 Brand/Accent = 조선굴림체 Regular 14/20 (#127)
 const ExampleLabel = styled.Text`
   align-self: stretch;
   text-align: center;
-  ${({ theme }) => theme.fonts.bodyLarge};
+  ${({ theme }) => theme.fonts.brandAccent};
   color: ${({ theme }) => theme.colors.textPrimary};
 `;
 
