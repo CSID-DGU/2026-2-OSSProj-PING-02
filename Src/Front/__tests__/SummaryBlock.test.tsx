@@ -2,7 +2,8 @@ import ReactTestRenderer from "react-test-renderer";
 import { StyleSheet } from "react-native";
 import { MalssiatProvider } from "../src/core";
 import SummaryBlock from "../src/components/contact/SummaryBlock";
-import type { Message, MessengerApp } from "../src/services";
+import type { ConversationDetail, Message, MessengerApp } from "../src/services";
+import { summaryOf } from "../src/pages/contact/ConversationDetail";
 import { findText, pressByRole, type Instance } from "../test-utils/app";
 
 // 05 연락 원문 확인하기 말풍선: 단톡은 말풍선 위에 보낸 사람 이름 (D05 원문 시안 12/1, #107), 1:1은 그대로
@@ -107,4 +108,46 @@ test("1:1: 이름 줄 없이 지금처럼 모두 왼쪽", async () => {
   expect(findText(root, "상대")).toHaveLength(0);
   expect(findText(root, "나")).toHaveLength(0);
   expect(rowDirection(root, "응")).toBe("row");
+});
+
+// #142 D04에서 보완한 잘린 메시지
+describe("보완한 잘린 메시지 (#142)", () => {
+  test("잘린 메시지는 말풍선 끝에 …, 보완하면 …이 사라지고 바로 아래에 보완한 내용 한 줄", async () => {
+    const cut = { ...msg("name:민지", "민지", "앞부분만 온 긴 메시지"), truncated: true };
+    const done = {
+      ...msg("name:민지", "민지", "보완한 긴 메시지"),
+      pastedSummary: "주말에 성수에서 밥 먹자고 했어요",
+    };
+    const root = await open([cut, done]);
+    expect(findText(root, "앞부분만 온 긴 메시지…")).toHaveLength(1);
+    expect(findText(root, "보완한 긴 메시지")).toHaveLength(1);
+    const line = findText(root, "보완한 내용 · 주말에 성수에서 밥 먹자고 했어요");
+    expect(line).toHaveLength(1);
+    expect(line[0].props.numberOfLines).toBe(1);
+    // 보완하지 않은 메시지 아래에는 없음
+    expect(root.findAll(n => typeof n.props.children === "string" && n.props.children.startsWith("보완한 내용")).filter(n => typeof n.type === "string")).toHaveLength(1);
+  });
+});
+
+describe("요약 카드 본문 (#142)", () => {
+  const detail = (messages: Message[], summary = "AI 요약") =>
+    ({
+      conversation: { id: "c", app: "KAKAOTALK", kind: "direct", title: "민지", personId: null, lastMessageAt: "" },
+      lastMessage: messages[messages.length - 1],
+      analysis: { conversationId: "c", status: "done", summary, needsReply: false, mentionsMe: false, tags: [], priority: "low", highlightedMessageIds: [] },
+      replied: false,
+      messages,
+      events: [],
+    }) as unknown as ConversationDetail;
+
+  test("카드 범위의 마지막 메시지를 보완했으면 그 요약, 아니면 대화방 AI 요약", () => {
+    const pasted = { ...msg("name:민지", "민지", "긴 메시지"), pastedSummary: "보완 요약" };
+    const later = msg("name:민지", "민지", "그 뒤 메시지");
+    expect(summaryOf(detail([later, pasted]))).toBe("보완 요약");
+    expect(summaryOf(detail([pasted, later]))).toBe("AI 요약");
+    // 카드가 본 범위(#120) 밖의 마지막 메시지는 보지 않음
+    expect(
+      summaryOf({ ...detail([pasted, later]), sourceMessageIds: [pasted.id] } as ConversationDetail)
+    ).toBe("보완 요약");
+  });
 });
