@@ -10,6 +10,7 @@ import {
 } from "@constants/contact";
 import { RawBubble, TAIL_WIDTH } from "./RawBubble";
 import type { Message, MessengerApp } from "@services";
+import { withTruncatedEllipsis } from "../../utils/truncated";
 
 // 05 연락 D03 "요약" / D05 "전체 대화"·"나를 언급한 내용"·"답장 필요" 구역 (시안 ÷2)
 // 제목 줄 오른쪽 "원문 확인하기 ∨": 누르면 카드 위에 원문 말풍선(연한 파랑 영역)을 펼침
@@ -111,7 +112,7 @@ const SummaryBlock = ({
               <Fragment key={m.id}>
                 {showName && <SenderName numberOfLines={1}>{sender}</SenderName>}
                 <BubbleRow>
-                  <RawBubble text={m.truncated ? `${m.text}…` : m.text} />
+                  <RawBubble text={m.truncated ? withTruncatedEllipsis(m.text) : m.text} />
                 </BubbleRow>
                 {/* D04에서 보완한 잘린 메시지: 말풍선 바로 아래 한 줄 (#142, 시안 없음 → 이름 줄과 같은 캡션 토큰) */}
                 {m.pastedSummary && (

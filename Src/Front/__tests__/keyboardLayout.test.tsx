@@ -1,4 +1,6 @@
-import { KeyboardAvoidingView } from "react-native";
+import { act } from "react";
+import { DeviceEventEmitter, KeyboardAvoidingView, ScrollView, TextInput } from "react-native";
+import { scrollTargetFor } from "../src/hooks/useScrollToFocusedInput";
 import { MOCK_DEMO_ACCOUNT } from "../src/services/auth/mockAuthService";
 import {
   createMockConversationService,
@@ -90,5 +92,59 @@ describe("#132 키보드가 입력칸을 가리지 않게", () => {
     await waitForText(root, "민지");
     await pressByRole(root, "button", "민지");
     expect(avoidsKeyboard(await waitForInput(root, "관계 설명"))).toBe(true);
+  });
+});
+
+// #158 입력칸을 누르면 키보드 위로 자동 스크롤 (KAV가 본문을 줄인 뒤 입력칸이 키보드 뒤에 남던 문제)
+describe("#158 입력칸 자동 스크롤", () => {
+  test("가려진 입력칸만 아래 여백 48까지 보이게, 이미 보이면 그대로", () => {
+    // 스크롤 영역: 화면 y 100 ~ 400 (높이 300)
+    const scroll = { y: 100, height: 300 };
+    expect(scrollTargetFor({ y: 200, height: 40 }, scroll, 500)).toBeNull();
+    // 입력칸 화면 y 380 (내용 안 y 600): 600 + 40 + 48 - 300 = 388
+    expect(scrollTargetFor({ y: 380, height: 40 }, scroll, 600)).toBe(388);
+    // 영역보다 큰 입력칸은 위쪽을 맞춤
+    expect(scrollTargetFor({ y: 380, height: 400 }, scroll, 600)).toBe(600);
+  });
+
+  // 입력칸이 든 가장 가까운 ScrollView
+  const scrollOf = (input: Instance | undefined) => {
+    for (let n: Instance | null = input?.parent ?? null; n; n = n.parent) {
+      if (n.type === ScrollView) return n;
+    }
+    return null;
+  };
+
+  test("설정 H05: 키보드가 올라오면 포커스된 입력칸이 가려졌을 때 그 위치로 스크롤", async () => {
+    const root = await openApp();
+    await pressByRole(root, "tab", "설정");
+    await waitForText(root, "내 계정");
+    await press(root, "내 상황과 답장 기준");
+    const input = await waitForInput(root, "답장에 사용해도 되는 내 상황");
+    const scrollNode = scrollOf(input);
+    expect(typeof scrollNode?.props.onLayout).toBe("function");
+    const scroll = scrollNode!.instance as {
+      getNativeScrollRef: () => unknown;
+      getInnerViewRef: () => unknown;
+      scrollTo: (o: { y: number; animated?: boolean }) => void;
+    };
+    const scrollTo = jest.spyOn(scroll, "scrollTo").mockImplementation(() => {});
+    jest.spyOn(scroll, "getInnerViewRef").mockReturnValue({});
+    jest.spyOn(scroll, "getNativeScrollRef").mockReturnValue({
+      measureInWindow: (cb: (x: number, y: number, w: number, h: number) => void) => cb(0, 100, 360, 300),
+    });
+    const focused = jest.spyOn(TextInput.State, "currentlyFocusedInput").mockReturnValue({
+      measureInWindow: (cb: (x: number, y: number, w: number, h: number) => void) => cb(0, 380, 320, 40),
+      measureLayout: (_rel: unknown, ok: (x: number, y: number) => void) => ok(0, 600),
+    } as never);
+
+    await act(async () => {
+      DeviceEventEmitter.emit("keyboardDidShow", {
+        endCoordinates: { screenX: 0, screenY: 500, width: 360, height: 300 },
+      });
+      await new Promise<void>(r => setTimeout(r, 120));
+    });
+    expect(scrollTo).toHaveBeenCalledWith({ y: 388, animated: true });
+    focused.mockRestore();
   });
 });
