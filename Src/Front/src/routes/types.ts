@@ -34,6 +34,8 @@ export type TabStackParamList = {
   // H03 연락처 불러오기 (#125): 온보딩 07 권한 · 08 불러오는 중 · 09 선택 화면을 설정에서 다시 씀
   SettingsContactsImport: undefined;
   SettingsContactsSelect: undefined;
+  // #129 약관 보기: 약관 3개 목록, 누르면 GitHub의 약관 전문(Doc/terms)을 브라우저로
+  SettingsTerms: undefined;
   // 04 홈: C02 오늘 상태 선택(current: 지금 고른 모드) / C03~C05 모드별 화면
   HomeHelpLevel: { current?: HelpMode } | undefined;
   HomeHelpMode: { mode: Exclude<HelpMode, "rest"> };

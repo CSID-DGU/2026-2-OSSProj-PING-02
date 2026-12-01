@@ -245,6 +245,7 @@
   - H05·H06: 온보딩 11·06과 같은 입력(`components/onboarding/AiMemoryForm`, `NotificationPrefList`)으로 온보딩 값(memory·notificationPrefs)을 그대로 고침. H06은 설정 전용 "재연결 제안"(RECONNECT) 포함 7개
   - H02: `services.auth.verifyPassword·updateProfile·changePassword`(#62), 생년월일·성별·이메일 입력은 회원가입과 같은 `components/auth/ProfileInputs`. 고치면 `SessionProvider.updateUser`
   - H03 연락처 불러오기 (#125): 온보딩 07·08·09 화면을 설정 탭 스택에 `SettingsContactsImport`·`SettingsContactsSelect`로 다시 등록(화면은 라우트 이름으로 설정 흐름인지 앎). 연락처 권한이 켜져 있으면 바로 09. 이미 친구인 연락처(친구 전화번호·문자 계정 번호, 번호 없으면 예전 선택 `friendContactIds`)만 선택된 채, 새 연락처는 고르지 않음. 저장은 `importContacts`를 기다려 실패하면 오류 토스트, 성공하면 "저장했어요" + 설정으로. 선택을 풀어도 기존 친구는 지우지 않음. 설명 문구만 `TODO(Figma 문구 확인)`
+  - 약관 보기 (#129): 약관 글은 저장소 `Doc/terms/`(service·privacy·ai-transfer.md), 주소는 `constants/terms.ts`의 GitHub blob 주소(공개 저장소 main). 설정 "데이터 및 개인정보" 맨 아래 "약관 보기" → `SettingsTerms`(메뉴 줄 모양, 누르면 브라우저). 회원가입 "보기"는 서버가 준 url이라 실서버 DB도 같은 주소여야 함(백엔드 `seed.ts`를 다시 실행하면 바뀜). 시안 없음 `TODO(디자이너 공유)`
   - 회원 탈퇴: `services.auth.deleteAccount(password)` → `clearLocalAccountData`(온보딩·도움 수준·알림 DB) → 스플래시
 - 다음 후보: 캘린더 탭, 알림 센터 C09(#61)
 - 진행: **C09 알림 센터** `feat/#61-notification-center` (Figma 04 HOME Screens "C09 / 알림 센터"). 화면·🔔 점·테스트 완료, 실기기 시안 비교 남음

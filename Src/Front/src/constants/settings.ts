@@ -10,6 +10,7 @@ export type SettingsMenuKey =
   | "replyGuide"
   | "notifications"
   | "storedData"
+  | "terms"
   | "logout"
   | "withdraw";
 
@@ -77,6 +78,13 @@ export const SETTINGS_SECTIONS: SettingsMenuSection[] = [
         key: "storedData",
         title: "저장된 데이터",
         description: "원문, 요약·답장 기록과 AI 기억을 관리해요",
+      },
+      // #129 약관 보기. TODO(디자이너 공유): H01 시안에 약관 자리가 없어 개인정보 묶음 맨 아래에 둠
+      // TODO(Figma 문구 확인): 메뉴 이름·설명은 시안에 없음
+      {
+        key: "terms",
+        title: "약관 보기",
+        description: "서비스 이용약관과 개인정보·외부 AI 전송 동의를 확인해요",
       },
     ],
   },

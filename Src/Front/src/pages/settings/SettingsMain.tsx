@@ -53,6 +53,7 @@ const SettingsMain = () => {
     if (item.key === "contacts") openContacts();
     if (item.key === "linkedApps") navigation.navigate("SettingsLinkedApps");
     if (item.key === "storedData") navigation.navigate("SettingsStoredData");
+    if (item.key === "terms") navigation.navigate("SettingsTerms");
     if (item.key === "replyGuide") navigation.navigate("SettingsReplyGuide");
     if (item.key === "notifications")
       navigation.navigate("SettingsNotifications");

@@ -14,6 +14,7 @@ import PasswordChange from "@pages/settings/PasswordChange";
 import LinkedAppsSettings from "@pages/settings/LinkedAppsSettings";
 import ReplyGuide from "@pages/settings/ReplyGuide";
 import NotificationSettings from "@pages/settings/NotificationSettings";
+import TermsSettings from "@pages/settings/TermsSettings";
 import HelpLevel from "@pages/home/HelpLevel";
 import HelpMode from "@pages/home/HelpMode";
 import CalendarEventDetail from "@pages/calendar/CalendarEventDetail";
@@ -57,6 +58,8 @@ export const createTabStack = (
       {/* H03 연락처 불러오기 (#125): 온보딩 07·08·09 화면을 설정 흐름으로 */}
       <Stack.Screen name="SettingsContactsImport" component={ContactsImport} />
       <Stack.Screen name="SettingsContactsSelect" component={ContactsSelect} />
+      {/* #129 약관 보기 */}
+      <Stack.Screen name="SettingsTerms" component={TermsSettings} />
 
       {/* Home (04 홈 오늘의 도움 수준) */}
       <Stack.Screen name="HomeHelpLevel" component={HelpLevel} />

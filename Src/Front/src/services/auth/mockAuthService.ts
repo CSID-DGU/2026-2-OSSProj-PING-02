@@ -3,6 +3,7 @@ import {
   isValidPassword,
   normalizeLoginId,
 } from "@constants/authRules";
+import { TERMS_URLS } from "@constants/terms";
 import { COMMON_ERROR_CODE, delay, ServiceError } from "../common";
 import { AUTH_FEATURES } from "../config";
 import {
@@ -42,7 +43,7 @@ const MOCK_TERMS: Terms[] = [
     version: "1.0.0",
     required: true,
     title: "서비스 이용약관 동의",
-    url: "https://example.com/terms/service",
+    url: TERMS_URLS.SERVICE,
   },
   {
     id: "terms-privacy",
@@ -50,7 +51,7 @@ const MOCK_TERMS: Terms[] = [
     version: "1.0.0",
     required: true,
     title: "개인정보 수집 및 이용 동의",
-    url: "https://example.com/terms/privacy",
+    url: TERMS_URLS.PRIVACY,
   },
   {
     id: "terms-ai-transfer",
@@ -58,7 +59,7 @@ const MOCK_TERMS: Terms[] = [
     version: "1.0.0",
     required: false,
     title: "외부 AI 서버 전송·국외 이전 동의",
-    url: "https://example.com/terms/ai-transfer",
+    url: TERMS_URLS.AI_TRANSFER,
   },
 ];
 
