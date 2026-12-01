@@ -27,6 +27,8 @@ export interface Classified<T> {
 // 기관·회사·서비스 이름에 흔한 낱말
 const INSTITUTION_NAME_RE =
   /은행|뱅크|카드|보험|증권|공단|공사|구청|시청|군청|도청|주민센터|행정복지센터|우체국|택배|배송|병원|의원|치과|약국|학교|대학교|학원|어린이집|유치원|관리사무소|고객센터|센터$|정부|국세청|세무서|경찰|법원|검찰|협회|재단|㈜|\(주\)|주식회사|쇼핑|마트|몰$|스토어|통신|텔레콤|SKT|KT|LG ?U\+/i;
+// 보이지 않는 방향 표시·폭 없는 문자 (문자 앱이 제목·이름에 붙임, 네이티브 NotificationParser.clean과 같은 범위)
+const INVISIBLE_CHARS = /[\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/g;
 // 번호만 있는 발신자 (대표번호 1588-0000, 문자 발신번호 등)
 const NUMBER_ONLY_RE = /^[\d\s\-+().#*]+$/;
 // 기관·광고 문자에 흔한 표현
@@ -38,6 +40,25 @@ const AD_TEXT_RE = /\(광고\)|\[광고\]|수신거부|무료거부/;
 /** 광고 문자인지 (홈 꼭 챙길 연락에서 뺌. 기관 연락은 광고가 아니면 남김) */
 export const isAdMessage = (text: string) => AD_TEXT_RE.test(text);
 
+// 기관 문자 머리 줄 (#163): MMS 제목 "<제목: …>"과 "[Web발신]"
+const MESSAGE_HEADER_RE = /^\s*(?:<제목:[^>\n]*>\s*|\[Web발신\]\s*)+/;
+
+/**
+ * 기관 문자 미리보기용: 앞의 "<제목: …>"·"[Web발신]" 머리 줄을 빼고 본문부터 (#163)
+ * 머리 줄만 있으면 원래 글 그대로
+ */
+export const stripMessageHeader = (text: string) => {
+  const clean = text.replace(INVISIBLE_CHARS, "");
+  const body = clean.replace(MESSAGE_HEADER_RE, "").trim();
+  return body || text.trim();
+};
+
+/**
+ * 본문이 "(광고)"로 시작하는지 (#163, 정보통신망법상 광고 문자는 맨 앞에 "(광고)")
+ * 네이티브 #106은 "(광고)"·"[Web발신] (광고)"로 시작할 때만 저장하지 않아서 "<제목: …>"이 앞에 붙은 광고 문자·#106 전에 저장된 글은 남음
+ */
+export const startsWithAd = (text: string) => /^\(광고\)/.test(stripMessageHeader(text));
+
 // 존댓말로 답해야 할 사람의 호칭·직함
 const SUPERIOR_TITLE_RE =
   /교수|선생|쌤|팀장|부장|과장|차장|실장|대표|사장|원장|이사|상무|전무|본부장|센터장|소장|선배|사모님|목사|신부|스님|할머니|할아버지|어머님|아버님|장모님|장인어른|시어머니|시아버지|님$/;
@@ -47,7 +68,8 @@ const POLITE_END_RE =
 
 /** 보낸 사람 이름이 기관·회사·번호처럼 보이는지 */
 export const looksLikeInstitution = (senderName: string) => {
-  const name = senderName.trim();
+  // #163: #42 전에 저장된 문자 이름은 앞뒤에 방향 표시 문자가 붙어 있어("\u206802-1234-5678\u2069") 번호로 안 보였음
+  const name = senderName.replace(INVISIBLE_CHARS, "").trim();
   return NUMBER_ONLY_RE.test(name) || INSTITUTION_NAME_RE.test(name);
 };
 

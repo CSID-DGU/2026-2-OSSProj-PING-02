@@ -5,6 +5,7 @@ import {
   selectDeferredToday,
   selectMustCheck,
   selectUpcomingEvent,
+  summaryOf,
 } from "../src/utils/home";
 
 // 04 홈 선택 규칙 (기기 안 규칙)
@@ -123,4 +124,17 @@ describe("accountLabelOf", () => {
     expect(accountLabelOf("KAKAOTALK", { accountId: "name:선비니", senderName: "선비니" })).toBe("선비니");
     expect(accountLabelOf("SMS", { accountId: "tel:01012345678", senderName: "정통24 홍선빈" })).toBe("정통24 홍선빈");
   });
+});
+
+// #163 기관 문자: 머리 줄("<제목: …>"·"[Web발신]") 빼고 본문부터, "<제목>"이 붙은 광고도 꼭 챙길 연락에서 뺌
+test("꼭 챙길 연락: 기관 문자 미리보기는 머리 줄을 빼고 본문부터, 제목이 붙은 광고는 제외 (#163)", () => {
+  const inst = item("02-1234-5678", 1, "<제목:\u200E 동국대\u200E 사업단>\u200E \n[Web발신]\n안녕하세요, 동국대학교 사업단입니다.", {
+    analysis: { conversationId: "02-1234-5678", status: "done", needsReply: true, mentionsMe: false, tags: ["info"], priority: "high", highlightedMessageIds: [] },
+  } as Partial<ConversationSummary>);
+  const ad = item("1833-0000", 2, "<제목: 블프 안내>\n[Web발신]\n(광고) [쇼핑몰] 쿠폰이 도착했어요 무료거부 080");
+  const picked = selectMustCheck([inst, ad]);
+  expect(picked.map(i => i.conversation.id)).toEqual(["02-1234-5678"]);
+  expect(summaryOf(picked[0])).toBe("안녕하세요, 동국대학교 사업단입니다.");
+  // 머리 줄만 있으면 원래 글 그대로, 요약이 있으면 요약
+  expect(summaryOf(item("x", 3, "[Web발신]"))).toBe("[Web발신]");
 });
