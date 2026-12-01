@@ -109,7 +109,7 @@ export const ReplyConfirmProvider = ({ children }: { children: ReactNode }) => {
       forget();
       toast.show(message);
     } catch {
-      toast.show("잠시 문제가 생겼어요. 조금 뒤에 다시 해 주세요");
+      toast.show("잠시 문제가 생겼어요. 조금 뒤에 다시 해 주세요", { icon: "error" });
     } finally {
       setBusy(false);
     }

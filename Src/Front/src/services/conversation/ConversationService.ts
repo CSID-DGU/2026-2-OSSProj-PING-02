@@ -70,7 +70,7 @@ export interface ConversationService {
   cancelDeferred(conversationId: string): Promise<void>;
   // 홈 "오늘의 작은 행동"
   getSmallAction(): Promise<{ conversationId: string | null; text: string }>;
-  // 메시지에서 뽑은 일정 전체 (홈 "다가오는 일정"). TODO(캘린더): 캘린더 서비스가 생기면 옮김
+  // 메시지에서 뽑은 일정 전체. 홈 "다가오는 일정"·D03 관련 일정은 #80부터 services.calendar가 맡아 지금은 부르는 곳 없음
   listEvents(): Promise<ContactEvent[]>;
 }
 
