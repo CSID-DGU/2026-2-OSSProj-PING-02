@@ -17,7 +17,7 @@ afterEach(async () => {
 
 const http = () => request(ctx.app.getHttpServer());
 
-/** 시드와 같은 형태(선택 동의)로 AI 전송 약관을 넣는다. 필수 여부는 테스트마다 바꿀 수 있다. */
+/** AI 전송 약관을 선택 동의로 넣는다 (#149부터 시드는 필수, 이 테스트는 선택 동의 흐름을 따로 확인). 필수 여부는 테스트마다 바꿀 수 있다. */
 async function addAiTerms(required = false): Promise<void> {
   const saved = await ctx.ds.getRepository(Terms).save({
     type: TermsType.AI_TRANSFER,
