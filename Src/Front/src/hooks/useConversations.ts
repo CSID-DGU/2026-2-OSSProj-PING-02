@@ -11,6 +11,10 @@ export type ConversationsState =
 /** 새 메시지 이벤트가 몰려 올 때(단톡 등) 이 시간 안의 것은 한 번만 다시 읽음 */
 export const RELOAD_BATCH_MS = 500;
 
+/** 연락(기기 알림) 바뀜 알림 구독. 친구·홈 일정처럼 연락으로 만드는 화면도 씀 (#136). services를 바꿔 끼워도 반영되게 부를 때마다 꺼냄 */
+export const subscribeConversations = (listener: () => void) =>
+  services.conversation.onChange(listener);
+
 // 홈·연락 목록 공통: 화면에 올 때마다 다시 불러오고(답장·미루기 반영),
 // 분석 중(pending)인 대화를 분석함 (민감한 내용 가리기는 기기 안 규칙이라 기다릴 준비물이 없음)
 // 화면이 보이는 동안에는 새 메시지가 저장되거나 앱이 앞으로 올 때도 다시 불러옴 (#71)
