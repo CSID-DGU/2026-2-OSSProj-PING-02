@@ -1,7 +1,7 @@
 import ReactTestRenderer from "react-test-renderer";
 import { StyleSheet } from "react-native";
 import { MalssiatProvider } from "../src/core";
-import SummaryBlock from "../src/components/contact/SummaryBlock";
+import SummaryBlock, { joinSentences } from "../src/components/contact/SummaryBlock";
 import type { ConversationDetail, Message, MessengerApp } from "../src/services";
 import { summaryOf } from "../src/pages/contact/ConversationDetail";
 import { findText, pressByRole, type Instance } from "../test-utils/app";
@@ -162,4 +162,13 @@ describe("요약 카드 본문 (#142)", () => {
       summaryOf({ ...detail([pasted, later]), sourceMessageIds: [pasted.id] } as ConversationDetail)
     ).toBe("보완 요약");
   });
+});
+
+// #162 카드 접근성 라벨: 요약이 마침표로 끝나도 ".." 없이
+test("접근성 라벨은 문장부호로 끝난 조각 뒤에 마침표를 또 붙이지 않음 (#162)", () => {
+  expect(joinSentences(["요약", "민지", "상대가 테스트 메시지를 보냈어요.", "방금", "카카오톡"])).toBe(
+    "요약. 민지. 상대가 테스트 메시지를 보냈어요. 방금. 카카오톡"
+  );
+  expect(joinSentences(["요약", "괜찮아?", "", null, "어제"])).toBe("요약. 괜찮아? 어제");
+  expect(joinSentences(["요약", "그래서…", "어제"])).toBe("요약. 그래서… 어제");
 });

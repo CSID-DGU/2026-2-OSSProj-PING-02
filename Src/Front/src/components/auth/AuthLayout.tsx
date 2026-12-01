@@ -1,15 +1,17 @@
-import { useContext, useState, type ReactNode } from "react";
+import { useContext, useRef, useState, type ComponentRef, type ReactNode } from "react";
 import { BottomTabBarHeightContext } from "@react-navigation/bottom-tabs";
 import NotificationBell from "@components/main/NotificationBell";
 import type {
   LayoutChangeEvent,
   NativeScrollEvent,
   NativeSyntheticEvent,
+  ScrollView,
 } from "react-native";
 import styled, { css } from "styled-components/native";
 import { useNavigation } from "@react-navigation/native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Header, type TitleAlign } from "@core/ui/header";
+import { useScrollToFocusedInput } from "@hooks/useScrollToFocusedInput";
 
 // 01-2 ~ 01-5, 온보딩 공통 틀: (헤더) + 스크롤 영역(키보드가 올라오면 함께 밀림) + 하단 버튼
 interface AuthLayoutProps {
@@ -61,6 +63,9 @@ const AuthLayout = ({
   const [contentHeight, setContentHeight] = useState(0);
   const [scrollY, setScrollY] = useState(0);
   const hiddenBelow = contentHeight - (scrollY + viewport) > 1;
+  // 입력칸을 누르면 칸 아래 안내 문구(아이디 확인 결과·비밀번호 규칙 등)까지 키보드 위로 (#162, #158 훅)
+  const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
+  const revealInput = useScrollToFocusedInput(scrollRef);
   const showDivider =
     footerDivider === "always" || (footerDivider === "auto" && hiddenBelow);
 
@@ -78,13 +83,15 @@ const AuthLayout = ({
       <KeyboardAvoiding behavior="padding">
         {scrollable ? (
           <Scroll
+            ref={scrollRef}
             keyboardShouldPersistTaps="handled"
             $gap={gap}
             $bottom={paddingBottom + (footer ? 0 : bottomInset)}
             $centered={centered}
-            onLayout={(e: LayoutChangeEvent) =>
-              setViewport(e.nativeEvent.layout.height)
-            }
+            onLayout={(e: LayoutChangeEvent) => {
+              setViewport(e.nativeEvent.layout.height);
+              revealInput();
+            }}
             onContentSizeChange={(_: number, h: number) => setContentHeight(h)}
             onScroll={(e: NativeSyntheticEvent<NativeScrollEvent>) =>
               setScrollY(e.nativeEvent.contentOffset.y)
