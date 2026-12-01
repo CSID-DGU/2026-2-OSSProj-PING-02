@@ -657,7 +657,7 @@ describe("05 연락 D03 상세·답장", () => {
     expect(new Date(deferred!.remindAt!).getHours()).toBe(18);
   });
 
-  test("D04 상세 장문 안내: 그 대화만 2단계부터, 붙여넣기 → 확인 완료하면 상세로 돌아와 요약이 바뀐다", async () => {
+  test("D04 상세 장문 안내: 그 대화만 2단계부터, 붙여넣기 → 확인 완료하면 상세로 돌아오고 대화방 요약은 그대로 (#142)", async () => {
     const root = await openDetail("민지");
     await press(root, "인식에 실패한 장문 메시지가 있어요");
     await waitForText(root, "인식에 실패한 장문 메시지 1건 중 1번째 건을 보완해요");
@@ -676,12 +676,15 @@ describe("05 연락 D03 상세·답장", () => {
     await press(root, "확인 완료");
     await waitForText(root, "긴 메시지를 모두 보완했어요");
     await waitForText(root, "최근 연락");
-    await waitForText(
-      root,
-      `붙여 넣은 내용을 정리했어요: ${MOCK_CLIPBOARD_TEXT.slice(0, 60)}…`
+    // 붙여 넣은 글 요약은 그 메시지에만 남고, 대화방 "요약"은 바뀌지 않음 (#142)
+    expect(
+      findText(root, `붙여 넣은 내용을 정리했어요: ${MOCK_CLIPBOARD_TEXT.slice(0, 60)}…`).length
+    ).toBe(0);
+    // 보완했으니 상세의 장문 안내는 사라짐 (다른 대화에 잘린 메시지가 남아 목록(D01) 것만 남음)
+    await waitUntil(
+      () => findText(root, "인식에 실패한 장문 메시지가 있어요").length === 1,
+      "상세 장문 안내 사라짐"
     );
-    // 보완했으니 상세의 장문 안내는 사라짐 (목록 것만 남음)
-    expect(findText(root, "인식에 실패한 장문 메시지가 있어요").length).toBe(1);
   });
 
   test("D04 클립보드가 비어 있으면 토스트, 정리에 실패하면 그 메시지에 머문다", async () => {
