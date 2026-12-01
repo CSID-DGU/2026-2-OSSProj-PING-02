@@ -433,3 +433,73 @@ describe("번호·계정 id", () => {
     expect(accountIdOf("INSTAGRAM", "ig:abc")).toBe("INSTAGRAM:ig:abc");
   });
 });
+
+// #139 연락처를 다시 불러올 때 빈 전화번호 채우기
+describe("연락처 다시 불러오기 전화번호 (#139)", () => {
+  const phoneOfName = async (friends: FriendService, name: string) =>
+    (await friends.list()).filter(f => f.person.displayName === name).map(f => f.person.phone);
+
+  test("번호 없이 가져온 연락처에 나중에 번호가 생기면 그 친구에 채우고 문자 계정도 이어 줌 (중복 없음)", async () => {
+    const { friends } = setup([]);
+    await friends.importContacts([{ id: "c1", name: "김민지", phone: "" }]);
+    expect(await phoneOfName(friends, "김민지")).toEqual([undefined]);
+
+    await friends.importContacts([{ id: "c1", name: "김민지", phone: "010-1234-5678" }]);
+    const [minji] = (await friends.list()).filter(f => f.person.displayName === "김민지");
+    expect(minji.person.phone).toBe("010-1234-5678");
+    expect(minji.accounts.map(a => a.id)).toEqual(["SMS:tel:01012345678"]);
+  });
+
+  test("#139 전에 가져온 연락처(연락처 → 친구 기록 없음)도 그때 만든 친구를 찾아 채움", async () => {
+    const storage = createMemoryStorage();
+    await storage.setItem(
+      "malssiat.friends",
+      JSON.stringify({
+        persons: [{ id: "p-1", displayName: "김민지", isFriend: true, frozen: false }],
+        accounts: [],
+        importedContactIds: ["c1"],
+        analysisOff: [],
+        sameNameDismissed: [],
+        contacted: {},
+        removedAccounts: {},
+        nextId: 2,
+      })
+    );
+    const { friends } = setup([], storage);
+    await friends.importContacts([{ id: "c1", name: "김민지", phone: "010-1234-5678" }]);
+    expect(await phoneOfName(friends, "김민지")).toEqual(["010-1234-5678"]);
+  });
+
+  test("이미 있는 번호는 덮어쓰지 않음", async () => {
+    const { friends } = setup([]);
+    await friends.importContacts([{ id: "c1", name: "김민지", phone: "" }]);
+    const [{ person }] = await friends.list();
+    await friends.updateInfo(person.id, { phone: "010-0000-0000" });
+    await friends.importContacts([{ id: "c1", name: "김민지", phone: "010-1234-5678" }]);
+    expect(await phoneOfName(friends, "김민지")).toEqual(["010-0000-0000"]);
+  });
+
+  test("메신저 알림으로 생긴 친구와 이름만 같은 새 연락처는 합치지 않음 (온보딩 10 규칙)", async () => {
+    const { friends } = setup([row({ conversationId: "room-1", sender: "민지" })]);
+    const [kakao] = await friends.list();
+    await friends.addFriend(kakao.person.id);
+    await friends.importContacts([{ id: "c9", name: "민지", phone: "010-1234-5678" }]);
+    const minjis = (await friends.list()).filter(f => f.person.displayName === "민지");
+    expect(minjis).toHaveLength(2);
+    expect(minjis.find(f => f.person.id === kakao.person.id)?.person.phone).toBeUndefined();
+  });
+
+  test("기본 정보 저장: 전화번호·생일(해는 선택)을 고치고 지울 수 있음", async () => {
+    const { friends } = setup([]);
+    await friends.importContacts([{ id: "c1", name: "김민지", phone: "010-1234-5678" }]);
+    const [{ person }] = await friends.list();
+    await friends.updateInfo(person.id, { birthday: "05-18", birthYear: 2001 });
+    expect((await friends.get(person.id)).person).toMatchObject({ birthday: "05-18", birthYear: 2001 });
+    await friends.updateInfo(person.id, { phone: "", birthYear: null });
+    const after = (await friends.get(person.id)).person;
+    expect(after.birthYear).toBeUndefined();
+    expect(after.birthday).toBe("05-18");
+    // 연락처 번호를 지워도 문자 계정 번호가 있으면 그 번호가 보임 (#133)
+    expect(after.phone).toBe("010-1234-5678");
+  });
+});
