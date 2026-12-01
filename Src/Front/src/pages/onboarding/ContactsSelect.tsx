@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { FlatList } from "react-native";
+import { useRoute } from "@react-navigation/native";
 import { Button } from "@core/ui/button";
 import { Checkbox } from "@core/ui/checkbox";
 import { SearchIcon } from "@core/ui/icon";
+import { useToast } from "@core/ui/toast";
 import AuthLayout from "@components/auth/AuthLayout";
 import AuthIntro from "@components/auth/AuthIntro";
 import FriendAvatar from "@components/friend/FriendAvatar";
@@ -11,8 +13,10 @@ import Notice from "@components/onboarding/Notice";
 import ProgressBar from "@components/onboarding/ProgressBar";
 import SkipButton from "@components/onboarding/SkipButton";
 import { ONBOARDING_IMAGES } from "@constants/onboardingImages";
+import { CONTACTS_IMPORT_COPY } from "@constants/settings";
 import { useOnboardingStep } from "@hooks/useOnboardingStep";
 import { services, type Contact } from "@services";
+import { friendContactIds } from "@services/friend/contactMatch";
 import { useOnboarding } from "@stores/OnboardingProvider";
 import * as s from "./ContactsSelect_styled";
 
@@ -32,9 +36,17 @@ const FULL_HOLD_MS = 300;
 // - 0명이면 저장하기 비활성 + 아래 "건너뛰기" (팀 확정, 텍스트 버튼은 주 버튼 아래)
 // 글자 (디자이너 확인): 제목 headingOnboarding 22/31 · 이름 titleSection 14/20 · 번호 captionDense 11/12
 //   · 전체 선택 bodyCompact 13/15 · 연락처 수 captionRegular 12/17
+// 설정 H03 연락처 불러오기(#125, 라우트 SettingsContactsSelect)에서도 씀:
+// - 이미 친구인 연락처는 선택된 채로, 새 연락처는 미리 고르지 않음 (팀 확정)
+// - 저장하면 고른 연락처 중 새것만 친구로 들어감(importContacts는 가져온 연락처를 건너뜀) → 토스트 + 설정으로
+//   선택을 풀어도 이미 친구인 사람을 지우지는 않음 (지우기는 06 친구 화면에서)
+// - 건너뛰기 없음 (← · 안드로이드 뒤로가기로 설정에 돌아감)
 const ContactsSelect = () => {
   const { navigation } = useOnboardingStep("ContactsSelect");
+  const fromSettings = useRoute().name === "SettingsContactsSelect";
+  const toast = useToast();
   const { data, update } = useOnboarding();
+  const [saving, setSaving] = useState(false);
   const [load, setLoad] = useState<Load>("loading");
   const [progress, setProgress] = useState(0);
   const [contacts, setContacts] = useState<Contact[]>([]);
@@ -64,16 +76,26 @@ const ContactsSelect = () => {
     setLoad("loading");
     setProgress(0);
     try {
-      const list = await services.contacts.getAll();
+      const [list, friends] = await Promise.all([
+        services.contacts.getAll(),
+        // 설정에서만: 이미 친구인 연락처를 고르려고 (못 읽으면 아무것도 고르지 않은 채로)
+        fromSettings
+          ? services.friends.list().catch(() => [])
+          : Promise.resolve([]),
+      ]);
       if (!alive.current) return;
       setContacts(list);
-      // 이전에 고른 적이 있으면 그 선택을, 처음이면 전체 선택
       const saved = new Set(data.friends.map(f => f.id));
-      setSelected(
-        saved.size > 0
-          ? new Set(list.filter(c => saved.has(c.id)).map(c => c.id))
-          : new Set(list.map(c => c.id))
-      );
+      if (fromSettings) {
+        setSelected(friendContactIds(list, friends, saved));
+      } else {
+        // 온보딩: 이전에 고른 적이 있으면 그 선택을, 처음이면 전체 선택
+        setSelected(
+          saved.size > 0
+            ? new Set(list.filter(c => saved.has(c.id)).map(c => c.id))
+            : new Set(list.map(c => c.id))
+        );
+      }
       // 다 받으면 꽉 채우고 잠깐 보여 준 뒤 09
       setProgress(1);
       await new Promise<void>(resolve => setTimeout(resolve, FULL_HOLD_MS));
@@ -143,12 +165,28 @@ const ContactsSelect = () => {
   const toggleAll = () =>
     setSelected(allSelected ? new Set() : new Set(contacts.map(c => c.id)));
 
-  const handleAdd = () => {
+  const handleAdd = async () => {
     if (count === 0) return;
-    update({ friends: contacts.filter(c => selected.has(c.id)) }).catch(
-      () => {}
-    );
-    navigation.navigate("FriendsReady");
+    const picked = contacts.filter(c => selected.has(c.id));
+    if (!fromSettings) {
+      update({ friends: picked }).catch(() => {});
+      navigation.navigate("FriendsReady");
+      return;
+    }
+    if (saving) return;
+    setSaving(true);
+    try {
+      // 친구 목록에 넣는 것까지 기다려서 실패를 알려 줌 (온보딩은 다음 실행 때 다시 시도)
+      await services.friends.importContacts(picked);
+    } catch {
+      setSaving(false);
+      toast.show(CONTACTS_IMPORT_COPY.saveFailed, { icon: "error" });
+      return;
+    }
+    // 고른 목록은 다음에 열 때 번호 없는 연락처를 찾는 데 씀. 이미 친구로 들어가서 저장 실패는 넘어감
+    update({ friends: picked }).catch(() => {});
+    toast.show(CONTACTS_IMPORT_COPY.saved);
+    navigation.goBack();
   };
 
   // 0명이거나 연락처가 없으면 친구 목록 없이 11로
@@ -163,7 +201,9 @@ const ContactsSelect = () => {
         variant="onboarding"
         title={"친구로 추가할 연락처를\n선택해요"}
         description={
-          "전체 선택이 기본값이에요. 원하지 않는 연락처는\n체크를 해제할 수 있어요"
+          fromSettings
+            ? CONTACTS_IMPORT_COPY.description
+            : "전체 선택이 기본값이에요. 원하지 않는 연락처는\n체크를 해제할 수 있어요"
         }
       />
       {contacts.length === 0 ? (
@@ -217,7 +257,8 @@ const ContactsSelect = () => {
             variant="primary"
             fullWidth
             onPress={handleAdd}
-            disabled={count === 0}
+            disabled={count === 0 || saving}
+            accessibilityState={{ disabled: count === 0 || saving, busy: saving }}
             accessibilityHint={
               count === 0
                 ? "연락처를 한 명 이상 고르면 누를 수 있어요"
@@ -226,7 +267,7 @@ const ContactsSelect = () => {
           >
             {`${count}명 친구로 저장하기`}
           </Button>
-          {count === 0 && (
+          {count === 0 && !fromSettings && (
             <SkipButton onPress={handleSkip}>건너뛰기</SkipButton>
           )}
         </>

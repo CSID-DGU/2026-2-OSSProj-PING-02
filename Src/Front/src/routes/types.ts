@@ -31,6 +31,9 @@ export type TabStackParamList = {
   // H05 내 상황과 답장 기준 / H06 알림 설정
   SettingsReplyGuide: undefined;
   SettingsNotifications: undefined;
+  // H03 연락처 불러오기 (#125): 온보딩 07 권한 · 08 불러오는 중 · 09 선택 화면을 설정에서 다시 씀
+  SettingsContactsImport: undefined;
+  SettingsContactsSelect: undefined;
   // 04 홈: C02 오늘 상태 선택(current: 지금 고른 모드) / C03~C05 모드별 화면
   HomeHelpLevel: { current?: HelpMode } | undefined;
   HomeHelpMode: { mode: Exclude<HelpMode, "rest"> };
