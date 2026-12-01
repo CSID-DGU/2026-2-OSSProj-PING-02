@@ -47,9 +47,10 @@ export interface ConversationService {
   // #93 새 연락 자동 요약: AI 요약이 없거나 그 뒤에 새 메시지가 온 대화방을 최근 연락부터 AI로 보내 결과를 저장해 둠
   // (앱을 열 때 + 백그라운드 1시간마다). 대화방을 열면 기다리지 않고 저장된 결과를 씀
   summarizePending(options?: { max?: number }): Promise<AutoSummaryResult>;
+  // sessionId(#143): 그 세션의 요약으로 받은 후보. 없으면 가장 최근 세션
   getReplyCandidates(
     conversationId: string,
-    options: { tone: ReplyTone; stance?: ReplyStance }
+    options: { tone: ReplyTone; stance?: ReplyStance; sessionId?: string }
   ): Promise<ReplyCandidate[]>;
   // 05 연락 D04: 알림에서 잘린 메시지 (최근 순, 분석을 끈 방은 빠짐). conversationId면 그 대화만
   listTruncated(conversationId?: string): Promise<TruncatedItem[]>;
@@ -60,14 +61,25 @@ export interface ConversationService {
     text: string,
     messageId?: string
   ): Promise<string>;
-  // 답장 없이 확인만 (단톡·정보)
-  markChecked(conversationId: string): Promise<void>;
-  markReplied(conversationId: string): Promise<void>;
+  // 세션(#143): sessionId를 주면 그 세션만 끝냄(D03 카드), 없으면 지금까지 온 연락 전부
+  // 답장 없이 확인만 (단톡·정보, D03 "이번에는 답장하지 않기")
+  markChecked(conversationId: string, sessionId?: string): Promise<void>;
+  markReplied(conversationId: string, sessionId?: string): Promise<void>;
+  // sessionId가 없으면 가장 최근 세션을 미룸. 다시 알림은 대화방마다 하나(가장 이른 시각)
   deferReply(
     conversationId: string,
-    remindAt: string | null
+    remindAt: string | null,
+    sessionId?: string
   ): Promise<DeferredReply>;
-  cancelDeferred(conversationId: string): Promise<void>;
+  // sessionId가 없으면 그 대화방의 미룬 세션 전부
+  cancelDeferred(conversationId: string, sessionId?: string): Promise<void>;
+  // 앱에서 보낸 답장(바로 보내기·복사하고 메신저 열기)을 기기에 "내 메시지"로 남김 (#143).
+  // 메신저가 알림에 내 답장을 다시 넣어 주지 않아도 다음 AI 요약에서 참고 메시지로 씀. 화면 원문에는 보이지 않음
+  recordSentReply(conversationId: string, text: string): Promise<void>;
+  // 복사하고 메신저 열기 뒤 "아직 보내지 않았어요": 그 대화방에 마지막으로 남긴 답장을 지움
+  forgetSentReply(conversationId: string): Promise<void>;
+  // 설정 H07 원문 지금 삭제: 남겨 둔 내 답장도 함께 지움
+  clearSentReplies(): Promise<void>;
   // 홈 "오늘의 작은 행동"
   getSmallAction(): Promise<{ conversationId: string | null; text: string }>;
   // 메시지에서 뽑은 일정 전체. 홈 "다가오는 일정"·D03 관련 일정은 #80부터 services.calendar가 맡아 지금은 부르는 곳 없음

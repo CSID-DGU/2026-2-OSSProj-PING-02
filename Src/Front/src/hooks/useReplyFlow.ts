@@ -35,6 +35,8 @@ export type ReplyFlowStep =
 
 interface Options {
   conversationId: string;
+  // D03 세션 카드(#143): 그 세션의 요약으로 받은 답장 후보. 없으면 가장 최근 세션
+  sessionId?: string;
   // 결정·질문이 있는 메시지면 말투 전에 입장 먼저 (디자이너 확인)
   needsStance: boolean;
   startWithWrite: boolean;
@@ -42,6 +44,7 @@ interface Options {
 
 export const useReplyFlow = ({
   conversationId,
+  sessionId,
   needsStance,
   startWithWrite,
 }: Options) => {
@@ -81,7 +84,7 @@ export const useReplyFlow = ({
       try {
         const candidates = await services.conversation.getReplyCandidates(
           conversationId,
-          { tone: "short", stance }
+          { tone: "short", stance, ...(sessionId && { sessionId }) }
         );
         if (id !== request.current) return;
         if (candidates.length === 0) throw new Error("empty");
@@ -103,7 +106,7 @@ export const useReplyFlow = ({
         replace({ kind: "failed", stance });
       }
     },
-    [conversationId, push, replace]
+    [conversationId, sessionId, push, replace]
   );
 
   const start = () =>

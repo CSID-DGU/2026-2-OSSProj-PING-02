@@ -17,11 +17,11 @@ import { linkConversation, type RoomRelation } from "./personLink";
 import type {
   Analysis,
   ConversationDetail,
+  ConversationSummary,
   DeferredReply,
   Message,
   ReplyCandidate,
   ReplyTone,
-  RoomSummary,
 } from "./types";
 
 interface MockOptions {
@@ -48,6 +48,9 @@ export const createMockConversationService = ({
   );
   const deferred = new Map<string, DeferredReply>();
   const replied = new Set<string>();
+  // mock은 대화방마다 세션 하나 (#143). 답장함·확인함이면 끝남
+  const ended = new Set<string>();
+  const sent = new Map<string, string[]>();
   let analysisOff = new Set<string>();
   // 친구와 연결되지 않은 대화의 관계 (D03 관계 탭, 대화방 단위)
   const relations = new Map<string, RoomRelation>();
@@ -85,17 +88,18 @@ export const createMockConversationService = ({
     );
   };
 
-  const summarize = (id: string, links: FriendLinks): RoomSummary => {
+  const summarize = (id: string, links: FriendLinks): ConversationSummary => {
     const messages = messagesOf(id);
     const link = linkOf(id, links);
     return {
       conversation: link.conversation,
       accountAnalysisOff: link.accountAnalysisOff,
       lastMessage: messages[messages.length - 1],
-      hasTruncated: messages.some(m => m.truncated),
       analysis: analyses.get(id)!,
       deferred: deferred.get(id),
       replied: replied.has(id),
+      // mock은 세션 하나: 끝나지 않았고 잘린 메시지가 있으면
+      hasTruncated: !ended.has(id) && messages.some(m => m.truncated),
     };
   };
 
@@ -147,10 +151,23 @@ export const createMockConversationService = ({
     async get(id) {
       await delay(latency);
       const seed = find(id);
+      const summary = summarize(id, await friendLinks());
+      const messages = messagesOf(id);
       const detail: ConversationDetail = {
-        ...summarize(id, await friendLinks()),
-        messages: messagesOf(id),
+        ...summary,
+        messages,
         events: seed.events ?? [],
+        sessions: ended.has(id)
+          ? []
+          : [
+              {
+                id: `${id}-session`,
+                messages,
+                lastMessageAt: summary.conversation.lastMessageAt,
+                analysis: summary.analysis,
+                deferred: summary.deferred,
+              },
+            ],
       };
       return detail;
     },
@@ -191,10 +208,12 @@ export const createMockConversationService = ({
       const links = await friendLinks();
       return seeds
         .filter(s =>
-          conversationId
+          // 끝난 세션(#143)의 장문은 빼고
+          !ended.has(s.conversation.id) &&
+          (conversationId
             ? s.conversation.id === conversationId
             : !analysisOff.has(s.conversation.id) &&
-              !linkOf(s.conversation.id, links).accountAnalysisOff
+              !linkOf(s.conversation.id, links).accountAnalysisOff)
         )
         .flatMap(s => {
           const { conversation } = linkOf(s.conversation.id, links);
@@ -237,6 +256,7 @@ export const createMockConversationService = ({
 
     async markChecked(id) {
       await delay(300);
+      ended.add(id);
       const current = analyses.get(id);
       if (current) analyses.set(id, { ...current, needsReply: false });
       deferred.delete(id);
@@ -245,6 +265,7 @@ export const createMockConversationService = ({
     async markReplied(id) {
       await delay(300);
       replied.add(id);
+      ended.add(id);
       deferred.delete(id);
       const current = analyses.get(id);
       if (current) analyses.set(id, { ...current, needsReply: false });
@@ -267,6 +288,18 @@ export const createMockConversationService = ({
     async cancelDeferred(id) {
       await delay(300);
       deferred.delete(id);
+    },
+
+    async recordSentReply(id, text) {
+      sent.set(id, [...(sent.get(id) ?? []), text.trim()]);
+    },
+
+    async forgetSentReply(id) {
+      sent.set(id, (sent.get(id) ?? []).slice(0, -1));
+    },
+
+    async clearSentReplies() {
+      sent.clear();
     },
 
     async getSmallAction() {

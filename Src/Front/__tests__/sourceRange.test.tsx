@@ -33,7 +33,6 @@ import {
 jest.setTimeout(15000);
 
 const KAKAO = "com.kakao.talk";
-const IG = "com.instagram.android";
 let nextId = 1;
 
 const row = (over: Partial<StoredNotification>): StoredNotification => ({
@@ -153,39 +152,6 @@ describe("기기 서비스 get()의 sourceMessageIds", () => {
     expect(sourceMessagesOf(detail).map(m => m.text)).toEqual(
       Array.from({ length: 20 }, (_, i) => `m${i + 6}`)
     );
-  });
-
-  test("#115 계정별 카드도 대화방마다 자기 요약 기준으로", async () => {
-    const IG_KEY = toConversationKey(IG, "i1");
-    const rows = [
-      ...rowsAt(4),
-      ...rowsAt(3, {
-        packageName: IG,
-        appName: "Instagram",
-        conversationId: "i1",
-        senderId: "ig:friend.a",
-      }).map((r, i) => ({ ...r, text: `ig${i + 1}`, messageTime: 10_000 + i * 1_000 })),
-    ];
-    const links: FriendLinks = {
-      persons: [{ id: "p-a", displayName: "친구A 이름", isFriend: true, frozen: false }],
-      accounts: [
-        { id: "name:친구A", personId: "p-a" },
-        { id: "ig:friend.a", personId: "p-a" },
-      ],
-      analysisOff: [],
-    };
-    const service = await setup(
-      rows,
-      [savedAt(KEY, 2_000), savedAt(KEY, 3_000), savedAt(IG_KEY, 10_000)],
-      links
-    );
-    const detail = await service.get(KEY);
-    const byId = Object.fromEntries(
-      (detail.rooms ?? []).map(r => [r.conversation.id, sourceMessagesOf(r).map(m => m.text)])
-    );
-    expect(byId[KEY]).toEqual(["m3", "m4"]);
-    // 인스타는 처음 요약(10초까지 최근 20개) + 그 뒤 새 메시지
-    expect(byId[IG_KEY]).toEqual(["ig1", "ig2", "ig3"]);
   });
 });
 

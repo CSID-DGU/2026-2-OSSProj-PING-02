@@ -462,9 +462,11 @@ describe("새 메시지만 AI로 보내기 (#108)", () => {
   };
 
   test("처음엔 최근 대화를, 그 뒤엔 이전 요약 뒤에 온 메시지만 보낸다", async () => {
+    // 마지막이 내 메시지면 답장한 세션이라 요약하지 않으므로(#143) 상대 메시지로 끝나게
     const rows = [
       row({ text: "토요일에 놀러 올래?", messageTime: before }),
       row({ sender: "나", fromMe: true, text: "생각해 볼게", messageTime: before + 1 }),
+      row({ text: "천천히 알려줘", messageTime: before + 2 }),
     ];
     const { service, calls } = setupSpy(rows);
 

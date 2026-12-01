@@ -49,7 +49,6 @@ export const linkConversation = (
       relation: person.relation,
       favorite: !!person.favorite,
       relationNote: person.memo,
-      personName: person.displayName,
     },
     accountAnalysisOff,
   };

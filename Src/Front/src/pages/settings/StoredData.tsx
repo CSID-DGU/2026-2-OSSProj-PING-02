@@ -42,6 +42,8 @@ const StoredData = () => {
     setPopup("none");
     try {
       const deleted = await services.rawMessages.deleteAllNow();
+      // 앱에서 보낸 내 답장(#143, AI 참고용)도 원문이라 함께 지움. 실패해도 원문 삭제 안내는 그대로
+      await services.conversation.clearSentReplies().catch(() => {});
       toast.show(C.rawDeleted(deleted));
     } catch {
       toast.show(C.deleteFailed, { icon: "error" });

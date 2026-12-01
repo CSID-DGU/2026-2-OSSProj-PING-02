@@ -30,11 +30,12 @@ import type {
   FriendRelation,
   Conversation,
   ConversationDetail,
+  ConversationSession,
+  ConversationSummary,
   DeferredReply,
   Message,
   MessengerApp,
   ReplyCandidate,
-  RoomSummary,
   ReplyStance,
   ReplyTone,
 } from "./types";
@@ -53,6 +54,8 @@ import type {
 //   (기관·번호 발신자, 안내 문구만 있는 대화는 보내지 않음)
 // - 마스킹·전송·되돌리기·로컬 저장은 requestAiReply가 함
 // - 답장함·확인함·나중에 답하기 상태는 KeyValueStorage에 저장. 새 메시지가 오면 답장함·확인함은 풀림
+// - 세션 (#143): AI가 한 번에 요약한 메시지 묶음(1시간 묶음 자동 요약 단위)과 아직 요약 전인 새 메시지 묶음.
+//   D03은 세션마다 카드 + 답장하기. 답장함·"이번에는 답장하지 않기"(확인함)·나중에 답하기는 세션마다 (splitSessions)
 
 /** 수집 앱 패키지 → 화면에서 쓰는 메신저 구분 */
 const PACKAGE_TO_APP: Record<string, MessengerApp> = {
@@ -81,6 +84,13 @@ export const STATE_KEY = "malssiat.deviceConversationState";
 export const UNKNOWN_GROUP_SENDER = "알 수 없는 참여자";
 /** 자동 요약 한 번에 보낼 최대 대화방 수 (서버 사용자별 한도 분당 10회 아래로, Doc/AI_답장_API_명세.md) */
 export const AUTO_SUMMARY_MAX = 8;
+/** 끝낸 세션 기록(대화방마다 마지막 메시지 시각)은 최근 이만큼만 남김 */
+const ENDED_LIMIT = 50;
+/** 앱에서 보낸 내 답장(#143)은 대화방마다 최근 이만큼, 이 기간만 남김 (원문 30일 삭제 주기와 맞춤) */
+const SENT_LIMIT = 10;
+const SENT_KEEP_MS = 30 * 24 * 60 * 60_000;
+/** 메신저가 내 답장을 알림으로 다시 보내 주면(from_me) 남겨 둔 답장과 같은 것으로 봄: 같은 글자 + 이 시간 안 */
+const SENT_ECHO_MS = 10 * 60_000;
 /** 자동 요약은 마지막 메시지가 이 기간 안인 대화방만 (오래된 대화까지 몰아서 보내지 않게, 알림 센터와 같은 7일) */
 export const AUTO_SUMMARY_DAYS = 7;
 
@@ -148,6 +158,20 @@ interface StoredState {
   resolvedTruncated: string[];
   /** D04에서 그 메시지에 붙여 넣은 내용의 요약 (메시지 id → 요약, resolvedTruncated에 남은 것만, #142) */
   pastedSummaries: Record<string, string>;
+  /**
+   * 대화방 id → 끝낸 세션의 마지막 상대 메시지 시각(ms) (#143: 세션 답장함·이번에는 답장하지 않기).
+   * 세션을 나누는 경계로도 씀 → 끝낸 뒤에 온 메시지는 새 세션
+   */
+  endedSessions: Record<string, number[]>;
+  /** 대화방 id → 세션 id → 나중에 답하기 (#143). 예전 대화방 단위 deferred는 그때까지의 세션에 적용 */
+  sessionDeferred: Record<string, Record<string, DeferredReply>>;
+  /** 대화방 id → 앱에서 보낸 내 답장 (#143, AI 참고 메시지로만 씀) */
+  sentReplies: Record<string, SentReply[]>;
+}
+
+interface SentReply {
+  text: string;
+  time: number;
 }
 
 const emptyState = (): StoredState => ({
@@ -157,6 +181,9 @@ const emptyState = (): StoredState => ({
   analysisOff: [],
   relations: {},
   resolvedTruncated: [],
+  endedSessions: {},
+  sessionDeferred: {},
+  sentReplies: {},
   pastedSummaries: {},
 });
 
@@ -224,6 +251,37 @@ export const sourceRowsOf = (
   const window = since === undefined ? [] : upTo.filter(r => r.messageTime > since);
   const seen = window.some(r => !r.isPlaceholder) ? window : upTo.slice(-AI_MESSAGE_LIMIT);
   return [...seen, ...after];
+};
+
+/** 세션 하나: 메시지(오래된 것 → 최근)와 그 세션을 닫는 경계(AI가 요약한 마지막 메시지 시각 또는 끝낸 세션의 마지막 시각) */
+export interface SessionSegment {
+  rows: StoredNotification[];
+  // 없으면 아직 요약 전·끝내기 전인 마지막 세션
+  until?: number;
+}
+
+/**
+ * 대화방 메시지를 세션으로 나눔 (#143). 경계 = AI 요약이 본 마지막 메시지 시각(SavedAiReply.lastMessageTime) + 끝낸 세션의 마지막 시각
+ * - 경계 사이(앞 경계 뒤 ~ 이 경계)가 세션 하나. 첫 경계 앞은 그 요약이 본 최근 AI_MESSAGE_LIMIT개만 (#120 sourceRowsOf와 같게)
+ * - 마지막 경계 뒤 메시지는 아직 요약 전인 세션 하나 (경계가 없으면 전부)
+ * - 상대 메시지가 없는 묶음(내 메시지·안내만)은 세션으로 보지 않음
+ */
+export const splitSessions = (
+  rows: StoredNotification[],
+  boundaries: number[]
+): SessionSegment[] => {
+  const sorted = [...new Set(boundaries)].sort((a, b) => a - b);
+  const segments: SessionSegment[] = [];
+  let prev: number | undefined;
+  for (const until of sorted) {
+    const upTo = rows.filter(r => r.messageTime <= until && (prev === undefined || r.messageTime > prev));
+    const part = prev === undefined ? upTo.slice(-AI_MESSAGE_LIMIT) : upTo;
+    if (part.some(r => !r.fromMe)) segments.push({ rows: part, until });
+    prev = until;
+  }
+  const rest = rows.filter(r => prev === undefined || r.messageTime > prev);
+  if (rest.some(r => !r.fromMe)) segments.push({ rows: rest });
+  return segments;
 };
 
 // 화면에서 쓰는 대화방 id: "패키지::대화방ID" (대화방 ID는 앱마다 겹칠 수 있어 앱을 붙임)
@@ -526,101 +584,177 @@ export const createDeviceConversationService = ({
     };
   };
 
-  const summarize = async (
+  /** 내가 보낸 마지막 메시지 시각(알림에 잡힌 것, #91 from_me) */
+  const myLastOf = (rows: StoredNotification[]) =>
+    rows.reduce((t, r) => (r.fromMe ? Math.max(t, r.messageTime) : t), 0);
+
+  interface SessionInfo {
+    id: string;
+    rows: StoredNotification[];
+    until?: number;
+    // 상대가 보낸 마지막 메시지 시각 (끝낼 때 경계로 남김)
+    lastIncoming: number;
+    ended: boolean;
+    // 이 세션을 요약한 결과 (마지막 세션은 마지막 메시지 이후 결과·붙여 넣은 글 요약 포함)
+    saved?: SavedAiReply;
+    deferred?: DeferredReply;
+  }
+
+  /**
+   * 세션으로 나누고 끝났는지·요약·미루기를 붙임 (#143, 오래된 것 → 최근)
+   * - 끝난 세션: 끝낸 기록이 있거나, 대화방 전체를 답장함·확인함 했거나, 그 뒤에 내가 보낸 메시지가 알림에 잡힘
+   * - 마지막 세션은 대화방 전체 답장함·확인함 뒤에 온 메시지만 (그 앞은 이미 처리한 것)
+   */
+  const sessionInfosOf = async (
+    key: string,
+    rows: StoredNotification[],
+    state: StoredState
+  ): Promise<SessionInfo[]> => {
+    const saved = await aiReplies.listByConversation(key);
+    const last = rows[rows.length - 1];
+    const aiBounds = saved
+      .map(r => r.lastMessageTime)
+      .filter((t): t is number => t !== undefined && t <= last.messageTime);
+    const endedTimes = state.endedSessions[key] ?? [];
+    const ended = new Set(endedTimes);
+    const roomHandled = Math.max(state.replied[key] ?? 0, state.checked[key] ?? 0);
+    const handled = Math.max(roomHandled, myLastOf(rows));
+    const legacy = state.deferred[key];
+    const usable = (r: SavedAiReply) => parseAiReplyResponse(r) !== null;
+    return splitSessions(rows, [...aiBounds, ...endedTimes]).flatMap(segment => {
+      const segRows =
+        segment.until === undefined
+          ? segment.rows.filter(r => r.messageTime > roomHandled)
+          : segment.rows;
+      const incoming = segRows.filter(r => !r.fromMe);
+      if (incoming.length === 0) return [];
+      const lastIncoming = incoming[incoming.length - 1].messageTime;
+      const id = String(segRows[0].messageTime);
+      const deferred =
+        state.sessionDeferred[key]?.[id] ??
+        (legacy && lastIncoming <= Date.parse(legacy.createdAt) ? legacy : undefined);
+      return [
+        {
+          id,
+          rows: segRows,
+          until: segment.until,
+          lastIncoming,
+          ended: ended.has(lastIncoming) || lastIncoming <= handled,
+          saved:
+            segment.until === undefined
+              ? saved.find(r => r.createdAt >= last.messageTime && usable(r))
+              : saved.find(r => r.lastMessageTime === segment.until && usable(r)),
+          deferred,
+        },
+      ];
+    });
+  };
+
+  /**
+   * 목록 한 줄(요약)과 D03 세션 카드를 함께 만듦
+   * @param forDetail 대화방을 연 경우. 가장 최근 세션의 AI 요약이 아직 없으면 status를 "pending"으로 돌려서
+   *   상세 화면이 analyze를 한 번 부르게 함 (= 대화방을 열 때만 AI 호출).
+   *   목록은 항상 "done"이라 목록을 보는 것만으로는 아무것도 보내지 않음.
+   */
+  const build = async (
     key: string,
     rows: StoredNotification[],
     state: StoredState,
     links: FriendLinks,
     forDetail = false
-  ): Promise<RoomSummary> => {
+  ): Promise<{ summary: ConversationSummary; sessions: ConversationSession[] }> => {
     const linked = linkOf(key, rows, state, links);
     const { conversation, accountAnalysisOff } = linked;
     const last = rows[rows.length - 1];
-    const handledAt = Math.max(state.replied[key] ?? 0, state.checked[key] ?? 0);
+    const infos = await sessionInfosOf(key, rows, state);
+    const open = infos.filter(i => !i.ended);
+    const handled = Math.max(state.replied[key] ?? 0, state.checked[key] ?? 0);
+    // 미뤄둔 답장: 끝나지 않은 세션 중 다시 볼 때가 가장 이른 것 (날짜 없이 보관한 것은 뒤로)
+    const deferred = open
+      .map(i => i.deferred)
+      .filter((d): d is DeferredReply => !!d)
+      .sort((a, b) => (a.remindAt ?? "\uffff").localeCompare(b.remindAt ?? "\uffff"))[0];
+    const base = {
+      conversation,
+      accountAnalysisOff,
+      lastMessage: messageOf(key, last, state),
+      deferred,
+      replied: open.length === 0,
+      // 끝나지 않은 세션 안의 상대 장문만 (#142 대화 전체 기준에서 끝낸 세션을 뺌, #143)
+      hasTruncated: hasTruncatedIn(open.flatMap(i => i.rows), state),
+    };
+    const toSession = (info: SessionInfo, analysis: Analysis): ConversationSession => ({
+      id: info.id,
+      messages: info.rows.map(r => messageOf(key, r, state)),
+      lastMessageAt: iso(info.rows[info.rows.length - 1].messageTime),
+      analysis,
+      deferred: info.deferred,
+    });
     // 상대 계정의 분석을 끈 1:1은 분석하지 않음 (#88). 단톡은 그대로 (#79 #86 리뷰)
-    const analyzed = accountAnalysisOff ? [] : rows;
-    if (analyzed.length === 0) {
+    if (accountAnalysisOff) {
       return {
-        conversation,
-        accountAnalysisOff,
-        lastMessage: messageOf(key, last, state),
-        hasTruncated: hasTruncatedIn(rows, state),
-        analysis: notAnalyzed(key),
-        deferred: state.deferred[key],
-        replied: (state.replied[key] ?? 0) >= last.messageTime,
+        summary: { ...base, analysis: notAnalyzed(key) },
+        sessions: open.reverse().map(i => toSession(i, notAnalyzed(key))),
       };
     }
     // 말투가 바뀌어 다시 받아야 하는 결과도 요약은 그대로 보여 주고, 상세를 열면 다시 받음
     const fresh = await latestAiReply(key, last.messageTime, aiRequestOf(key, rows, linked, links).relation);
     const saved = fresh ?? (await latestAiReply(key, last.messageTime));
+    // 목록 분석은 끝나지 않은 세션의 메시지로만 (끝낸 세션 때문에 "답장 필요"가 남지 않게)
+    const newest = open[open.length - 1];
+    const summarySource = newest?.saved ?? saved;
     const analysis: Analysis = {
-      ...analyzeLocally(conversation.kind, analyzed, handledAt, saved?.summary, saved?.needsDecision),
+      ...analyzeLocally(
+        conversation.kind,
+        open.flatMap(i => i.rows),
+        handled,
+        summarySource?.summary,
+        summarySource?.needsDecision
+      ),
       conversationId: key,
     };
-    if (forDetail && !fresh && canAskAi(analyzed, analysis)) {
-      analysis.status = "pending";
-    }
-    return {
-      conversation,
-      accountAnalysisOff,
-      lastMessage: messageOf(key, last, state),
-      hasTruncated: hasTruncatedIn(rows, state),
-      analysis,
-      deferred: state.deferred[key],
-      replied: (state.replied[key] ?? 0) >= last.messageTime,
-    };
+    // 가장 최근 세션이 마지막 메시지까지 온 세션이고 지금 말투로 받은 결과가 없으면 분석 요청
+    const latestOpen = newest !== undefined && newest === infos[infos.length - 1];
+    // 보낼 내용은 대화방 전체로 판단 (새 세션이 안내 문구뿐이어도 #108처럼 최근 대화로 요약)
+    const pending = forDetail && latestOpen && !fresh && canAskAi(rows, analysis);
+    if (pending) analysis.status = "pending";
+    const sessions = open
+      .map(info => {
+        const own = info.saved;
+        const sessionAnalysis: Analysis = {
+          ...analyzeLocally(conversation.kind, info.rows, handled, own?.summary, own?.needsDecision),
+          conversationId: key,
+        };
+        if (pending && info === newest) sessionAnalysis.status = "pending";
+        return toSession(info, sessionAnalysis);
+      })
+      .reverse();
+    return { summary: { ...base, analysis }, sessions };
   };
 
-  /**
-   * 같은 친구의 다른 1:1 대화방 키 (#115: 메신저·계정이 다른 대화방).
-   * 단톡·친구와 연결 안 된 대화·상대 계정 분석을 끈 1:1이면 없음. 분석을 끈 대화방(D02)은 빼고 찾음
-   */
-  const siblingsOf = async (
+  const summarize = async (
     key: string,
-    linked: ReturnType<typeof linkOf>,
+    rows: StoredNotification[],
     state: StoredState,
     links: FriendLinks
-  ): Promise<string[]> => {
-    const { conversation } = linked;
-    if (conversation.kind !== "direct" || !conversation.personId || linked.accountAnalysisOff) {
-      return [];
-    }
-    return (await loadGroups())
-      .filter(([k, rows]) => {
-        if (k === key || state.analysisOff.includes(k)) return false;
-        const other = linkOf(k, rows, state, links);
-        return (
-          other.conversation.kind === "direct" &&
-          !other.accountAnalysisOff &&
-          other.conversation.personId === conversation.personId
-        );
-      })
-      .map(([k]) => k);
-  };
-
-  /** 답장함·확인함·미루기를 같이 적용할 대화방: 이 대화방 + 같은 친구의 다른 1:1 (#115, 팀 확정) */
-  const personKeysOf = async (key: string): Promise<string[]> => {
-    try {
-      const [rows, state, links] = await Promise.all([loadRows(key), readState(), friendLinks()]);
-      return [key, ...(await siblingsOf(key, linkOf(key, rows, state, links), state, links))];
-    } catch {
-      // 대화방을 못 읽어도(지워졌거나 친구 정보 실패) 이 대화방 상태는 그대로 바꿈
-      return [key];
-    }
-  };
+  ): Promise<ConversationSummary> => (await build(key, rows, state, links)).summary;
 
   const detailOf = async (
     key: string,
     rows: StoredNotification[],
     state: StoredState,
     links: FriendLinks
-  ): Promise<ConversationDetail> => ({
-    ...(await summarize(key, rows, state, links, true)),
-    messages: rows.map(r => messageOf(key, r, state)),
-    sourceMessageIds: await sourceIdsOf(key, rows),
-    // 메시지에서 찾은 일정은 services.calendar(findEventsInMessages, #80)가 맡음
-    events: [],
-  });
+  ): Promise<ConversationDetail> => {
+    const { summary, sessions } = await build(key, rows, state, links, true);
+    return {
+      ...summary,
+      messages: rows.map(r => messageOf(key, r, state)),
+      sourceMessageIds: await sourceIdsOf(key, rows),
+      // 메시지에서 찾은 일정은 services.calendar(findEventsInMessages, #80)가 맡음
+      events: [],
+      sessions,
+    };
+  };
 
   /**
    * 원문 확인하기 범위 (#120, sourceRowsOf): 가장 최근 요약(lastMessageTime이 있는 것)이 본 범위 + 그 뒤 새 메시지.
@@ -634,6 +768,19 @@ export const createDeviceConversationService = ({
         ? undefined
         : saved.find(r => r.lastMessageTime !== undefined && r.lastMessageTime < until)?.lastMessageTime;
     return sourceRowsOf(rows, until, since).map(r => String(r.id));
+  };
+
+  /** 남겨 둔 내 답장 중 쓸 것 (보관 기간 안, 메신저가 알림으로 다시 보내 준 것은 빼서 한 줄로) */
+  const sentRepliesOf = (state: StoredState, key: string, rows: StoredNotification[]) => {
+    const now = Date.now();
+    return (state.sentReplies[key] ?? []).filter(
+      r =>
+        now - r.time < SENT_KEEP_MS &&
+        !rows.some(
+          row =>
+            row.fromMe && row.text.trim() === r.text && Math.abs(row.messageTime - r.time) < SENT_ECHO_MS
+        )
+    );
   };
 
   // 같은 대화의 AI 요청이 동시에 여러 번 오면 한 번만 보냄
@@ -673,15 +820,30 @@ export const createDeviceConversationService = ({
     // 그 바로 앞 메시지 몇 개는 참고 메시지(context)로 보내 앞 대화 흐름 안에서 이해하게 함 (#116).
     // 처음 요약하거나 새 메시지에 보낼 내용이 없으면(안내 문구뿐 등) 예전처럼 최근 메시지만, 참고 없이
     // (inFlight에 등록하기 전에 await하면 동시 요청이 한 번으로 묶이지 않아서 요청 안에서 읽음)
+    // 끝낸 세션(#143)·대화방 전체 답장함·확인함까지는 이미 처리한 대화 → 새 세션만 요약하고 앞은 참고 메시지로
+    const handledBefore = [
+      ...(state.endedSessions[key] ?? []),
+      state.replied[key] ?? 0,
+      state.checked[key] ?? 0,
+    ].filter(t => t > 0 && t < last.messageTime);
     const request = (async () => {
-      const since = await summarizedUntil(key, last.messageTime);
+      const summarized = await summarizedUntil(key, last.messageTime);
+      const bounds = [...handledBefore, ...(summarized === undefined ? [] : [summarized])];
+      const since = bounds.length > 0 ? Math.max(...bounds) : undefined;
       const fresh = since === undefined ? [] : all.filter(m => (m.time ?? 0) > since).slice(-AI_MESSAGE_LIMIT);
       const start = fresh.length > 0 ? all.indexOf(fresh[0]) : -1;
-      const context = start > 0 ? all.slice(Math.max(0, start - AI_CONTEXT_LIMIT), start) : [];
+      const before = start > 0 ? all.slice(Math.max(0, start - AI_CONTEXT_LIMIT), start) : [];
+      const outgoing = fresh.length > 0 ? fresh : messages;
+      // 앱에서 보낸 내 답장(#143): 알림에 잡히지 않았어도 참고 메시지에 "나"로 넣음 (요약·답장 대상은 아님)
+      const windowStart = (before[0] ?? outgoing[0])?.time ?? 0;
+      const sent = sentRepliesOf(state, key, rows)
+        .filter(r => r.time >= windowStart && r.time <= last.messageTime)
+        .map<ConversationMessage>(r => ({ sender: "나", text: r.text, time: r.time, fromMe: true }));
+      const context = [...before, ...sent].sort((a, b) => (a.time ?? 0) - (b.time ?? 0));
       return requestAiReply(
         {
           conversationId: key,
-          messages: fresh.length > 0 ? fresh : messages,
+          messages: outgoing,
           ...(context.length > 0 && { context }),
           ...(group && { conversationType: "GROUP" as const }),
           // 말투는 보내는 메시지가 아니라 최근 대화 전체로 정함 (저장된 결과와 같은 말투인지 볼 때와 맞춤)
@@ -735,10 +897,12 @@ export const createDeviceConversationService = ({
       if (!rows.some(r => !r.isPlaceholder && !offSender(r))) continue;
       const last = rows[rows.length - 1];
       if (last.messageTime < since) continue;
-      // 마지막 메시지 뒤에 답장했거나 확인만 한 대화, 마지막이 내 메시지(#91 from_me)인 대화는 보내지 않음
-      // (새 메시지가 오면 다시 대상)
+      // 마지막 메시지 뒤에 답장했거나 확인만 한 대화, 마지막이 내 메시지(#91 from_me)인 대화,
+      // 마지막 세션을 끝낸 대화(#143)는 보내지 않음 (새 메시지가 오면 다시 대상)
       const handledAt = Math.max(state.replied[key] ?? 0, state.checked[key] ?? 0);
       if (handledAt >= last.messageTime || last.fromMe) continue;
+      const newest = (await sessionInfosOf(key, rows, state)).pop();
+      if (!newest || newest.ended) continue;
       if (await latestAiReply(key, last.messageTime, aiRequestOf(key, rows, linked, links).relation)) continue;
       const kind = toConversation(key, rows).kind;
       if (!canAskAi(rows, analyzeLocally(kind, rows, handledAt))) continue;
@@ -749,6 +913,92 @@ export const createDeviceConversationService = ({
 
   // 앱을 열 때와 백그라운드 작업이 겹쳐도 한 번만 돎
   let summarizing: Promise<AutoSummaryResult> | null = null;
+
+  /** 예전 대화방 단위 미루기(#143 전)를 그때까지의 세션 미루기로 옮김 (세션 하나만 바꿔도 나머지는 그대로 남게) */
+  const moveLegacyDeferred = (s: StoredState, key: string, open: SessionInfo[]) => {
+    const legacy = s.deferred[key];
+    if (!legacy) return;
+    const own = { ...s.sessionDeferred[key] };
+    open
+      .filter(i => i.lastIncoming <= Date.parse(legacy.createdAt) && !own[i.id])
+      .forEach(i => {
+        own[i.id] = { ...legacy, id: `d-${key}-${i.id}` };
+      });
+    if (Object.keys(own).length > 0) s.sessionDeferred[key] = own;
+    delete s.deferred[key];
+  };
+
+  /** 세션 하나의 미루기를 지움 (대화방에 남은 것이 없으면 칸도 지움) */
+  const dropSessionDeferred = (s: StoredState, key: string, sessionId: string) => {
+    const own = s.sessionDeferred[key];
+    if (!own) return;
+    delete own[sessionId];
+    if (Object.keys(own).length === 0) delete s.sessionDeferred[key];
+  };
+
+  /**
+   * 나중에 답하기 알림은 대화방마다 하나 (#91 ReminderStore는 대화 키로 예약): 끝나지 않은 세션 중 가장 이른 시각.
+   * 없으면 지움. 예약이 실패해도 상태 저장은 그대로
+   */
+  const syncReminder = async (key: string) => {
+    if (!reminders) return;
+    try {
+      const [rows, state] = await Promise.all([loadRows(key), readState()]);
+      const times = (await sessionInfosOf(key, rows, state))
+        .filter(i => !i.ended)
+        .map(i => i.deferred?.remindAt)
+        .filter((t): t is string => !!t)
+        .sort();
+      if (times.length > 0) await reminders.schedule(key, times[0]);
+      else await reminders.cancel(key);
+    } catch {
+      await cancelReminder(key);
+    }
+  };
+
+  /** 세션 끝내기 (#143): 답장함(replied)·이번에는 답장하지 않기(checked). sessionId가 없으면 지금까지 전부 */
+  const endSession = async (key: string, kind: "replied" | "checked", sessionId?: string) => {
+    if (!sessionId) {
+      const at = Date.now();
+      await updateState(s => {
+        s[kind][key] = at;
+        delete s.deferred[key];
+        delete s.sessionDeferred[key];
+      });
+      await cancelReminder(key);
+      return;
+    }
+    const [rows, state] = await Promise.all([loadRows(key), readState()]);
+    const open = (await sessionInfosOf(key, rows, state)).filter(i => !i.ended);
+    const target = open.find(i => i.id === sessionId);
+    // 이미 끝났거나(다른 화면에서 끝냄) 없는 세션
+    if (!target) return;
+    await updateState(s => {
+      moveLegacyDeferred(s, key, open);
+      const ended = (s.endedSessions[key] ?? []).filter(t => t !== target.lastIncoming);
+      s.endedSessions[key] = [...ended, target.lastIncoming].sort((a, b) => a - b).slice(-ENDED_LIMIT);
+      dropSessionDeferred(s, key, sessionId);
+    });
+    await syncReminder(key);
+  };
+
+  /**
+   * 세션의 답장 후보에 쓸 AI 결과 (#143)
+   * - 세션이 없거나 가장 최근(아직 요약 전·마지막 메시지까지) 세션: 지금처럼 받아 오거나 저장된 것 (aiReplyFor)
+   * - 앞 세션: 그 세션을 요약할 때 같이 받아 둔 결과 (다시 보내지 않음). 보관 기간이 지나 없으면 실패 안내
+   */
+  const sessionReplyOf = async (key: string, sessionId?: string): Promise<SavedAiReply> => {
+    if (!sessionId) return aiReplyFor(key);
+    const [rows, state] = await Promise.all([loadRows(key), readState()]);
+    const infos = await sessionInfosOf(key, rows, state);
+    const info = infos.find(i => i.id === sessionId);
+    if (!info || info === infos[infos.length - 1]) return aiReplyFor(key);
+    if (info.saved) return info.saved;
+    throw new ServiceError(
+      CONVERSATION_ERROR_CODE.analysisFailed,
+      "이 연락의 답장 후보를 찾지 못했어요"
+    );
+  };
 
   const service: ConversationService = {
     onChange: listener => {
@@ -795,17 +1045,7 @@ export const createDeviceConversationService = ({
 
     async get(key) {
       const [rows, state, links] = await Promise.all([loadRows(key), readState(), friendLinks()]);
-      const detail = await detailOf(key, rows, state, links);
-      // 같은 친구의 다른 1:1 대화방도 함께 (#115: D03이 계정마다 카드로 나눔)
-      const siblings = await siblingsOf(key, linkOf(key, rows, state, links), state, links);
-      if (siblings.length === 0) return detail;
-      const others = await Promise.all(
-        siblings.map(async k => detailOf(k, await loadRows(k), state, links))
-      );
-      const rooms = [detail, ...others].sort((a, b) =>
-        b.conversation.lastMessageAt.localeCompare(a.conversation.lastMessageAt)
-      );
-      return { ...detail, rooms };
+      return detailOf(key, rows, state, links);
     },
 
     async analyze(key) {
@@ -859,8 +1099,8 @@ export const createDeviceConversationService = ({
       return summarizing;
     },
 
-    async getReplyCandidates(key, { tone, stance }) {
-      const reply = await aiReplyFor(key);
+    async getReplyCandidates(key, { tone, stance, sessionId }) {
+      const reply = await sessionReplyOf(key, sessionId);
       const ordered = [tone, ...TONES.filter(t => t !== tone)];
       // 결정이 필요한 메시지면 9개 중 고른 입장의 3개, 아니면 입장 없는 3개
       const pool = reply.replies.filter(r =>
@@ -887,6 +1127,7 @@ export const createDeviceConversationService = ({
     },
 
     // D04: 알림에서 잘린 메시지 (최근 순). conversationId가 없으면 분석을 끈 방은 빠짐
+    // 끝나지 않은 세션(#143)의 메시지만 (D01·D03 안내와 같은 기준: 끝낸 세션의 장문은 다시 묻지 않음)
     async listTruncated(conversationId) {
       const [state, links] = await Promise.all([readState(), friendLinks()]);
       const resolved = new Set(state.resolvedTruncated);
@@ -897,14 +1138,19 @@ export const createDeviceConversationService = ({
             ([key, rows]) =>
               !state.analysisOff.includes(key) && !linkOf(key, rows, state, links).accountAnalysisOff
           );
-      return groups
-        .flatMap(([key, rows]) => {
+      const perRoom = await Promise.all(
+        groups.map(async ([key, rows]) => {
           const { conversation } = linkOf(key, rows, state, links);
-          return rows
+          const open = (await sessionInfosOf(key, rows, state)).filter(i => !i.ended);
+          return open
+            .flatMap(i => i.rows)
             .map(r => toMessage(key, r, resolved))
             .filter(m => m.truncated)
             .map(message => ({ conversation, message }));
         })
+      );
+      return perRoom
+        .flat()
         .sort((a, b) => b.message.receivedAt.localeCompare(a.message.receivedAt));
     },
 
@@ -971,68 +1217,69 @@ export const createDeviceConversationService = ({
       return saved.summary;
     },
 
-    // 답장함·확인함·미루기·미룬 것 취소는 같은 친구의 모든 1:1 대화방에 같이 적용 (#115, 팀 확정:
-    // 목록에서 한 줄로 보이는데 다른 방 때문에 "답장 필요"가 남지 않게)
-    async markChecked(key) {
-      const keys = await personKeysOf(key);
-      const at = Date.now();
-      await updateState(s => {
-        keys.forEach(k => {
-          s.checked[k] = at;
-          delete s.deferred[k];
-        });
-      });
-      await Promise.all(keys.map(cancelReminder));
-    },
+    // sessionId(#143)를 주면 그 세션만 끝냄. 없으면 지금까지 온 연락 전부 (단톡·답장 확인 팝업의 예전 기록 등)
+    markChecked: (key, sessionId) => endSession(key, "checked", sessionId),
+    markReplied: (key, sessionId) => endSession(key, "replied", sessionId),
 
-    async markReplied(key) {
-      const keys = await personKeysOf(key);
-      const at = Date.now();
-      await updateState(s => {
-        keys.forEach(k => {
-          s.replied[k] = at;
-          delete s.deferred[k];
-        });
-      });
-      await Promise.all(keys.map(cancelReminder));
-    },
-
-    async deferReply(key, remindAt) {
-      const rows = await loadRows(key);
-      const keys = await personKeysOf(key);
+    async deferReply(key, remindAt, sessionId) {
+      const [rows, state] = await Promise.all([loadRows(key), readState()]);
+      const open = (await sessionInfosOf(key, rows, state)).filter(i => !i.ended);
+      const target = (sessionId && open.find(i => i.id === sessionId)) || open[open.length - 1];
       const last = rows.filter(r => !r.isPlaceholder).pop() ?? rows[rows.length - 1];
-      const saved = await latestAiReply(key, rows[rows.length - 1].messageTime);
-      const itemOf = (k: string): DeferredReply => ({
-        id: `d-${k}`,
-        conversationId: k,
+      const item: DeferredReply = {
+        id: target ? `d-${key}-${target.id}` : `d-${key}`,
+        conversationId: key,
         remindAt,
-        topic: saved?.summary ?? last.text,
+        topic: target?.saved?.summary ?? (target?.rows.filter(r => !r.fromMe).pop() ?? last).text,
         createdAt: new Date().toISOString(),
-      });
+      };
       await updateState(s => {
-        keys.forEach(k => {
-          s.deferred[k] = itemOf(k);
-        });
+        moveLegacyDeferred(s, key, open);
+        if (target) {
+          s.sessionDeferred[key] = { ...s.sessionDeferred[key], [target.id]: item };
+        } else {
+          // 끝나지 않은 세션이 없으면(그사이 모두 끝남) 대화방 단위로만 남김
+          s.deferred[key] = item;
+        }
       });
-      // 알림은 미룬 대화방 하나로만 (같은 친구의 다른 대화방 예약은 지움 → 알림이 겹치지 않게)
-      // 날짜 없이 보관하면 예약하지 않고, 예전 예약이 있으면 지움
-      await Promise.all(keys.filter(k => k !== key).map(cancelReminder));
-      if (remindAt) {
-        await reminders?.schedule(key, remindAt).catch(() => {});
-      } else {
-        await cancelReminder(key);
-      }
-      return itemOf(key);
+      await syncReminder(key);
+      return item;
     },
 
-    async cancelDeferred(key) {
-      const keys = await personKeysOf(key);
+    async cancelDeferred(key, sessionId) {
+      const [rows, state] = await Promise.all([loadRows(key).catch(() => []), readState()]);
+      const open = rows.length > 0 ? (await sessionInfosOf(key, rows, state)).filter(i => !i.ended) : [];
       await updateState(s => {
-        keys.forEach(k => {
-          delete s.deferred[k];
-        });
+        moveLegacyDeferred(s, key, open);
+        if (sessionId) dropSessionDeferred(s, key, sessionId);
+        else delete s.sessionDeferred[key];
       });
-      await Promise.all(keys.map(cancelReminder));
+      await syncReminder(key);
+    },
+
+    async recordSentReply(key, text) {
+      const trimmed = text.trim();
+      if (!trimmed) return;
+      const now = Date.now();
+      await updateState(s => {
+        const kept = (s.sentReplies[key] ?? []).filter(r => now - r.time < SENT_KEEP_MS);
+        s.sentReplies[key] = [...kept, { text: trimmed, time: now }].slice(-SENT_LIMIT);
+      });
+    },
+
+    async forgetSentReply(key) {
+      await updateState(s => {
+        const list = s.sentReplies[key];
+        if (!list?.length) return;
+        s.sentReplies[key] = list.slice(0, -1);
+        if (s.sentReplies[key].length === 0) delete s.sentReplies[key];
+      });
+    },
+
+    async clearSentReplies() {
+      await updateState(s => {
+        s.sentReplies = {};
+      });
     },
 
     async getSmallAction() {

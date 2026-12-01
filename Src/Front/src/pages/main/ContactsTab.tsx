@@ -103,7 +103,7 @@ const ContactsTab = ({ title }: { title: string }) => {
   const laterCount = items.filter(i => i.deferred).length;
   const data = filterConversations(items, tab, relation);
   // 알림에 앞부분만 온 메시지 → 모든 대화의 긴 메시지 보완(D04)으로
-  // 대화의 모든 메시지 기준 (#142, D03과 같게. 예전에는 마지막 메시지만 봐서 앞쪽 잘린 메시지를 놓침)
+  // 끝나지 않은 세션 안의 상대 장문이면 (마지막 메시지가 아니어도, #142 대화 전체 기준 → #143 끝낸 세션은 뺌)
   const truncated = items.some(i => i.hasTruncated);
 
   const header = (
