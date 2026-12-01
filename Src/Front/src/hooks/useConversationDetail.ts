@@ -23,7 +23,7 @@ export const useConversationDetail = (conversationId: string) => {
     status: "loading",
   });
   const loadedOnce = useRef(false);
-  const analyzing = useRef(false);
+  const analyzing = useRef(new Set<string>());
   const focused = useRef(false);
   // 여러 번 겹쳐 불렀을 때 늦게 끝난 옛 결과가 새 결과를 덮지 않게
   const latestLoad = useRef(0);
@@ -73,26 +73,46 @@ export const useConversationDetail = (conversationId: string) => {
     load();
   }, [load]);
 
-  const pending =
-    state.status === "ready" && state.detail.analysis.status === "pending";
+  // 분석 중(pending)인 대화방: 이 대화방 + 같은 친구의 다른 1:1 대화방(#115, 계정마다 카드)
+  const pendingIds =
+    state.status === "ready"
+      ? (state.detail.rooms ?? [state.detail])
+          .filter(room => room.analysis.status === "pending")
+          .map(room => room.conversation.id)
+          .join("\n")
+      : "";
 
   useEffect(() => {
-    if (!pending || analyzing.current) return;
-    analyzing.current = true;
-    services.conversation
-      .analyze(conversationId)
-      .then(analysis =>
-        setState(prev =>
-          prev.status === "ready"
-            ? { status: "ready", detail: { ...prev.detail, analysis } }
-            : prev
+    if (!pendingIds) return;
+    pendingIds.split("\n").forEach(id => {
+      if (analyzing.current.has(id)) return;
+      analyzing.current.add(id);
+      services.conversation
+        .analyze(id)
+        .then(analysis =>
+          setState(prev => {
+            if (prev.status !== "ready") return prev;
+            const { detail } = prev;
+            return {
+              status: "ready",
+              detail: {
+                ...detail,
+                ...(detail.conversation.id === id ? { analysis } : {}),
+                ...(detail.rooms && {
+                  rooms: detail.rooms.map(room =>
+                    room.conversation.id === id ? { ...room, analysis } : room
+                  ),
+                }),
+              },
+            };
+          })
         )
-      )
-      .catch(() => {})
-      .finally(() => {
-        analyzing.current = false;
-      });
-  }, [pending, conversationId]);
+        .catch(() => {})
+        .finally(() => {
+          analyzing.current.delete(id);
+        });
+    });
+  }, [pendingIds]);
 
   return { state, retry, reload: load };
 };
