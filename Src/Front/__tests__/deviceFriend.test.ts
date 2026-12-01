@@ -622,3 +622,44 @@ describe("이름으로 온 문자 계정의 전화번호 (#158)", () => {
     expect(getContacts).not.toHaveBeenCalled();
   });
 });
+
+// #169 상대 메시지 없이 내 메시지만 있는 대화 (실기기: 인스타 바로가기 이름이 내 아이디라 내 아이디 이름의 대화로 보였음)
+describe("내 메시지만 있는 대화 (#169)", () => {
+  const mine = (over: Partial<StoredNotification>) =>
+    row({ fromMe: true, senderId: null, sender: "나", ...over });
+
+  test("친구가 아니면 연락 목록과 친구 NEW에 없음 (예전에 저장된 알림도)", async () => {
+    const { friends, conversation } = setup([
+      mine({ packageName: INSTA, appName: "Instagram", conversationId: "ig-self", conversationTitle: "test_user", text: "보냈어" }),
+      row({ conversationId: "room-1", sender: "민지", text: "안녕" }),
+    ]);
+    expect((await conversation.list()).map(i => i.conversation.title)).toEqual(["민지"]);
+    expect(await names(friends)).toEqual(["민지(NEW)"]);
+  });
+
+  test("상대 메시지가 하나라도 있으면 그대로", async () => {
+    const { conversation } = setup([
+      row({ conversationId: "room-1", sender: "민지", text: "안녕", messageTime: Date.now() - 20 * MIN }),
+      mine({ conversationId: "room-1", conversationTitle: "민지", text: "응", messageTime: Date.now() - 5 * MIN }),
+    ]);
+    expect((await conversation.list()).map(i => i.conversation.title)).toEqual(["민지"]);
+  });
+
+  test("등록된 친구의 대화는 내 메시지만 있어도 남김 (먼저 보내고 답을 기다리는 경우)", async () => {
+    const { friends, conversation } = setup([
+      mine({ conversationId: "room-9", conversationTitle: "김민지", text: "잘 지내?" }),
+    ]);
+    await friends.importContacts([{ id: "c1", name: "김민지", phone: "010-1234-5678" }]);
+    expect((await conversation.list()).map(i => i.conversation.title)).toEqual(["김민지"]);
+  });
+
+  test("친구가 아닌 NEW와 이름이 같아도 내 메시지만 있으면 뺌", async () => {
+    const rows = [row({ conversationId: "room-1", sender: "민지", text: "안녕", messageTime: Date.now() - 30 * MIN })];
+    const { conversation } = setup(rows);
+    await conversation.list();
+    rows.push(mine({ conversationId: "room-2", conversationTitle: "민지", text: "다른 방", messageTime: Date.now() - 5 * MIN }));
+    expect((await conversation.list()).map(i => i.conversation.id)).toEqual([
+      expect.stringContaining("room-1"),
+    ]);
+  });
+});
