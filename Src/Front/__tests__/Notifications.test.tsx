@@ -72,6 +72,7 @@ const summary = (
     highlightedMessageIds: [],
   },
   replied,
+  hasTruncated: false,
   deferred:
     remindAt === undefined
       ? undefined
