@@ -83,12 +83,18 @@ const messengerDialogTitle = (kind: ReplySendKind) =>
   `${SEND_WORD[kind]} 답장을 지금 보내볼까요?`;
 
 // 요약 카드 본문: AI 요약 → 분석 중 안내 → 마지막 메시지
-const summaryOf = ({ analysis, lastMessage }: Detail) =>
-  analysis.status === "done" && analysis.summary
+// 요약 카드 본문. 카드가 본 범위(#120)의 마지막 메시지를 D04에서 보완했으면 그 요약을 먼저 (#142:
+// 붙여 넣은 요약은 대화방 AI 결과에 넣지 않아서, 1:1에서 보완한 마지막 메시지가 카드에 바로 보이게)
+export const summaryOf = (room: Detail) => {
+  const { analysis, lastMessage } = room;
+  const pasted = sourceMessagesOf(room).at(-1)?.pastedSummary;
+  if (pasted) return pasted;
+  return analysis.status === "done" && analysis.summary
     ? analysis.summary
     : analysis.status === "pending"
     ? "정리하는 중이에요…"
     : lastMessage.text;
+};
 
 // D03 메시지 카드의 계정 이름 (Figma Frame 68): 그 대화방에서 상대가 보낸 마지막 메시지의 계정
 const accountLabelFor = ({ conversation, messages, lastMessage }: Detail) => {

@@ -11,7 +11,6 @@ import SeedProgress from "@components/contact/SeedProgress";
 import SummaryBlock from "@components/contact/SummaryBlock";
 import TabScreen from "@components/main/TabScreen";
 import Notice from "@components/onboarding/Notice";
-import { APP_LABEL } from "@constants/contact";
 import { useAuthNavigation } from "@hooks/useAuthNavigation";
 import { useLoad } from "@hooks/useLoad";
 import { services, type TruncatedItem } from "@services";
@@ -121,7 +120,6 @@ const Flow = ({ items, startAtFirst }: FlowProps) => {
   };
 
   const empty = !text.trim();
-  const appName = item ? APP_LABEL[item.conversation.app] : "";
 
   return (
     <ScrollView
@@ -199,7 +197,21 @@ const Flow = ({ items, startAtFirst }: FlowProps) => {
                 />
               </Block>
 
+              {/* Figma D04 (2) 붙여넣기 전: 입력칸 아래 [메신저 열어서 복사하기]·[붙여넣기](노란 큰 버튼) → [확인 완료](연한 버튼) (#142) */}
               <Actions $top={10}>
+                <Button
+                  fullWidth
+                  typo="labelButtonCompact"
+                  disabled={working}
+                  onPress={() =>
+                    // 가능하면 그 대화방을 바로 열어 전체 메시지를 복사하기 쉽게 (#69 #72)
+                    services.messenger
+                      .openApp(item.conversation.app, item.conversation.id)
+                      .catch(() => {})
+                  }
+                >
+                  메신저 열어서 복사하기
+                </Button>
                 <Button
                   fullWidth
                   typo="labelButtonCompact"
@@ -222,20 +234,6 @@ const Flow = ({ items, startAtFirst }: FlowProps) => {
                   {working ? "정리하는 중…" : "확인 완료"}
                 </Button>
               </Actions>
-              {/* Figma와 다르게 간 부분(팀 확정): 그 대화방을 바로 여는 기능(#72)이라 작은 텍스트 버튼으로 남김 */}
-              <Block $top={4}>
-                <Button
-                  variant="text"
-                  onPress={() =>
-                    // 가능하면 그 대화방을 바로 열어 전체 메시지를 복사하기 쉽게 (#69)
-                    services.messenger
-                      .openApp(item.conversation.app, item.conversation.id)
-                      .catch(() => {})
-                  }
-                >
-                  {`${appName} 열어서 복사하기`}
-                </Button>
-              </Block>
             </>
           )}
         </>
