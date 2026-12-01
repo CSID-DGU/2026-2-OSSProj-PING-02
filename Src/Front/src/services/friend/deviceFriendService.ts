@@ -91,16 +91,49 @@ export const formatPhone = (digits: string) => {
 };
 
 const SMS_TEL_PREFIX = "SMS:tel:";
+const SMS_NAME_PREFIX = "SMS:name:";
+
+/**
+ * 기기 연락처 이름 → 번호 (#158). 이름이 같은 연락처가 둘 이상이거나 번호가 없으면 넣지 않음
+ * (어느 사람인지 모르는 번호를 보여 주지 않게)
+ */
+export const contactPhonesByName = (contacts: Contact[]) => {
+  const phones = new Map<string, string | null>();
+  for (const { name, phone } of contacts) {
+    const key = name.trim();
+    const digits = normalizePhone(phone ?? "");
+    if (!key) continue;
+    phones.set(key, phones.has(key) || !digits ? null : digits);
+  }
+  const result = new Map<string, string>();
+  phones.forEach((digits, name) => {
+    if (digits) result.set(name, digits);
+  });
+  return result;
+};
 
 /**
  * 친구의 전화번호 (#133): 연락처에서 온 번호(person.phone)가 없으면 문자 계정 id("SMS:tel:010…")의 번호.
  * 문자 알림으로 생긴 NEW·문자 계정을 합치거나 연결한 친구도 번호가 보이게 (저장된 값은 그대로 둠)
+ * #158: 연락처에 저장된 사람은 문자 알림에 번호(tel:) 대신 이름만 와서 계정 id가 "SMS:name:김민지"
+ *   → 기기 연락처에서 그 이름(문자 앱이 보여 준 연락처 이름)이 한 명뿐이면 그 번호
  */
-export const phoneOf = (person: Person, accounts: Account[]) => {
+export const phoneOf = (
+  person: Person,
+  accounts: Account[],
+  contactPhones: ReadonlyMap<string, string> = new Map()
+) => {
   if (person.phone) return person.phone;
   const sms = accounts.find(a => a.id.startsWith(SMS_TEL_PREFIX));
   const digits = sms?.id.slice(SMS_TEL_PREFIX.length);
-  return digits ? formatPhone(digits) : undefined;
+  if (digits) return formatPhone(digits);
+  for (const account of accounts) {
+    if (!account.id.startsWith(SMS_NAME_PREFIX)) continue;
+    const name = account.id.slice(SMS_NAME_PREFIX.length).trim();
+    const byName = contactPhones.get(name) ?? contactPhones.get(account.senderName.trim());
+    if (byName) return formatPhone(byName);
+  }
+  return undefined;
 };
 
 // 알림 메시지의 보낸 사람 id → 계정 id (문자 전화번호는 같은 모양으로 맞춤)
@@ -171,13 +204,43 @@ export interface DeviceFriendDeps {
   conversation: Pick<ConversationService, "list" | "get">;
   // 알림 보관 기간 (NotificationStore.getRetentionDays). 없으면 30일
   getRetentionDays?: () => Promise<number>;
+  // 기기 연락처 (services.contacts.getAll, #158 이름으로 온 문자 계정의 번호 찾기).
+  // 권한이 없거나 못 읽으면 번호 없이. 없으면 찾지 않음
+  getContacts?: () => Promise<Contact[]>;
 }
+
+// 연락처를 다시 읽는 간격 (목록을 열 때마다 연락처 전체를 읽지 않게)
+const CONTACTS_CACHE_MS = 60_000;
 
 export const createDeviceFriendService = ({
   storage,
   conversation,
   getRetentionDays = async () => DEFAULT_RETENTION_DAYS,
+  getContacts,
 }: DeviceFriendDeps): FriendService => {
+  // 이름으로 온 문자 계정(#158)이 있고 번호를 모를 때만 연락처를 읽음. 기기 안에서만 씀(저장·전송 안 함)
+  let contactCache: { at: number; phones: Promise<Map<string, string>> } | null = null;
+  const contactPhonesFor = (store: FriendStore): Promise<Map<string, string>> => {
+    const needed =
+      getContacts &&
+      store.accounts.some(a => {
+        if (!a.id.startsWith(SMS_NAME_PREFIX)) return false;
+        const person = store.persons.find(p => p.id === a.personId);
+        return !!person && !person.phone && !accountsOf(store, person.id).some(b => b.id.startsWith(SMS_TEL_PREFIX));
+      });
+    if (!needed) return Promise.resolve(new Map());
+    const now = Date.now();
+    if (!contactCache || now - contactCache.at > CONTACTS_CACHE_MS) {
+      contactCache = {
+        at: now,
+        phones: getContacts()
+          .then(contactPhonesByName)
+          .catch(() => new Map<string, string>()),
+      };
+    }
+    return contactCache.phones;
+  };
+
   const read = async (): Promise<FriendStore> => {
     const raw = await storage.getItem(STORE_KEY);
     if (!raw) return emptyStore();
@@ -295,7 +358,8 @@ export const createDeviceFriendService = ({
   const summarize = (
     store: FriendStore,
     person: Person,
-    activity: Map<string, Activity>
+    activity: Map<string, Activity>,
+    contactPhones: ReadonlyMap<string, string> = new Map()
   ): FriendSummary => {
     const mine = accountsOf(store, person.id);
     const acts = mine
@@ -306,7 +370,7 @@ export const createDeviceFriendService = ({
       ...acts.map(a => a.at),
       ...mine.map(a => store.contacted[a.id]).filter((d): d is string => !!d),
     ].sort();
-    const phone = phoneOf(person, mine);
+    const phone = phoneOf(person, mine, contactPhones);
     return {
       // 전화번호는 연락처 번호가 없으면 문자 계정 번호로 (#133, 목록·상세·D03·D06이 같은 값을 봄)
       person: { ...person, ...(phone ? { phone } : {}) },
@@ -366,8 +430,9 @@ export const createDeviceFriendService = ({
     async list() {
       const activity = await sync();
       const store = await read();
+      const contactPhones = await contactPhonesFor(store);
       return store.persons
-        .map(p => summarize(store, p, activity))
+        .map(p => summarize(store, p, activity, contactPhones))
         .sort((a, b) => (b.lastContactAt ?? "").localeCompare(a.lastContactAt ?? ""));
     },
 
@@ -381,7 +446,7 @@ export const createDeviceFriendService = ({
       const activity = await sync();
       const store = await read();
       const person = findPerson(store, personId);
-      const summary = summarize(store, person, activity);
+      const summary = summarize(store, person, activity, await contactPhonesFor(store));
       const ids = new Set(summary.accounts.map(a => a.id));
       const latest = [...activity.values()]
         .filter(a => ids.has(a.accountId))
