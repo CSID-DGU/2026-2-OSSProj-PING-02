@@ -64,6 +64,10 @@ export interface ConversationService {
   // 세션(#143): sessionId를 주면 그 세션만 끝냄(D03 카드), 없으면 지금까지 온 연락 전부
   // 답장 없이 확인만 (단톡·정보, D03 "이번에는 답장하지 않기")
   markChecked(conversationId: string, sessionId?: string): Promise<void>;
+  // #170 연락 목록에서 치우기: 원문·세션·미루기는 그대로 두고 목록(홈·알림 센터 포함)에서만 뺌.
+  // 그 대화방에 새 메시지가 오면 다시 나타남. undoDismiss는 치우기 전으로 (되돌리기)
+  dismiss(conversationId: string): Promise<void>;
+  undoDismiss(conversationId: string): Promise<void>;
   markReplied(conversationId: string, sessionId?: string): Promise<void>;
   // sessionId가 없으면 가장 최근 세션을 미룸. 다시 알림은 대화방마다 하나(가장 이른 시각)
   deferReply(

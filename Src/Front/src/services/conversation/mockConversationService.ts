@@ -50,6 +50,8 @@ export const createMockConversationService = ({
   const replied = new Set<string>();
   // mock은 대화방마다 세션 하나 (#143). 답장함·확인함이면 끝남
   const ended = new Set<string>();
+  // #170 목록에서 치운 대화 → 치울 때 마지막 메시지 시각 (그 뒤 메시지가 오면 다시 보임)
+  const dismissed = new Map<string, string>();
   const sent = new Map<string, string[]>();
   let analysisOff = new Set<string>();
   // 친구와 연결되지 않은 대화의 관계 (D03 관계 탭, 대화방 단위)
@@ -125,6 +127,10 @@ export const createMockConversationService = ({
               !linkOf(s.conversation.id, links).accountAnalysisOff)
         )
         .map(s => summarize(s.conversation.id, links))
+        .filter(item => {
+          const at = dismissed.get(item.conversation.id);
+          return at === undefined || item.conversation.lastMessageAt > at;
+        })
         .sort((a, b) =>
           b.conversation.lastMessageAt.localeCompare(
             a.conversation.lastMessageAt
@@ -252,6 +258,17 @@ export const createMockConversationService = ({
         pastedSummaries.set(m.id, summary);
       });
       return summary;
+    },
+
+    async dismiss(id) {
+      await delay(100);
+      const seed = seeds.find(x => x.conversation.id === id);
+      dismissed.set(id, seed?.conversation.lastMessageAt ?? "");
+    },
+
+    async undoDismiss(id) {
+      await delay(100);
+      dismissed.delete(id);
     },
 
     async markChecked(id) {

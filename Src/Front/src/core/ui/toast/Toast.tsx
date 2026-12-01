@@ -19,13 +19,20 @@ import { CheckIcon, ErrorCircleIcon } from "../icon";
 // "error": 저장 실패 등 (Figma 08 설정 H03·H04·H06 실패 토스트) 연한 빨강 배경 + 빨간 원 + 진한 글씨 13/20
 export type ToastIcon = "success" | "error" | "none";
 
+// #170 오른쪽 글자 버튼 (예: 목록에서 치운 뒤 "되돌리기"). 시안 없음 → 진한 토스트 위 brandSeed 글자
+export interface ToastAction {
+  label: string;
+  onPress: () => void;
+}
+
 export interface ToastProps {
   message: string;
   icon?: ToastIcon;
+  action?: ToastAction;
 }
 
 // 화면 어디에든 직접 놓을 수 있는 토스트 모양 (보통은 useToast().show 사용)
-export const Toast = ({ message, icon = "success" }: ToastProps) => {
+export const Toast = ({ message, icon = "success", action }: ToastProps) => {
   const error = icon === "error";
   return (
     <Box
@@ -46,6 +53,16 @@ export const Toast = ({ message, icon = "success" }: ToastProps) => {
       <Message $error={error} numberOfLines={2}>
         {message}
       </Message>
+      {action && (
+        <ActionButton
+          onPress={action.onPress}
+          accessibilityRole="button"
+          accessibilityLabel={action.label}
+          hitSlop={ACTION_HIT_SLOP}
+        >
+          <ActionText $error={error}>{action.label}</ActionText>
+        </ActionButton>
+      )}
     </Box>
   );
 };
@@ -55,6 +72,8 @@ export interface ShowToastOptions {
   duration?: number; // ms, 기본 2500
   // 화면 아래(안전 영역 위)에서 띄울 거리. 기본은 하단 탭바 위
   bottom?: number;
+  // 오른쪽 글자 버튼 (#170). 누르면 토스트를 닫고 onPress
+  action?: ToastAction;
 }
 
 interface ToastContextValue {
@@ -73,6 +92,7 @@ interface Current {
   message: string;
   icon: ToastIcon;
   bottom: number;
+  action?: ToastAction;
 }
 
 // 앱 최상단에 한 번 두면 어느 화면에서나 useToast()로 띄움
@@ -106,6 +126,7 @@ export const ToastProvider = ({ children }: { children: ReactNode }) => {
         message,
         icon: options.icon ?? "success",
         bottom: options.bottom ?? TOAST_DEFAULT_BOTTOM,
+        ...(options.action ? { action: options.action } : {}),
       });
       opacity.setValue(0);
       Animated.timing(opacity, {
@@ -114,7 +135,9 @@ export const ToastProvider = ({ children }: { children: ReactNode }) => {
         useNativeDriver: true,
       }).start();
       // 스크린리더 사용자에게도 바로 읽어 줌
-      AccessibilityInfo.announceForAccessibility(message);
+      AccessibilityInfo.announceForAccessibility(
+        options.action ? `${message}. ${options.action.label} 버튼이 있어요` : message
+      );
       timer.current = setTimeout(hide, options.duration ?? DEFAULT_DURATION);
     },
     [hide, opacity]
@@ -130,13 +153,28 @@ export const ToastProvider = ({ children }: { children: ReactNode }) => {
       {current && (
         <Overlay
           key={current.id}
-          pointerEvents="none"
+          // 버튼이 있을 때만 토스트를 누를 수 있게 (빈 곳은 그대로 아래 화면이 받음)
+          pointerEvents={current.action ? "box-none" : "none"}
           style={[
             StyleSheet.absoluteFill,
             { paddingBottom: insets.bottom + current.bottom, opacity },
           ]}
         >
-          <Toast message={current.message} icon={current.icon} />
+          <Toast
+            message={current.message}
+            icon={current.icon}
+            {...(current.action
+              ? {
+                  action: {
+                    label: current.action.label,
+                    onPress: () => {
+                      hide();
+                      current.action?.onPress();
+                    },
+                  },
+                }
+              : {})}
+          />
         </Overlay>
       )}
     </ToastContext.Provider>
@@ -184,6 +222,19 @@ const IconCircle = styled.View`
 const ErrorIconSlot = styled.View`
   width: 20px;
   height: 20px;
+`;
+
+const ACTION_HIT_SLOP = { top: 12, bottom: 12, left: 8, right: 8 };
+
+const ActionButton = styled.Pressable`
+  margin-left: auto;
+  min-height: 28px;
+  justify-content: center;
+`;
+
+const ActionText = styled.Text<{ $error: boolean }>`
+  ${({ theme }) => theme.fonts.labelButton};
+  color: ${({ theme, $error }) => ($error ? theme.colors.textPrimary : theme.colors.brandSeed)};
 `;
 
 const Message = styled.Text<{ $error: boolean }>`

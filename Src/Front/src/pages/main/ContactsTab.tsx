@@ -1,10 +1,12 @@
 import { useEffect, useState } from "react";
+import { useToast } from "@core/ui/toast";
 import { ActivityIndicator, FlatList } from "react-native";
 import { useRoute, type RouteProp } from "@react-navigation/native";
 import { useTheme } from "styled-components/native";
 import { Button } from "@core/ui/button";
 import ContactListControls from "@components/contact/ContactListControls";
 import ConversationRow from "@components/contact/ConversationRow";
+import SwipeToDismissRow from "@components/contact/SwipeToDismissRow";
 import LongMessageNotice from "@components/contact/LongMessageNotice";
 import NotificationAccessNotice, {
   isNotificationAccessOff,
@@ -25,6 +27,7 @@ import { useHomeHelp } from "@hooks/useHomeHelp";
 import { usePermissionStep } from "@hooks/usePermissionStep";
 import { NOTIFICATION_ACCESS_COPY } from "@constants/onboarding";
 import type { AppParamList } from "@routes/types";
+import { services, type ConversationSummary } from "@services";
 import * as s from "./ContactsTab_styled";
 
 // 05 연락 D01 연락 목록 (Figma "05 연락 최종")
@@ -51,7 +54,10 @@ const EMPTY_TEXT: Record<ContactTab, { title: string; body: string }> = {
 const ContactsTab = ({ title }: { title: string }) => {
   const theme = useTheme();
   const navigation = useAuthNavigation();
-  const { state, retry } = useConversations();
+  const { state, retry, reload } = useConversations();
+  const toast = useToast();
+  // #170 왼쪽으로 민(또는 길게 누른) 줄 하나만 열림
+  const [openId, setOpenId] = useState<string | null>(null);
   const { mode } = useHomeHelp();
   // 알림 접근이 꺼져 있으면 새 연락이 모이지 않음 → 빈 상태 대신 권한 안내 (#119)
   // 설정에서 돌아오면(앱이 앞으로 오면) 다시 확인
@@ -71,6 +77,32 @@ const ContactsTab = ({ title }: { title: string }) => {
 
   // 단톡은 09-C로, 1:1은 08 연락 상세로
   const open = useOpenConversation();
+
+  // #170 목록에서 치우기: 원문은 그대로, 새 메시지가 오면 다시 보임. 5초 동안 되돌리기
+  // TODO(Figma 문구 확인): 토스트 문구·버튼 시안 없음
+  const dismiss = async (item: ConversationSummary) => {
+    const id = item.conversation.id;
+    setOpenId(null);
+    try {
+      await services.conversation.dismiss(id);
+    } catch {
+      toast.show("목록에서 치우지 못했어요. 다시 시도해 주세요", { icon: "error" });
+      return;
+    }
+    await reload();
+    toast.show("목록에서 치웠어요", {
+      duration: 5000,
+      action: {
+        label: "되돌리기",
+        onPress: () => {
+          services.conversation
+            .undoDismiss(id)
+            .then(reload)
+            .catch(() => toast.show("되돌리지 못했어요. 다시 시도해 주세요", { icon: "error" }));
+        },
+      },
+    });
+  };
 
   if (state.status === "loading") {
     return (
@@ -155,17 +187,34 @@ const ContactsTab = ({ title }: { title: string }) => {
         ListHeaderComponent={header}
         ListEmptyComponent={empty}
         contentContainerStyle={s.listContent}
+        // 목록을 움직이면 열린 줄은 닫음
+        onScrollBeginDrag={() => setOpenId(null)}
         renderItem={({ item }) => (
-          <ConversationRow
-            item={item}
-            onPress={() => open(item.conversation)}
-            // 미뤄둔 답장 탭: 시간 자리에 "3일 뒤 다시 보기"
-            meta={
-              tab === "later" && item.deferred
-                ? formatRemind(item.deferred.remindAt)
-                : undefined
-            }
-          />
+          <SwipeToDismissRow
+            open={openId === item.conversation.id}
+            onOpenChange={next => setOpenId(next ? item.conversation.id : null)}
+            onDismiss={() => dismiss(item)}
+          >
+            {row => (
+              <ConversationRow
+                item={item}
+                onPress={() => {
+                  if (row.consumePress()) return;
+                  setOpenId(null);
+                  open(item.conversation);
+                }}
+                onLongPress={row.onLongPress}
+                accessibilityActions={row.accessibilityActions}
+                onAccessibilityAction={row.onAccessibilityAction}
+                // 미뤄둔 답장 탭: 시간 자리에 "3일 뒤 다시 보기"
+                meta={
+                  tab === "later" && item.deferred
+                    ? formatRemind(item.deferred.remindAt)
+                    : undefined
+                }
+              />
+            )}
+          </SwipeToDismissRow>
         )}
       />
     </TabScreen>
