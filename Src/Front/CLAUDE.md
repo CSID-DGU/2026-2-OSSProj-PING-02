@@ -208,6 +208,7 @@
   - **앱 알림 권한(`POST_NOTIFICATIONS`) 합침 (#88·#91, 팀 결정 "다시 묻기")**: manifest는 한 줄. 온보딩 06-1과 나중에 답하기(`ReminderService`)가 모두 `services.permission`(`devicePermissionService`)으로 물음 → "다시 묻지 않음"(blocked)을 한 곳에서 기억. 처음 미룰 때 `denied`(온보딩에서 거절 포함)면 한 번 더 팝업, `blocked`·`granted`면 묻지 않음, Android 12 이하는 granted. 상수 `POST_NOTIFICATIONS`는 `devicePermissionService.ts`에만
 - 머지됨: **07 캘린더** `feat/#80-calendar` (PR #92, worktree `C:\dev\ping-calendar`, 시안 `docs/figma/calendar`). F01 월 화면·F02 일정 상세(수정·삭제)·F03 새 일정 추가·인원 설정 시트, 홈 다가오는 일정, **05 연락 D03 관련 일정 탭**(`ConversationSchedule`: 새 일정 발견 카드 → 채운 새 일정 추가 시트/무시, 다가오는·지난(연도별) 일정 + 연결된 친구 생일, 카드는 탭 안 일정 상세, "+ 일정 추가"는 그 사람을 인원으로·인원은 한 줄 요약) 완료. 남은 것: 머지
   - 데이터(팀 확정): 백엔드에 일정 API가 없어 `services.calendar`가 사용자별 암호화 저장소(`userStorage`)에 저장. 친구 생일은 `services.friends`의 생일로 만든 읽기 전용 일정(연도가 없어 "생일"만, #79가 실제 데이터가 되면 따라감). 새 일정 발견은 `findEventsInMessages`(기기 안 규칙, `TODO(AI 일정)`: AI 응답에 일정이 생기면 이 함수만 교체)
+  - 인원은 친구 id (#140, 인원 설정 시트 = 친구 탭과 같은 친구·NEW 목록, 같은 친구의 여러 대화방 D03에서 같은 일정이 보임). 예전 일정의 대화방 id 인원도 관련 일정으로 인정(데이터 이전 없음)
   - 점 색 토큰 `eventOccasion` #295CB8 · `eventBirthday` #E2425C · `eventOther` = brandSprout (팀 확정). 직접 추가한 일정 종류는 제목 낱말로(`eventKindOf`)
   - core 변경(PR에 적기): `Calendar` size="month"·marks, 아이콘 `PlusIcon` (`AvatarDefaultIcon`·`SearchIcon`·`CloseIcon`은 #86에 같은 정의가 들어가 main 것을 씀), 색 토큰 3개
   - #77 머지 뒤 맞춘 것: F01 앱바 구분선 없음·흰 바탕, F02 앱바 가운데 제목, F02 "답장 보내기" → `ConversationDetail` `startReply`로 답장하기 바로 시작, 인원 설정 "!"(`isMustCare`)

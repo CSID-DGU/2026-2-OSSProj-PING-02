@@ -53,6 +53,8 @@ interface FriendStore {
   contacted: Record<string, string>;
   // 지운 NEW 계정 → 지운 시각. 그 뒤에 새 메시지가 오면 다시 NEW로
   removedAccounts: Record<string, string>;
+  // 합쳐서 없어진 친구 id → 합쳐진 친구 id (#140, 예전 id로 저장된 일정 인원을 따라감)
+  mergedInto: Record<string, string>;
   nextId: number;
 }
 
@@ -65,6 +67,7 @@ const emptyStore = (): FriendStore => ({
   sameNameDismissed: [],
   contacted: {},
   removedAccounts: {},
+  mergedInto: {},
   nextId: 1,
 });
 
@@ -218,6 +221,7 @@ export const createDeviceFriendService = ({
   // from의 계정을 모두 to로 옮기고 from은 지움 (메모는 이어 붙이고, 생일·전화번호는 to에 없을 때만)
   const absorb = (store: FriendStore, fromId: string, toId: string) => {
     const from = findPerson(store, fromId);
+    store.mergedInto[fromId] = toId;
     store.accounts = store.accounts.map(a =>
       a.personId === fromId ? { ...a, personId: toId } : a
     );
@@ -605,6 +609,7 @@ export const createDeviceFriendService = ({
         persons: store.persons.map(p => ({ ...p })),
         accounts: store.accounts.map(({ id, personId }) => ({ id, personId })),
         analysisOff: [...store.analysisOff],
+        mergedInto: { ...store.mergedInto },
       };
     },
   };

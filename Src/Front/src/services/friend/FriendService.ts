@@ -74,7 +74,23 @@ export interface FriendLinks {
   accounts: Pick<Account, "id" | "personId">[];
   // 06 E03에서 연락 분석을 끈 계정 id
   analysisOff: string[];
+  // 합쳐서 없어진 친구 id → 합쳐진 친구 id (#140: 예전 id로 저장된 일정 인원을 따라가기 위함)
+  mergedInto?: Record<string, string>;
 }
+
+// 합쳐진 기록을 따라 지금 친구 id로 (여러 번 합쳤으면 끝까지, 고리는 막음)
+export const resolvePersonId = (
+  id: string,
+  mergedInto: Record<string, string> = {}
+) => {
+  let current = id;
+  const seen = new Set<string>();
+  while (mergedInto[current] && !seen.has(current)) {
+    seen.add(current);
+    current = mergedInto[current];
+  }
+  return current;
+};
 
 export interface FriendService {
   // 05 연락에서 쓰는 친구 정보 (관계·별/하트·분석 끈 계정)

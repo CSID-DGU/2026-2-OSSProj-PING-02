@@ -184,6 +184,8 @@ describe("실제 친구 서비스", () => {
     const [minji] = await again.list();
     expect(minji.person).toMatchObject({ displayName: "민지", isFriend: true, relation: "friend", memo: "대학교 친구" });
     expect(minji.accounts.map(a => a.app).sort()).toEqual(["INSTAGRAM", "KAKAOTALK"]);
+    // 합쳐서 없어진 친구 id는 합쳐진 친구로 기록됨 (#140, 예전 id로 저장된 일정 인원을 따라감)
+    expect((await again.getLinks()).mergedInto).toEqual({ [insta.person.id]: kakao.person.id });
   });
 
   test("연락 상세의 personId가 그 보낸 사람의 친구 (단톡은 없음)", async () => {
