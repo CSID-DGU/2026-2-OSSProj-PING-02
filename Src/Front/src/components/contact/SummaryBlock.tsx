@@ -1,7 +1,13 @@
 import { Fragment, useState } from "react";
 import styled, { useTheme } from "styled-components/native";
 import { ChevronDownIcon } from "@core/ui/icon";
-import { accountLabelOf, APP_ICON, APP_LABEL, formatRelative } from "@constants/contact";
+import {
+  accountLabelOf,
+  APP_ICON,
+  APP_LABEL,
+  formatRelative,
+  PASTED_SUMMARY_LABEL,
+} from "@constants/contact";
 import type { Message, MessengerApp } from "@services";
 
 // 05 연락 D03 "요약" / D05 "전체 대화"·"나를 언급한 내용"·"답장 필요" 구역 (시안 ÷2)
@@ -110,6 +116,15 @@ const SummaryBlock = ({
                     <BubbleText>{m.truncated ? `${m.text}…` : m.text}</BubbleText>
                   </Bubble>
                 </BubbleRow>
+                {/* D04에서 보완한 잘린 메시지: 말풍선 바로 아래 한 줄 (#142, 시안 없음 → 이름 줄과 같은 캡션 토큰) */}
+                {m.pastedSummary && (
+                  <PastedSummary
+                    numberOfLines={1}
+                    accessibilityLabel={`${PASTED_SUMMARY_LABEL}. ${m.pastedSummary}`}
+                  >
+                    {`${PASTED_SUMMARY_LABEL} · ${m.pastedSummary}`}
+                  </PastedSummary>
+                )}
               </Fragment>
             );
           })}
@@ -208,6 +223,13 @@ const Tail = styled.View`
 `;
 
 // 단톡 보낸 사람 이름 (D05 원문 시안 12/1, #107): Caption/Regular 12/17 · text/primary
+// 보완한 내용 한 줄: 말풍선 꼬리 폭만큼 들여 말풍선과 같은 줄에서 시작, 보조 글자색
+const PastedSummary = styled.Text`
+  padding-left: ${TAIL_WIDTH}px;
+  ${({ theme }) => theme.fonts.captionRegular};
+  color: ${({ theme }) => theme.colors.textSecondary};
+`;
+
 const SenderName = styled.Text`
   padding-left: ${TAIL_WIDTH}px;
   ${({ theme }) => theme.fonts.captionRegular};
