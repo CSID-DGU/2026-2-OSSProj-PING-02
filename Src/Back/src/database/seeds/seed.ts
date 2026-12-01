@@ -42,7 +42,7 @@ async function seed(): Promise<void> {
         type: TermsType.AI_TRANSFER,
         version: '1.0.0',
         required: true,
-        title: '외부 AI 서버 전송 및 국외 이전 동의 (초안)',
+        title: '외부 AI 서버 전송 및 국외 이전 동의',
         url: 'https://github.com/CSID-DGU/2026-2-OSSProj-PING-02/blob/main/Doc/terms/ai-transfer.md',
         effectiveAt: new Date('2026-12-01T00:00:00Z'),
       },
