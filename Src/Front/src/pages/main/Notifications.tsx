@@ -16,11 +16,16 @@ import { services, type AppNotification } from "@services";
 //   새 연락·미뤄둔 답장 → 그 연락 상세(단톡도 같은 상세, #77 D05), 새 친구 → 친구 탭의 NEW 탭(#79)
 // - 화면에 올 때마다 다시 읽음 (연락 상세에서 답장·미루기를 하고 돌아오면 반영)
 // 앱바: 시안 Appbar_back대로 ← + 가운데 제목 (알림 센터 안에서는 🔔를 숨김)
+// 알림 센터 바뀜 알림 (services를 테스트에서 바꿔 끼워도 반영되게 부를 때마다 꺼냄)
+const subscribeNotifications = (listener: () => void) =>
+  services.notifications.onChange(listener);
+
 const Notifications = () => {
   const theme = useTheme();
   const navigation = useAuthNavigation();
   const load = useCallback(() => services.notifications.list(), []);
-  const { state, retry } = useFocusLoad(load);
+  // 보는 동안 새 연락이 쌓이거나 읽음이 바뀌면 다시 읽음 (#136)
+  const { state, retry } = useFocusLoad(load, { subscribe: subscribeNotifications });
   // 누른 알림은 다시 불러오기 전에도 바로 읽음 모양으로
   const [readNow, setReadNow] = useState<Set<string>>(() => new Set());
 
