@@ -212,3 +212,7 @@ export const formatRemind = (iso: string | null, now = new Date()) => {
   if (diff === 1) return "내일 다시 보기";
   return `${diff}일 뒤 다시 보기`;
 };
+
+// D03·D05 원문 확인하기: D04에서 보완한 잘린 메시지 말풍선 아래 한 줄 (#142)
+// TODO(Figma 문구 확인): 시안 없음. 앞에 붙이는 짧은 표시
+export const PASTED_SUMMARY_LABEL = "보완한 내용";

@@ -65,10 +65,14 @@ export const createMockConversationService = ({
 
   // 붙여넣기로 보완한 메시지는 더 이상 잘린 메시지가 아님
   const resolved = new Set<string>();
+  // 붙여 넣은 내용의 요약은 그 메시지에만 (#142, 대화방 요약은 그대로)
+  const pastedSummaries = new Map<string, string>();
   const messagesOf = (id: string): Message[] =>
-    find(id).messages.map(m =>
-      m.truncated && resolved.has(m.id) ? { ...m, truncated: false } : m
-    );
+    find(id).messages.map(m => {
+      const pastedSummary = pastedSummaries.get(m.id);
+      const next = m.truncated && resolved.has(m.id) ? { ...m, truncated: false } : m;
+      return pastedSummary ? { ...next, pastedSummary } : next;
+    });
 
   // 친구 정보로 관계·별/하트를 채움 (연결된 1:1은 person, 아니면 대화방 단위 관계)
   const linkOf = (id: string, links: FriendLinks) => {
@@ -88,6 +92,7 @@ export const createMockConversationService = ({
       conversation: link.conversation,
       accountAnalysisOff: link.accountAnalysisOff,
       lastMessage: messages[messages.length - 1],
+      hasTruncated: messages.some(m => m.truncated),
       analysis: analyses.get(id)!,
       deferred: deferred.get(id),
       replied: replied.has(id),
@@ -213,12 +218,20 @@ export const createMockConversationService = ({
       // TODO(네이티브): 기기 안 모델로 가린 뒤 요약. mock은 앞부분만 잘라 보여 줌
       const head = trimmed.length > 60 ? `${trimmed.slice(0, 60)}…` : trimmed;
       const summary = `붙여 넣은 내용을 정리했어요: ${head}`;
-      // 정리한 내용을 분석 결과로 남겨 09 답장 후보에서도 보이게 함 (원문은 저장하지 않음)
-      const current = analyses.get(id);
-      if (current) analyses.set(id, { ...current, status: "done", summary });
-      messagesOf(id)
-        .filter(m => m.truncated && (!messageId || m.id === messageId))
-        .forEach(m => resolved.add(m.id));
+      // 그 메시지에만 남김 (#142, 대화방 요약은 바꾸지 않음). 보완할 메시지가 없으면 오류
+      const targets = messagesOf(id).filter(
+        m => m.truncated && (!messageId || m.id === messageId)
+      );
+      if (targets.length === 0) {
+        throw new ServiceError(
+          CONVERSATION_ERROR_CODE.analysisFailed,
+          "보완할 잘린 메시지를 찾지 못했어요"
+        );
+      }
+      targets.forEach(m => {
+        resolved.add(m.id);
+        pastedSummaries.set(m.id, summary);
+      });
       return summary;
     },
 
