@@ -13,7 +13,7 @@ import com.malssiat.notification.data.NotificationEntity
  * - 메신저(카카오톡, 인스타그램 DM, 문자 등)는 대부분 MessagingStyle을 써서
  *   알림 하나에 최근 메시지 목록이 함께 들어 있다. 이 경우 메시지마다 한 행으로 나눈다.
  * - MessagingStyle이 아닌 알림은 제목·본문을 한 행으로 저장한다.
- * - 대화가 아닌 알림(인스타 좋아요, 인증·비밀번호 재설정 문자, 광고 문자)은 저장하지 않는다.
+ * - 대화가 아닌 알림(인스타 좋아요, 인증·비밀번호 재설정 문자, "(광고)"로 시작하는 문자·카카오톡 메시지)은 저장하지 않는다.
  *
  * 실제 기기(갤럭시, 2026-11)에서 확인한 형식. 원본은 노션 "말씨앗 알림 케이스별 원본 데이터".
  *
@@ -86,8 +86,11 @@ object NotificationParser {
         RegexOption.IGNORE_CASE,
     )
 
-    /** 광고 문자는 법적으로 "(광고)" 표시를 붙여야 한다 */
-    private val AD_SMS = Regex("^\\s*(\\[Web발신\\]\\s*)?\\(광고\\)")
+    /**
+     * 광고 메시지는 법적으로 "(광고)" 표시를 붙여야 한다 (문자, 카카오톡 채널 메시지 모두).
+     * 본문 맨 앞(앞 공백·"[Web발신]" 허용)일 때만 광고로 본다. 중간에 있으면 친구가 인용한 것일 수 있어 저장한다.
+     */
+    private val AD_MESSAGE = Regex("^\\s*(\\[Web발신\\]\\s*)?\\(광고\\)")
 
     /**
      * @param conversationLabel 알림에 연결된 대화 바로가기의 이름 (Android 11+, 없으면 null).
@@ -114,7 +117,7 @@ object NotificationParser {
         } else {
             listOfNotNull(parsePlain(sbn, appName, notification, label))
         }
-        return items.filterNot { isUnwantedSms(sbn.packageName, it.text) }
+        return items.filterNot { isUnwanted(sbn.packageName, it.text) }
     }
 
     /** 앱별로 "대화" 알림인지. 인스타는 좋아요·댓글·팔로우 알림이 같은 앱에서 오므로 DM만 남긴다 */
@@ -131,11 +134,19 @@ object NotificationParser {
             pushCategory?.startsWith("direct_v2") == true
     }
 
-    /** 문자 중 저장하지 않을 것: 인증·비밀번호 재설정 문자, (광고) 문자 */
-    private fun isUnwantedSms(packageName: String, text: String): Boolean {
-        if (packageName !in SMS_PACKAGES) return false
-        return SECURITY_SMS.containsMatchIn(text) || AD_SMS.containsMatchIn(text)
+    /**
+     * 저장하지 않을 메시지 (앱별 규칙, 멘션 표시를 뗀 본문 기준).
+     * - 문자: 인증·비밀번호 재설정 문자, "(광고)"로 시작하는 문자
+     * - 카카오톡: "(광고)"로 시작하는 메시지 (인증 문구 규칙은 일반 대화를 지울 수 있어 쓰지 않음)
+     * - 그 밖의 앱: 없음
+     */
+    private fun isUnwanted(packageName: String, text: String): Boolean = when (packageName) {
+        in SMS_PACKAGES -> SECURITY_SMS.containsMatchIn(text) || isAd(text)
+        KAKAO -> isAd(text)
+        else -> false
     }
+
+    private fun isAd(text: String): Boolean = AD_MESSAGE.containsMatchIn(text)
 
     private fun parseMessagingStyle(
         sbn: StatusBarNotification,
