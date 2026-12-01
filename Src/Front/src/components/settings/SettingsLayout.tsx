@@ -38,14 +38,18 @@ const SettingsLayout = ({
         onBack={hideBack ? undefined : onBack ?? (() => navigation.goBack())}
         right={<NotificationBell />}
       />
-      {/* handled: 키보드가 열린 채 버튼(팝업·시트 포함, 이 아래에 그려짐)을 누르면 첫 탭이 키보드 닫기로 먹히지 않게 */}
-      <ScrollView
-        contentContainerStyle={[styles.content, { gap }]}
-        keyboardShouldPersistTaps="handled"
-      >
-        {children}
-      </ScrollView>
-      {footer && <Footer>{footer}</Footer>}
+      {/* 키보드: edge-to-edge라 adjustResize만으로는 안 밀려서 AuthLayout처럼 padding으로 (#132)
+          내용과 아래 고정 버튼이 키보드 위로 올라감. 탭바가 숨으면서 높이가 바뀌어도 다시 계산함 */}
+      <KeyboardAvoiding behavior="padding">
+        {/* handled: 키보드가 열린 채 버튼(팝업·시트 포함, 이 아래에 그려짐)을 누르면 첫 탭이 키보드 닫기로 먹히지 않게 */}
+        <ScrollView
+          contentContainerStyle={[styles.content, { gap }]}
+          keyboardShouldPersistTaps="handled"
+        >
+          {children}
+        </ScrollView>
+        {footer && <Footer>{footer}</Footer>}
+      </KeyboardAvoiding>
     </Screen>
   );
 };
@@ -54,6 +58,10 @@ const Screen = styled.View<{ $top: number }>`
   flex: 1;
   padding-top: ${({ $top }) => $top}px;
   background-color: ${({ theme }) => theme.colors.surfaceDefault};
+`;
+
+const KeyboardAvoiding = styled.KeyboardAvoidingView`
+  flex: 1;
 `;
 
 const Footer = styled.View`
