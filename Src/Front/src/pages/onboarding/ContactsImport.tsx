@@ -1,3 +1,4 @@
+import { useRoute } from "@react-navigation/native";
 import { Button } from "@core/ui/button";
 import AuthLayout from "@components/auth/AuthLayout";
 import AuthIntro from "@components/auth/AuthIntro";
@@ -17,20 +18,29 @@ const LABEL = "연락처";
 // 07 / 연락처 가져오기 (READ_CONTACTS 시스템 팝업)
 // 허용하면 09 친구 선택, 건너뛰면 09·10 없이 11 AI 메모리로
 // Figma에 없는 상태(거절·설정 복귀·오류)만 부드러운 안내 상자
+// 설정 H03 연락처 불러오기(#125, 라우트 SettingsContactsImport)에서도 씀:
+//   허용하면 설정 탭 안의 09(SettingsContactsSelect)로, 건너뛰기는 설정으로 돌아감
 const ContactsImport = () => {
   const { navigation, goNext } = useOnboardingStep("ContactsImport");
+  const fromSettings = useRoute().name === "SettingsContactsImport";
   const state = usePermissionStep("contacts", LABEL);
+
+  const next = () =>
+    fromSettings
+      ? navigation.replace("SettingsContactsSelect")
+      : goNext();
 
   const handlePrimary = async () => {
     if (state.granted) {
-      goNext();
+      next();
       return;
     }
     const result = await state.request();
-    if (result === "granted") goNext();
+    if (result === "granted") next();
   };
 
-  const handleSkip = () => navigation.navigate("AiMemory");
+  const handleSkip = () =>
+    fromSettings ? navigation.goBack() : navigation.navigate("AiMemory");
 
   return (
     <AuthLayout

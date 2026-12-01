@@ -181,6 +181,16 @@ export const REPLY_GUIDE_COPY = {
   saveFailed: "저장하지 못했어요. 다시 시도해주세요.",
 } as const;
 
+// H03 연락처 불러오기 (#125): 온보딩 07~09 화면을 다시 씀. 토스트는 다른 화면의 저장 문구를 그대로
+export const CONTACTS_IMPORT_COPY = {
+  // TODO(Figma 문구 확인): 설정에서는 새 연락처를 미리 고르지 않아 온보딩 09 설명("전체 선택이 기본값이에요")을 못 씀
+  description:
+    "이미 친구인 연락처는 선택돼 있어요. 새로 추가할\n연락처를 골라 주세요",
+  // D02 분석 대화방 저장과 같은 문구
+  saved: "저장했어요",
+  saveFailed: "저장하지 못했어요. 다시 시도해주세요.",
+} as const;
+
 // H04 확인할 메신저 앱 (Figma 518:16861 첫 화면, 526:19126 저장 성공, 526:18996 저장 실패)
 export const LINKED_APPS_COPY = {
   title: "확인할 메신저 앱",

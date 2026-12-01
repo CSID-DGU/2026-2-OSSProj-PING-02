@@ -17,6 +17,8 @@ import NotificationSettings from "@pages/settings/NotificationSettings";
 import HelpLevel from "@pages/home/HelpLevel";
 import HelpMode from "@pages/home/HelpMode";
 import CalendarEventDetail from "@pages/calendar/CalendarEventDetail";
+import ContactsImport from "@pages/onboarding/ContactsImport";
+import ContactsSelect from "@pages/onboarding/ContactsSelect";
 import type { TabStackParamList } from "./types";
 
 // 탭 하나 = 스택 하나: 그 탭 첫 화면 + 공통 상세 화면
@@ -52,6 +54,9 @@ export const createTabStack = (
         name="SettingsNotifications"
         component={NotificationSettings}
       />
+      {/* H03 연락처 불러오기 (#125): 온보딩 07·08·09 화면을 설정 흐름으로 */}
+      <Stack.Screen name="SettingsContactsImport" component={ContactsImport} />
+      <Stack.Screen name="SettingsContactsSelect" component={ContactsSelect} />
 
       {/* Home (04 홈 오늘의 도움 수준) */}
       <Stack.Screen name="HomeHelpLevel" component={HelpLevel} />
