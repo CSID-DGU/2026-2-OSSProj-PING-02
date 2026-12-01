@@ -102,3 +102,16 @@ export const formatBirthday = (mmdd: string) => {
   const [month, day] = mmdd.split("-").map(Number);
   return `${month}월 ${day}일`;
 };
+
+// 06 친구 E03 기본 정보 · 05 연락 D06 친구 설정 (#139 시안: 전화번호·생일·저장 버튼·친구에서 삭제하기)
+export const FRIEND_INFO_COPY = {
+  save: "기본 정보 저장하기",
+  remove: "친구에서 삭제하기",
+  // 다른 화면의 저장 성공·실패와 같은 문구
+  saved: "저장했어요",
+  saveFailed: "저장하지 못했어요. 다시 시도해 주세요",
+  // TODO(Figma 문구 확인): 아래는 시안에 없는 문구
+  phonePlaceholder: "전화번호를 입력해주세요",
+  birthIncomplete: "생일은 월과 일을 함께 골라 주세요",
+  removeTitle: "친구에서 삭제할까요?",
+} as const;
