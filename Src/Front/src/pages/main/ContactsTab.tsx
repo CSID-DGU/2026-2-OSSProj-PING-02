@@ -70,6 +70,9 @@ const ContactsTab = ({ title }: { title: string }) => {
   const [tab, setTab] = useState<ContactTab>(params?.tab ?? "all");
   const [relation, setRelation] = useState<RelationFilter>("all");
 
+  // 탭을 바꾸면 열린 줄은 닫음 (#170)
+  useEffect(() => setOpenId(null), [tab]);
+
   // 홈 C03~C05 줄에서 올 때 그 탭으로 (#145). 같은 탭을 다시 골라도 반영되게 params가 새로 올 때마다
   useEffect(() => {
     if (params?.tab) setTab(params.tab);
@@ -78,25 +81,26 @@ const ContactsTab = ({ title }: { title: string }) => {
   // 단톡은 09-C로, 1:1은 08 연락 상세로
   const open = useOpenConversation();
 
-  // #170 목록에서 치우기: 원문은 그대로, 새 메시지가 오면 다시 보임. 5초 동안 되돌리기
-  // TODO(Figma 문구 확인): 토스트 문구·버튼 시안 없음
-  const dismiss = async (item: ConversationSummary) => {
+  // #170 미뤄둔 답장 탭에서만: 쓰레기통 → 미룬 상태를 풀어 이 탭에서 뺌 (최근 연락에는 그대로, 원문·세션도 그대로)
+  // 5초 안에 되돌리기 → 같은 시각으로 다시 미룸. 시안 없음 TODO(Figma 문구 확인)
+  const clearDeferred = async (item: ConversationSummary) => {
     const id = item.conversation.id;
+    const remindAt = item.deferred?.remindAt ?? null;
     setOpenId(null);
     try {
-      await services.conversation.dismiss(id);
+      await services.conversation.cancelDeferred(id);
     } catch {
-      toast.show("목록에서 치우지 못했어요. 다시 시도해 주세요", { icon: "error" });
+      toast.show("미뤄둔 답장에서 빼지 못했어요. 다시 시도해 주세요", { icon: "error" });
       return;
     }
     await reload();
-    toast.show("목록에서 치웠어요", {
+    toast.show("미뤄둔 답장에서 뺐어요", {
       duration: 5000,
       action: {
         label: "되돌리기",
         onPress: () => {
           services.conversation
-            .undoDismiss(id)
+            .deferReply(id, remindAt)
             .then(reload)
             .catch(() => toast.show("되돌리지 못했어요. 다시 시도해 주세요", { icon: "error" }));
         },
@@ -189,33 +193,39 @@ const ContactsTab = ({ title }: { title: string }) => {
         contentContainerStyle={s.listContent}
         // 목록을 움직이면 열린 줄은 닫음
         onScrollBeginDrag={() => setOpenId(null)}
-        renderItem={({ item }) => (
-          <SwipeToDismissRow
-            open={openId === item.conversation.id}
-            onOpenChange={next => setOpenId(next ? item.conversation.id : null)}
-            onDismiss={() => dismiss(item)}
-          >
-            {row => (
-              <ConversationRow
-                item={item}
-                onPress={() => {
-                  if (row.consumePress()) return;
-                  setOpenId(null);
-                  open(item.conversation);
-                }}
-                onLongPress={row.onLongPress}
-                accessibilityActions={row.accessibilityActions}
-                onAccessibilityAction={row.onAccessibilityAction}
-                // 미뤄둔 답장 탭: 시간 자리에 "3일 뒤 다시 보기"
-                meta={
-                  tab === "later" && item.deferred
-                    ? formatRemind(item.deferred.remindAt)
-                    : undefined
-                }
-              />
-            )}
-          </SwipeToDismissRow>
-        )}
+        renderItem={({ item }) => {
+          // 미뤄둔 답장 탭: 시간 자리에 "3일 뒤 다시 보기"
+          const meta =
+            tab === "later" && item.deferred ? formatRemind(item.deferred.remindAt) : undefined;
+          // 최근 연락(전체·꼭 챙길 연락) 줄에는 스와이프 없음 (#170)
+          if (tab !== "later" || !item.deferred) {
+            return (
+              <ConversationRow item={item} onPress={() => open(item.conversation)} meta={meta} />
+            );
+          }
+          return (
+            <SwipeToDismissRow
+              open={openId === item.conversation.id}
+              onOpenChange={next => setOpenId(next ? item.conversation.id : null)}
+              onDismiss={() => clearDeferred(item)}
+            >
+              {row => (
+                <ConversationRow
+                  item={item}
+                  onPress={() => {
+                    if (row.consumePress()) return;
+                    setOpenId(null);
+                    open(item.conversation);
+                  }}
+                  onLongPress={row.onLongPress}
+                  accessibilityActions={row.accessibilityActions}
+                  onAccessibilityAction={row.onAccessibilityAction}
+                  meta={meta}
+                />
+              )}
+            </SwipeToDismissRow>
+          );
+        }}
       />
     </TabScreen>
   );

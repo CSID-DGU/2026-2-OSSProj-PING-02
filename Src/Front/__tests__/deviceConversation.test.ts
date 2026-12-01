@@ -1034,30 +1034,36 @@ describe("D04 붙여넣기 (#142)", () => {
   });
 });
 
-// #170 연락 목록에서 치우기: 원문은 그대로, 새 메시지가 오면 다시 보임
-describe("목록에서 치우기 (#170)", () => {
-  test("치우면 목록에서 빠지고 원문은 남음, 되돌리면 다시 보임", async () => {
-    const rows = [
-      row({ conversationId: "room-1", sender: "민지", text: "안녕", messageTime: 1_000 }),
-      row({ conversationId: "room-2", conversationTitle: "하늘", sender: "하늘", text: "잘 지내?", messageTime: 2_000 }),
-    ];
+// #170 D04 "붙여넣기 안 하고 넘기기": "!"·D04에서 빠지고 연락 목록·원문은 그대로
+describe("잘린 메시지 넘기기 (#170)", () => {
+  const long = "가".repeat(500);
+
+  test("넘기면 \"!\"·D04 목록에서 빠지고, 연락 목록·원문은 그대로, 되돌리면 다시 보임", async () => {
+    const rows = [row({ conversationId: "room-1", sender: "민지", text: long, messageTime: 1_000 })];
     const service = setup(rows);
     const key = toConversationKey(KAKAO, "room-1");
-    await service.dismiss(key);
-    expect((await service.list()).map(i => i.conversation.title)).toEqual(["하늘"]);
-    // 원문은 지우지 않음 (상세로 들어가면 그대로)
-    expect((await service.get(key)).messages.map(m => m.text)).toEqual(["안녕"]);
+    const [item] = await service.listTruncated();
+    await service.skipTruncated(key, item.message.id);
 
-    await service.undoDismiss(key);
-    expect((await service.list()).map(i => i.conversation.title)).toEqual(["하늘", "민지"]);
+    expect(await service.listTruncated()).toEqual([]);
+    const [summary] = await service.list();
+    expect(summary.conversation.title).toBe("민지");
+    expect(summary.hasTruncated).toBe(false);
+    expect((await service.get(key)).messages[0].text).toBe(long);
+
+    await service.undoSkipTruncated(key, item.message.id);
+    expect(await service.listTruncated()).toHaveLength(1);
+    expect((await service.list())[0].hasTruncated).toBe(true);
   });
 
-  test("치운 뒤 같은 대화방에 새 메시지가 오면 다시 나타남", async () => {
-    const rows = [row({ conversationId: "room-1", sender: "민지", text: "안녕", messageTime: 1_000 })];
+  test("넘긴 뒤 새로 잘린 메시지가 오면 다시 \"!\"", async () => {
+    const rows = [row({ conversationId: "room-1", sender: "민지", text: long, messageTime: 1_000 })];
     const service = setup(rows);
-    await service.dismiss(toConversationKey(KAKAO, "room-1"));
-    expect(await service.list()).toEqual([]);
-    rows.push(row({ conversationId: "room-1", sender: "민지", text: "자니?", messageTime: 5_000 }));
-    expect((await service.list()).map(i => i.lastMessage.text)).toEqual(["자니?"]);
+    const key = toConversationKey(KAKAO, "room-1");
+    const [item] = await service.listTruncated();
+    await service.skipTruncated(key, item.message.id);
+    rows.push(row({ conversationId: "room-1", sender: "민지", text: long, messageTime: 5_000 }));
+    expect((await service.list())[0].hasTruncated).toBe(true);
+    expect(await service.listTruncated()).toHaveLength(1);
   });
 });
