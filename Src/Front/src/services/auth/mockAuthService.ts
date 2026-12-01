@@ -35,7 +35,7 @@ export const MOCK_DEMO_ACCOUNT = {
   gender: "MALE" as const,
 };
 
-// 백엔드 시드와 같은 3건 (AI_TRANSFER는 초안·선택 동의)
+// 백엔드 시드와 같은 3건 (AI_TRANSFER도 #149부터 필수 동의)
 const MOCK_TERMS: Terms[] = [
   {
     id: "terms-service",
@@ -57,7 +57,8 @@ const MOCK_TERMS: Terms[] = [
     id: "terms-ai-transfer",
     type: "AI_TRANSFER",
     version: "1.0.0",
-    required: false,
+    // #149 팀 결정: 필수 동의 (백엔드 seed와 같게)
+    required: true,
     title: "외부 AI 서버 전송·국외 이전 동의",
     url: TERMS_URLS.AI_TRANSFER,
   },
