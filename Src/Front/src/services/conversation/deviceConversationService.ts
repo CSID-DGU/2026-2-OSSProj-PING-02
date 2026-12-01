@@ -180,6 +180,28 @@ export const isTruncatedInNotification = (row: StoredNotification) =>
   row.contentType === "text" &&
   (row.text.length >= KAKAO_TRUNCATED_MIN_LENGTH || row.text.endsWith("…"));
 
+/**
+ * "원문 확인하기"에 보여 줄 메시지 (#120): 요약 카드가 본 범위 + 그 요약 뒤에 새로 온 메시지.
+ * AI에 보낸 범위(#108 aiReplyFor)와 같게 잡음
+ * - until: 가장 최근 요약이 본 마지막 메시지 시각(SavedAiReply.lastMessageTime), since: 그 앞 요약의 것
+ * - 본 범위: since 뒤 ~ until. 앞 요약이 없거나(처음 요약) 그 범위에 글 메시지가 없으면 until까지의 최근 AI_MESSAGE_LIMIT개
+ * - until 뒤 메시지(아직 요약 안 된 새 메시지)는 모두 뒤에 이어 붙임 (다음 요약이 볼 메시지)
+ * - 요약 기준이 없으면(아직 요약 전·#108 전에 저장한 결과뿐) 최근 AI_MESSAGE_LIMIT개
+ * 안내 문구·내 메시지·분석을 끈 친구 메시지도 그 범위 안이면 원문에 그대로 보임 (AI에는 빠져도 원문은 그대로)
+ */
+export const sourceRowsOf = (
+  rows: StoredNotification[],
+  until?: number,
+  since?: number
+): StoredNotification[] => {
+  if (until === undefined) return rows.slice(-AI_MESSAGE_LIMIT);
+  const upTo = rows.filter(r => r.messageTime <= until);
+  const after = rows.filter(r => r.messageTime > until);
+  const window = since === undefined ? [] : upTo.filter(r => r.messageTime > since);
+  const seen = window.some(r => !r.isPlaceholder) ? window : upTo.slice(-AI_MESSAGE_LIMIT);
+  return [...seen, ...after];
+};
+
 // 화면에서 쓰는 대화방 id: "패키지::대화방ID" (대화방 ID는 앱마다 겹칠 수 있어 앱을 붙임)
 const SEPARATOR = "::";
 export const toConversationKey = (packageName: string, conversationId: string) =>
@@ -544,9 +566,24 @@ export const createDeviceConversationService = ({
   ): Promise<ConversationDetail> => ({
     ...(await summarize(key, rows, state, links, true)),
     messages: rows.map(r => toMessage(key, r, new Set(state.resolvedTruncated))),
+    sourceMessageIds: await sourceIdsOf(key, rows),
     // 메시지에서 찾은 일정은 services.calendar(findEventsInMessages, #80)가 맡음
     events: [],
   });
+
+  /**
+   * 원문 확인하기 범위 (#120, sourceRowsOf): 가장 최근 요약(lastMessageTime이 있는 것)이 본 범위 + 그 뒤 새 메시지.
+   * 앞 요약은 #108 summarizedUntil과 같게 "가장 최근 요약보다 앞을 본 결과" (말투만 바꿔 다시 받은 결과는 같은 범위)
+   */
+  const sourceIdsOf = async (key: string, rows: StoredNotification[]) => {
+    const saved = await aiReplies.listByConversation(key);
+    const until = saved.find(r => r.lastMessageTime !== undefined)?.lastMessageTime;
+    const since =
+      until === undefined
+        ? undefined
+        : saved.find(r => r.lastMessageTime !== undefined && r.lastMessageTime < until)?.lastMessageTime;
+    return sourceRowsOf(rows, until, since).map(r => String(r.id));
+  };
 
   // 같은 대화의 AI 요청이 동시에 여러 번 오면 한 번만 보냄
   // (09-A 입장 선택 화면은 수락·보류·거절 후보를 동시에 요청함)

@@ -282,6 +282,7 @@ export * from "./contacts/ContactsService";
 export * from "./conversation/types";
 export * from "./conversation/ConversationService";
 export * from "./conversation/linkedRooms";
+export * from "./conversation/sourceMessages";
 export * from "./conversation/autoSummary";
 export * from "./collection/CollectionService";
 export * from "./rawMessages/RawMessageService";
