@@ -87,7 +87,7 @@ const Detail = ({ initial }: { initial: CalendarEvent }) => {
       // TODO(Figma 문구 확인): 시안에 없는 저장 완료 토스트
       toast.show("일정을 저장했어요");
     } catch {
-      toast.show("일정을 저장하지 못했어요. 다시 시도해 주세요", { icon: "none" });
+      toast.show("일정을 저장하지 못했어요. 다시 시도해 주세요", { icon: "error" });
     } finally {
       setBusy(false);
     }
@@ -103,7 +103,7 @@ const Detail = ({ initial }: { initial: CalendarEvent }) => {
       navigation.goBack();
     } catch {
       setBusy(false);
-      toast.show("일정을 지우지 못했어요. 다시 시도해 주세요", { icon: "none" });
+      toast.show("일정을 지우지 못했어요. 다시 시도해 주세요", { icon: "error" });
     }
   };
 

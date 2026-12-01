@@ -326,7 +326,7 @@ const EventDetail = ({
       onChanged();
     } catch {
       toast.show("일정을 저장하지 못했어요. 다시 시도해 주세요", {
-        icon: "none",
+        icon: "error",
       });
     } finally {
       setBusy(false);
@@ -344,7 +344,7 @@ const EventDetail = ({
     } catch {
       setBusy(false);
       toast.show("일정을 지우지 못했어요. 다시 시도해 주세요", {
-        icon: "none",
+        icon: "error",
       });
     }
   };

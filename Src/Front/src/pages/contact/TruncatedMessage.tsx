@@ -91,7 +91,7 @@ const Flow = ({ items, startAtFirst }: FlowProps) => {
       setText(clip.slice(0, MAX_LENGTH));
       toast.show("붙여넣기 성공!");
     } catch {
-      toast.show("붙여넣지 못했어요. 다시 시도해 주세요", { icon: "none" });
+      toast.show("붙여넣지 못했어요. 다시 시도해 주세요", { icon: "error" });
     }
   };
 
@@ -106,7 +106,7 @@ const Flow = ({ items, startAtFirst }: FlowProps) => {
       );
     } catch {
       setWorking(false);
-      toast.show("정리하지 못했어요. 다시 시도해 주세요", { icon: "none" });
+      toast.show("정리하지 못했어요. 다시 시도해 주세요", { icon: "error" });
       return;
     }
     setWorking(false);

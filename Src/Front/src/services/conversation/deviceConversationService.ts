@@ -660,7 +660,7 @@ export const createDeviceConversationService = ({
       const detail: ConversationDetail = {
         ...(await summarize(key, rows, state, links, true)),
         messages: rows.map(r => toMessage(key, r, new Set(state.resolvedTruncated))),
-        // TODO(캘린더): 메시지에서 일정 뽑기
+        // 메시지에서 찾은 일정은 services.calendar(findEventsInMessages, #80)가 맡음
         events: [],
       };
       return detail;
@@ -874,7 +874,7 @@ export const createDeviceConversationService = ({
       };
     },
 
-    // TODO(캘린더): 메시지에서 일정 뽑기 (get()의 events와 같이). 지금은 없음
+    // 메시지에서 찾은 일정은 services.calendar가 맡음 (#80). 부르는 곳 없음
     async listEvents() {
       return [];
     },

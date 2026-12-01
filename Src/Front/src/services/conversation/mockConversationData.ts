@@ -12,7 +12,7 @@ import type {
 // - 단톡: 정보만(대학교 친구들), 나를 언급한 질문(긴 방 이름)
 // - 분석 중(예린) → 화면에서 analyze 호출 시 완료, 분석 실패(시우), 잘린 메시지(민지)
 // - 관계·별 친구(05 연락 D01 필터·꼭 챙길 연락): 민지 별 친구, 준호 가족, PING 운영진 방 직장, 상담센터 기타
-//   TODO(06 친구): 친구 정보의 관계·별/하트가 생기면 거기서 가져옴
+//   친구와 연결된 1:1은 친구 정보(friendLinks)의 관계·별/하트가 우선 (#86)
 const now = Date.now();
 const ago = (minutes: number) => new Date(now - minutes * 60_000).toISOString();
 const later = (days: number, hour: number) => {
