@@ -306,45 +306,77 @@ const eventually = async (check: () => Promise<boolean>, what: string) => {
 const E02_QUESTION = "기존 친구에게 연결하거나\n새로운 친구로 등록해볼까요?";
 
 describe("06 E02·E03 친구 상세", () => {
-  test("기본 정보는 자동 저장 (이름·관계·관계 설명), 전화번호는 보기만, 뒤로가기는 목록으로", async () => {
+  test("기본 정보는 [기본 정보 저장하기]로 저장 (이름·관계·관계 설명·전화번호·생일), 뒤로가기는 목록으로 (#139)", async () => {
     const root = await openFriends();
     await openFriend(root, "민지");
     expect(inputValue(root, "이름")).toBe("민지");
     expect(inputValue(root, "관계 설명")).toBe("대학교 친구 · 편하게 안부를 물어볼 수 있음");
-    // 전화번호는 보기만 (입력할 수 없음)
-    const phone = root
-      .findAll(n => typeof n.type === "string" && n.props.value === "010-1234-5678")
-      .at(-1);
-    expect(phone?.props.editable).toBe(false);
+    expect(inputValue(root, "전화번호")).toBe("010-1234-5678");
+    // 바꾼 게 없으면 누를 수 없음
+    expect(isDisabled(root, "기본 정보 저장하기")).toBe(true);
 
     await type(root, "이름", "김민지");
     await pressByRole(root, "radio", "가족");
     await type(root, "관계 설명", "대학교 친구");
-    await eventually(async () => {
-      const { person } = await services.friends.get("p-minji");
-      return (
-        person.displayName === "김민지" &&
-        person.relation === "family" &&
-        person.memo === "대학교 친구"
-      );
-    }, "자동 저장");
+    await type(root, "전화번호", "010-9999-8888");
+    // 입력만으로는 저장되지 않음 (예전 자동 저장 아님)
+    expect((await services.friends.get("p-minji")).person.displayName).toBe("민지");
+
+    await press(root, "기본 정보 저장하기");
+    await waitForText(root, "저장했어요");
+    const { person } = await services.friends.get("p-minji");
+    expect(person).toMatchObject({
+      displayName: "김민지",
+      relation: "family",
+      memo: "대학교 친구",
+      phone: "010-9999-8888",
+      // 생일은 건드리지 않음
+      birthday: "05-18",
+    });
+    expect(isDisabled(root, "기본 정보 저장하기")).toBe(true);
 
     await pressBack();
     await waitForNoText(root, "관계 설명");
     await waitUntil(() => rowLabelStartsWith(root, "김민지, 가족"), "목록에 바뀐 이름·관계");
   });
 
-  test("이름을 다 지우면 저장하지 않고, 화면을 떠날 때 남은 변경을 저장", async () => {
+  test("저장하지 않고 떠나면 버림, 이름을 다 지우면 저장할 수 없음 (#139)", async () => {
     const root = await openFriends();
     await openFriend(root, "준호");
     await type(root, "이름", "");
     await type(root, "관계 설명", "가족 같은 친구");
+    expect(isDisabled(root, "기본 정보 저장하기")).toBe(true);
     await pressBack();
-    await eventually(async () => {
-      const { person } = await services.friends.get("p-junho");
-      return person.memo === "가족 같은 친구";
-    }, "떠날 때 저장");
-    expect((await services.friends.get("p-junho")).person.displayName).toBe("준호");
+    await waitForNoText(root, "관계 설명");
+    const { person } = await services.friends.get("p-junho");
+    expect(person.displayName).toBe("준호");
+    expect(person.memo).not.toBe("가족 같은 친구");
+  });
+
+  test("생일은 년·월·일로 고르고 해는 몰라도 됨, 월·일 중 하나만이면 저장할 수 없음 (#139)", async () => {
+    const root = await openFriends();
+    await openFriend(root, "준호");
+    await pressByRole(root, "button", "MM");
+    await press(root, "07");
+    expect(isDisabled(root, "기본 정보 저장하기")).toBe(true);
+    expect(findText(root, "생일은 월과 일을 함께 골라 주세요").length).toBe(1);
+    await pressByRole(root, "button", "DD");
+    await press(root, "09");
+    await press(root, "기본 정보 저장하기");
+    await waitForText(root, "저장했어요");
+    const { person } = await services.friends.get("p-junho");
+    expect(person.birthday).toBe("07-09");
+    expect(person.birthYear).toBeUndefined();
+  });
+
+  test("친구에서 삭제하기 → 확인 팝업 → 목록에서 빠짐 (#139)", async () => {
+    const root = await openFriends();
+    await openFriend(root, "준호");
+    await press(root, "친구에서 삭제하기");
+    await waitForText(root, "친구에서 삭제할까요?");
+    await press(root, "삭제하기");
+    await waitForNoText(root, "관계 설명");
+    await waitUntil(() => !rowLabelStartsWith(root, "준호,"), "목록에서 빠짐");
   });
 
   test("상세의 6개 탭은 목록의 그 탭으로, 검색창은 목록 검색칸 포커스로", async () => {
