@@ -432,9 +432,12 @@ const Signup = () => {
                   </Button>
                 </s.TermRow>
               ))}
-              <s.TermsNote>
-                선택 항목은 동의하지 않아도 가입할 수 있어요.
-              </s.TermsNote>
+              {/* 선택 약관이 있을 때만 (#149: AI 전송 동의도 필수가 되어 지금 서버 약관은 모두 필수) */}
+              {terms.some((t) => !t.required) && (
+                <s.TermsNote>
+                  선택 항목은 동의하지 않아도 가입할 수 있어요.
+                </s.TermsNote>
+              )}
             </s.Terms>
           )}
         </Field>

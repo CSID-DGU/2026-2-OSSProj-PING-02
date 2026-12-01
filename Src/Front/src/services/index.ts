@@ -35,7 +35,7 @@ import {
 } from "./permission/mockPermissionService";
 import { createCalendarService } from "./calendar/CalendarService";
 import type { ConversationDetail } from "./conversation/types";
-import type { FriendSummary } from "./friend/FriendService";
+import type { FriendLinks, FriendSummary } from "./friend/FriendService";
 import { createKeychainStorage } from "./storage/keychainStorage";
 import { createSecureKeyValueStorage } from "./storage/secureKeyValueStorage";
 import { createUserScopedStorage } from "./storage/userScopedStorage";
@@ -232,7 +232,10 @@ export const services = {
   // 친구·연락은 부를 때 services에서 찾음 (테스트·개발 옵션으로 바꿔 끼워도 같이 따라감)
   calendar: createCalendarService({
     storage: userStorage,
-    friends: { list: (): Promise<FriendSummary[]> => services.friends.list() },
+    friends: {
+      list: (): Promise<FriendSummary[]> => services.friends.list(),
+      getLinks: (): Promise<FriendLinks> => services.friends.getLinks(),
+    },
     conversation: {
       get: (id: string): Promise<ConversationDetail> =>
         services.conversation.get(id),

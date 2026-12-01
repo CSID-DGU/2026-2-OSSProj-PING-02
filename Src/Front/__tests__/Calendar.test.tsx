@@ -3,7 +3,13 @@ import { MOCK_DEMO_ACCOUNT } from "../src/services/auth/mockAuthService";
 import { createMockConversationService } from "../src/services/conversation/mockConversationService";
 import { createMockFriendService } from "../src/services/friend/mockFriendService";
 import { CALENDAR_STORAGE_KEYS } from "../src/services/calendar/CalendarService";
-import { services, STORAGE_KEYS, type EventInput } from "../src/services";
+import { toFriendPeople } from "../src/components/calendar/PeopleSheet";
+import {
+  services,
+  STORAGE_KEYS,
+  type EventInput,
+  type FriendSummary,
+} from "../src/services";
 import {
   findText,
   press,
@@ -150,7 +156,7 @@ describe("07 캘린더 F01", () => {
     await press(root, "11월 22일 일요일 오후 1시 선택하기");
     await waitForText(root, "2026.11.22 오후 1시");
 
-    // 인원: 기기 연락(1:1)에서 고름
+    // 인원: 친구 탭과 같은 친구 목록에서 고름 (#140)
     await pressByRole(root, "button", "인원 선택");
     await waitForText(root, "인원 설정");
     await type(root, "인원 검색", "민");
@@ -163,12 +169,9 @@ describe("07 캘린더 F01", () => {
         ).length > 0,
       "검색 결과 민지"
     );
-    // 인원 설정 시트에는 "!" 표시가 없음 (시안 그대로, #143)
-    await pressByRole(
-      root,
-      "checkbox",
-      "민지, 민지가 이번 주말에 만날 수 있는지 물었어요."
-    );
+    // 인원 설정 시트에는 "!"(꼭 챙길 연락) 표시가 없음 (시안 그대로, #143)
+    expect(checkboxLabel(root, "민지")).not.toContain("꼭 챙길 연락");
+    await pressByRole(root, "checkbox", checkboxLabel(root, "민지"));
     await press(root, "선택하기");
     await waitForText(root, "@민지");
 
@@ -178,8 +181,190 @@ describe("07 캘린더 F01", () => {
     const saved = await services.calendar.list();
     expect(saved.find((e) => e.title === "스터디 모임")).toMatchObject({
       kind: "other",
-      people: [{ id: "minji", name: "민지" }],
+      people: [{ id: "p-minji", name: "민지" }],
     });
+  });
+});
+
+// 인원 설정 시트의 줄 (라벨이 prefix로 시작하는 체크 칸)
+// (styled·Pressable이 겹쳐 같은 줄이 여러 번 잡혀서 라벨로 하나만)
+const checkboxRows = (root: Instance) =>
+  root
+    .findAll(
+      (n) =>
+        n.props.accessibilityRole === "checkbox" &&
+        typeof n.props.onPress === "function"
+    )
+    .filter(
+      (n, i, all) =>
+        all.findIndex(
+          (m) => m.props.accessibilityLabel === n.props.accessibilityLabel
+        ) === i
+    );
+
+const checkboxRow = (root: Instance, prefix: string) => {
+  const row = checkboxRows(root).find((n) =>
+    String(n.props.accessibilityLabel).startsWith(prefix)
+  );
+  if (!row) throw new Error(`"${prefix}" 줄이 없습니다`);
+  return row;
+};
+
+const checkboxLabel = (root: Instance, prefix: string) =>
+  String(checkboxRow(root, prefix).props.accessibilityLabel);
+
+describe("인원 설정 시트 (#140 친구 기준)", () => {
+  const friend = (
+    id: string,
+    displayName: string,
+    extra: Partial<FriendSummary["person"]>,
+    apps: FriendSummary["accounts"][number]["app"][],
+    lastTopic?: string
+  ): FriendSummary => ({
+    person: { id, displayName, isFriend: true, frozen: false, ...extra },
+    accounts: apps.map((app) => ({
+      id: `${id}-${app}`,
+      personId: id,
+      app,
+      senderName: displayName,
+    })),
+    lastContactAt: lastTopic ? new Date(2026, 10, 22, 9).toISOString() : null,
+    attention: false,
+    lastTopic,
+  });
+
+  test("합쳐서 없어진 친구 id 인원은 합쳐진 친구로 바뀜 (toFriendPeople)", () => {
+    const minji = friend("p1", "민지", {}, ["KAKAOTALK"]);
+    const people = toFriendPeople(
+      [
+        { id: "p-new", name: "010-1234-5678" },
+        { id: "p1", name: "민지" },
+        { id: "p-gone", name: "지운 사람" },
+      ],
+      [minji],
+      [],
+      { "p-new": "p1" }
+    );
+    // 합쳐진 친구로 바뀌고 같은 친구는 하나로, 못 찾는 인원은 그대로
+    expect(people).toEqual([
+      { id: "p1", name: "민지" },
+      { id: "p-gone", name: "지운 사람" },
+    ]);
+  });
+
+  const openPeopleSheet = async () => {
+    const root = await start();
+    await openCalendar(root);
+    await pressByRole(root, "button", "새 일정 추가");
+    await waitForText(root, "추가하기");
+    await type(root, "일정 제목", "스터디 모임");
+    await pressByRole(root, "button", "날짜 및 시간 선택");
+    await waitForText(root, "11월 22일 일요일 오후 1시 선택하기");
+    await press(root, "11월 22일 일요일 오후 1시 선택하기");
+    await waitForText(root, "2026.11.22 오후 1시");
+    await pressByRole(root, "button", "인원 선택");
+    await waitForText(root, "인원 설정");
+    return root;
+  };
+
+  test("친구·NEW가 친구 탭 순서로, 같은 친구의 메신저는 한 줄(로고 여러 개), \"!\"는 별·하트 또는 직장", async () => {
+    const list: FriendSummary[] = [
+      friend("p-a", "하트친구", { relation: "friend", favorite: true }, ["KAKAOTALK", "INSTAGRAM"], "주말 약속 이야기"),
+      friend("p-b", "회사동료", { relation: "work" }, ["SMS"]),
+      friend("p-c", "그냥친구", { relation: "friend" }, ["KAKAOTALK"], "안부"),
+      friend("p-new", "새발신자", { isFriend: false }, ["INSTAGRAM"]),
+    ];
+    services.friends = {
+      ...createMockFriendService({ latency: 20 }),
+      list: async () => list,
+    };
+    const root = await openPeopleSheet();
+    await waitUntil(() => checkboxRows(root).length === 4, "친구 4줄");
+
+    // 순서는 친구 서비스 순서 그대로 (친구 탭과 같음), NEW도 나옴
+    expect(checkboxRows(root).map((n) => n.props.accessibilityLabel)).toEqual([
+      "하트친구, 주말 약속 이야기",
+      "회사동료",
+      "그냥친구, 안부",
+      "새발신자",
+    ]);
+    // 같은 친구의 카톡·인스타는 한 줄에 로고 두 개
+    const logos = (prefix: string) =>
+      checkboxRow(root, prefix).findAll(
+        (n) => String(n.type) === "Image" && n.props.accessible === false
+      ).length;
+    expect(logos("하트친구")).toBe(2);
+    expect(logos("그냥친구")).toBe(1);
+    // 최근 연락이 없으면 시간 칸 비움
+    expect(findText(checkboxRow(root, "회사동료"), "방금").length).toBe(0);
+    expect(findText(checkboxRow(root, "하트친구"), "1시간 전").length).toBe(1);
+
+    // 검색: 이름에 검색어가 들어 있으면
+    await type(root, "인원 검색", "친구");
+    await waitUntil(() => checkboxRows(root).length === 2, "검색 결과 2줄");
+    await type(root, "인원 검색", "없는이름");
+    await waitForText(root, "찾는 사람이 없어요.");
+    await type(root, "인원 검색", "");
+
+    // 고르면 친구 id로 저장
+    await pressByRole(root, "checkbox", checkboxLabel(root, "새발신자"));
+    await pressByRole(root, "checkbox", checkboxLabel(root, "회사동료"));
+    await press(root, "선택하기");
+    await waitForText(root, "@회사동료");
+    await press(root, "추가하기");
+    await waitForText(root, "일정을 등록했어요");
+    const saved = (await services.calendar.list()).find(
+      (e) => e.title === "스터디 모임"
+    );
+    expect(saved?.people).toEqual([
+      { id: "p-new", name: "새발신자" },
+      { id: "p-b", name: "회사동료" },
+    ]);
+  });
+
+  test("예전 일정의 대화방 id 인원은 그 친구 줄이 체크돼 보이고 저장하면 친구 id로, 못 찾는 인원은 그대로", async () => {
+    const root = await start();
+    await addEvent({
+      title: "예전 모임",
+      people: [
+        { id: "minji", name: "민지" }, // 예전: 민지와의 카톡 대화방 id
+        { id: "room-gone", name: "사라진 사람" },
+      ],
+    });
+    await openCalendar(root);
+    await waitForText(root, "예전 모임");
+    await pressByRole(root, "button", "11월 22일 예전 모임, 일요일 오후 1시");
+    await waitForText(root, "일정 상세");
+    await press(root, "수정하기");
+    await waitForText(root, "저장하기");
+    await pressByRole(root, "button", "인원 선택");
+    await waitForText(root, "인원 설정");
+    await waitUntil(() => checkboxRows(root).length > 0, "친구 목록");
+
+    expect(checkboxRow(root, "민지").props.accessibilityState).toEqual({
+      checked: true,
+    });
+    expect(checkboxRow(root, "준호").props.accessibilityState).toEqual({
+      checked: false,
+    });
+    // 못 찾는 예전 인원은 목록에 없음
+    expect(
+      checkboxRows(root).some((n) =>
+        String(n.props.accessibilityLabel).startsWith("사라진 사람")
+      )
+    ).toBe(false);
+
+    await press(root, "선택하기");
+    await waitForText(root, "@민지");
+    await press(root, "저장하기");
+    await waitForText(root, "일정을 저장했어요");
+    const saved = (await services.calendar.list()).find(
+      (e) => e.title === "예전 모임"
+    );
+    expect(saved?.people).toEqual([
+      { id: "p-minji", name: "민지" },
+      { id: "room-gone", name: "사라진 사람" },
+    ]);
   });
 });
 
@@ -341,6 +526,25 @@ describe("05 연락 D03 관련 일정", () => {
     expect(findText(root, "변경").length).toBe(1);
   });
 
+  test("친구와 연결된 1:1의 + 일정 추가는 친구 id를 인원으로 (#140)", async () => {
+    const add = jest.spyOn(services.calendar, "add");
+    const root = await openSchedule();
+    await waitForText(root, "민지 생일");
+    await pressByRole(root, "button", "일정 추가");
+    await waitForText(root, "민지님과 연결");
+    await type(root, "일정 제목", "민지랑 점심");
+    await pressByRole(root, "button", "날짜 및 시간 선택");
+    await pressByRole(root, "button", "2026년 11월 29일 일요일");
+    await waitForText(root, "11월 29일 일요일 오후 1시 선택하기");
+    await press(root, "11월 29일 일요일 오후 1시 선택하기");
+    await waitForText(root, "2026.11.29 오후 1시");
+    await press(root, "추가하기");
+    await waitUntil(() => add.mock.calls.length > 0, "일정 추가");
+    expect(add.mock.calls[0][0].people).toEqual([
+      { id: "p-minji", name: "민지" },
+    ]);
+  });
+
   test("새 일정 발견: 일정에 추가 → 찾은 내용으로 채운 시트 → 추가하면 카드가 사라지고 다가오는 일정에", async () => {
     const suggestion = {
       key: "minji:minji-m1",
@@ -377,7 +581,7 @@ describe("05 연락 D03 관련 일정", () => {
     expect(saved[0]).toMatchObject({
       title: "박소현 청모",
       place: "충무로역 4번 출구",
-      people: [{ id: "minji", name: "민지" }],
+      people: [{ id: "p-minji", name: "민지" }],
       source: suggestion.source,
     });
   });

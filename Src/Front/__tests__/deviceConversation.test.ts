@@ -4,6 +4,7 @@ import {
   isTruncatedInNotification,
   KAKAO_TRUNCATED_MIN_LENGTH,
   toConversationKey,
+  UNKNOWN_GROUP_SENDER,
   type DeviceMessageSource,
 } from "../src/services/conversation/deviceConversationService";
 import {
@@ -14,6 +15,7 @@ import {
   type SavedAiReply,
 } from "../src/services";
 import { createMemoryStorage } from "../src/services/storage/memoryStorage";
+import * as requestAiReplyModule from "../src/services/ai/requestAiReply";
 import type { FriendLinks } from "../src/services/friend/FriendService";
 import type { Person } from "../src/services/conversation/types";
 
@@ -608,7 +610,7 @@ describe("참고 메시지·단톡 구분 (#116)", () => {
   test("붙여 넣은 글 요약도 단톡이면 대화 종류를 보낸다", async () => {
     const group = toConversationKey(KAKAO, "g");
     const { service, calls } = setupSpy([
-      row({ conversationId: "g", conversationTitle: "동아리", isGroupConversation: true, sender: "참여자A", text: "공지 확인해" }),
+      row({ conversationId: "g", conversationTitle: "동아리", isGroupConversation: true, sender: "참여자A", text: "가".repeat(KAKAO_TRUNCATED_MIN_LENGTH) }),
     ]);
     await service.summarizePasted(group, "이번 주 회의는 금요일 7시");
     expect(calls[0].conversationType).toBe("GROUP");
@@ -623,7 +625,12 @@ describe("잘린 메시지 판별 (카카오톡)", () => {
     ["기준 길이 이상", { text: long(KAKAO_TRUNCATED_MIN_LENGTH) }, true],
     ["실기기에서 본 104자", { text: long(104) }, true],
     ["기준보다 짧음", { text: long(KAKAO_TRUNCATED_MIN_LENGTH - 1) }, false],
-    ["짧아도 끝이 말줄임표 한 글자(…)", { text: "내일 얘기하자…" }, true],
+    // #142 끝이 "…"여도 기준-5 이상일 때만 (사용자가 직접 쓴 짧은 "…"는 잘림이 아님)
+    ["짧은데 끝이 말줄임표 한 글자(…)", { text: "내일 얘기하자…" }, false],
+    ["기준-5 이상이고 끝이 …", { text: `${long(KAKAO_TRUNCATED_MIN_LENGTH - 6)}…` }, true],
+    ["기준-5보다 짧고 끝이 …", { text: `${long(KAKAO_TRUNCATED_MIN_LENGTH - 7)}…` }, false],
+    // #142 길이는 글자 수: 이모지 하나는 한 글자 (text.length로는 2)
+    ["이모지는 한 글자로 셈", { text: `${long(KAKAO_TRUNCATED_MIN_LENGTH - 2)}😀` }, false],
     ["사용자가 쓴 ...는 잘림이 아님", { text: "그래..." }, false],
     ["내 메시지", { text: long(150), fromMe: true }, false],
     ["안내 문구", { text: long(150), isPlaceholder: true }, false],
@@ -912,11 +919,10 @@ describe("답장 말투 (#102)", () => {
     await service.saveRelation(key, { relation: "family", note: "존댓말" });
     await service.summarizePasted(key, "전체 공지입니다");
     expect(calls[0].relation).toBe("SUPERIOR");
-    expect((await service.get(key)).analysis.status).toBe("done");
     expect(calls).toHaveLength(1);
   });
 
-  test("붙여 넣은 글 요약은 그 대화의 말투로 받아, 대화방을 열 때 다시 받지 않는다", async () => {
+  test("붙여 넣은 글 요약은 그 대화의 말투로 받고, 대화방 요약 결과로는 남기지 않는다 (#142)", async () => {
     const { service, calls } = setupSpy([
       row({ text: "안녕하세요 공지 확인 부탁" }),
       row({ sender: "나", fromMe: true, text: "응 볼게", messageTime: 2_000 }),
@@ -924,7 +930,99 @@ describe("답장 말투 (#102)", () => {
     ]);
     await service.summarizePasted(key, "안녕하세요 전체 공지입니다");
     expect(calls[0].relation).toBe("FRIEND");
-    expect((await service.get(key)).analysis.status).toBe("done");
+    // 대화방을 열면 그 대화방 요약은 따로 받음 (붙여 넣은 글 요약이 "전체 대화" 요약을 대신하지 않음)
+    expect((await service.get(key)).analysis.status).toBe("pending");
     expect(calls).toHaveLength(1);
+  });
+});
+
+// #142 D04 붙여넣기·잘린 메시지 안내
+describe("D04 붙여넣기 (#142)", () => {
+  const LONG = "가".repeat(KAKAO_TRUNCATED_MIN_LENGTH);
+  const roomKey = toConversationKey(KAKAO, "room-1");
+
+  // limit을 지키는 출처 (실기기처럼 최근 limit개만)
+  const limitedSource = (rows: StoredNotification[]): DeviceMessageSource => ({
+    getNotifications: async ({ limit = 100 }) => [...rows].reverse().slice(0, limit),
+    getConversationMessages: async (pkg, id, limit = 100) =>
+      rows.filter(r => r.packageName === pkg && r.conversationId === id).reverse().slice(0, limit),
+  });
+
+  const setupWith = (rows: StoredNotification[]) => {
+    const { ai, calls } = spyAi();
+    const storage = createMemoryStorage();
+    const aiReplies = createKeyValueAiReplyStore(storage);
+    const service = createDeviceConversationService({
+      source: limitedSource(rows),
+      storage,
+      ai,
+      aiReplies,
+    });
+    return { service, calls, aiReplies };
+  };
+
+  test("상세 200개보다 오래된 잘린 메시지도 messageId로 찾아 보완한다", async () => {
+    const old = row({ text: LONG, messageTime: 1 });
+    const rows = [
+      old,
+      ...Array.from({ length: 250 }, (_, i) => row({ text: `짧은 말 ${i}`, messageTime: 10 + i })),
+    ];
+    const { service } = setupWith(rows);
+    await service.summarizePasted(roomKey, "전체 내용", String(old.id));
+    expect(await service.listTruncated()).toEqual([]);
+  });
+
+  test("찾은 잘린 메시지가 0건이면 AI를 부르지 않고 오류", async () => {
+    const short = row({ text: "짧은 말" });
+    const { service, calls } = setupWith([short]);
+    await expect(service.summarizePasted(roomKey, "전체 내용", String(short.id))).rejects.toThrow();
+    await expect(service.summarizePasted(roomKey, "전체 내용", "없는-id")).rejects.toThrow();
+    expect(calls).toHaveLength(0);
+  });
+
+  test("보낸 사람은 그 메시지의 보낸 사람, 단톡에서 이름이 빈 메시지는 임시 이름 (#107)", async () => {
+    const target = row({
+      conversationId: "g",
+      conversationTitle: "동아리",
+      isGroupConversation: true,
+      sender: "",
+      text: LONG,
+      messageTime: 1,
+    });
+    const { service, calls } = setupWith([
+      target,
+      row({ conversationId: "g", conversationTitle: "동아리", isGroupConversation: true, sender: "참여자B", text: "마지막 말", messageTime: 2 }),
+    ]);
+    // 보낸 이름은 가린 뒤 보내져서 가리기 전 요청을 봄
+    const request = jest.spyOn(requestAiReplyModule, "requestAiReply");
+    await service.summarizePasted(toConversationKey(KAKAO, "g"), "이번 주 회의는 금요일", String(target.id));
+    expect(request.mock.calls[0][0].messages).toEqual([
+      { sender: UNKNOWN_GROUP_SENDER, text: "이번 주 회의는 금요일" },
+    ]);
+    expect(calls).toHaveLength(1);
+    request.mockRestore();
+  });
+
+  test("붙여 넣은 요약은 그 메시지에만 남고 대화방 AI 결과(전체 대화 요약)는 바꾸지 않는다", async () => {
+    const target = row({ text: LONG, messageTime: 1 });
+    const { service, aiReplies } = setupWith([target, row({ text: "마지막 말", messageTime: 2 })]);
+    const summary = await service.summarizePasted(roomKey, "전체 내용", String(target.id));
+    expect(await aiReplies.listByConversation(roomKey)).toEqual([]);
+    const detail = await service.get(roomKey);
+    expect(detail.messages.find(m => m.id === String(target.id))).toMatchObject({
+      truncated: false,
+      pastedSummary: summary,
+    });
+    expect(detail.analysis.summary).not.toBe(summary);
+  });
+
+  test("D01 안내: 마지막 메시지가 아니어도 보완하지 않은 잘린 메시지가 있으면 hasTruncated", async () => {
+    const target = row({ text: LONG, messageTime: 1 });
+    const { service } = setupWith([target, row({ text: "마지막 말", messageTime: 2 })]);
+    const [item] = await service.list();
+    expect(item.lastMessage.truncated).toBe(false);
+    expect(item.hasTruncated).toBe(true);
+    await service.summarizePasted(roomKey, "전체 내용", String(target.id));
+    expect((await service.list())[0].hasTruncated).toBe(false);
   });
 });

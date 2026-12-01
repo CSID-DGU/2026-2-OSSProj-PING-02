@@ -672,14 +672,28 @@ describe("05 연락 D03 상세·답장", () => {
     expect(new Date(deferred!.remindAt!).getHours()).toBe(18);
   });
 
-  test("D04 상세 장문 안내: 그 대화만 2단계부터, 붙여넣기 → 확인 완료하면 상세로 돌아와 요약이 바뀐다", async () => {
+  test("D04 상세 장문 안내: 그 대화만 2단계부터, 붙여넣기 → 확인 완료하면 상세에 보완한 내용이 보이고 잘림 표시는 사라짐 (#142)", async () => {
     const root = await openDetail("민지");
     await press(root, "인식에 실패한 장문 메시지가 있어요");
     await waitForText(root, "인식에 실패한 장문 메시지 1건 중 1번째 건을 보완해요");
     expect(findText(root, "보완 시작하기").length).toBe(0);
     expect(findText(root, "확인된 내용").length).toBe(1);
-    // 시안에 없지만 남긴 작은 텍스트 버튼 (#72)
-    expect(findText(root, "카카오톡 열어서 복사하기").length).toBe(1);
+    // Figma D04 (2): 입력칸 아래 [메신저 열어서 복사하기] → [붙여넣기] → [확인 완료] (#142, 앱 이름 없이)
+    const order = root
+      .findAll(
+        n =>
+          n.props.accessibilityRole === "button" &&
+          typeof n.props.onPress === "function" &&
+          ["메신저 열어서 복사하기", "붙여넣기", "확인 완료"].some(t => findText(n, t).length > 0)
+      )
+      .map(n => ["메신저 열어서 복사하기", "붙여넣기", "확인 완료"].find(t => findText(n, t).length > 0));
+    expect([...new Set(order)]).toEqual(["메신저 열어서 복사하기", "붙여넣기", "확인 완료"]);
+    expect(findText(root, "카카오톡 열어서 복사하기").length).toBe(0);
+    // 누르면 그 대화방의 메신저를 엶 (#72)
+    const openApp = jest.spyOn(services.messenger, "openApp");
+    await press(root, "메신저 열어서 복사하기");
+    expect(openApp).toHaveBeenCalledWith("KAKAOTALK", "minji");
+    openApp.mockRestore();
     expect(isDisabled(root, "확인 완료")).toBe(true);
 
     await press(root, "붙여넣기");
@@ -691,12 +705,22 @@ describe("05 연락 D03 상세·답장", () => {
     await press(root, "확인 완료");
     await waitForText(root, "긴 메시지를 모두 보완했어요");
     await waitForText(root, "최근 연락");
-    await waitForText(
-      root,
-      `붙여 넣은 내용을 정리했어요: ${MOCK_CLIPBOARD_TEXT.slice(0, 60)}…`
+    const pasted = `붙여 넣은 내용을 정리했어요: ${MOCK_CLIPBOARD_TEXT.slice(0, 60)}…`;
+    // 보완한 메시지가 요약 카드 범위의 마지막 메시지라 카드에 바로 보임 (#142, 대화방 AI 결과는 그대로)
+    await waitForText(root, pasted);
+    // 보완했으니 상세의 장문 안내는 사라짐 (다른 대화에 잘린 메시지가 남아 목록(D01) 것만 남음)
+    await waitUntil(
+      () => findText(root, "인식에 실패한 장문 메시지가 있어요").length === 1,
+      "상세 장문 안내 사라짐"
     );
-    // 보완했으니 상세의 장문 안내는 사라짐 (목록 것만 남음)
-    expect(findText(root, "인식에 실패한 장문 메시지가 있어요").length).toBe(1);
+    // 원문 확인하기: 말풍선 끝의 잘림 표시(…)가 사라지고 바로 아래에 보완한 내용 한 줄
+    await pressByRole(root, "button", "요약 원문 확인하기");
+    const bubble = root.findAll(
+      n => typeof n.type === "string" && typeof n.props.children === "string" &&
+        n.props.children.startsWith("오랜만이야. 요즘 어떻게 지내?")
+    ).at(-1);
+    expect(bubble?.props.children.endsWith("…")).toBe(false);
+    expect(findText(root, `보완한 내용 · ${pasted}`).length).toBe(1);
   });
 
   test("D04 클립보드가 비어 있으면 토스트, 정리에 실패하면 그 메시지에 머문다", async () => {
@@ -783,7 +807,7 @@ describe("05 연락 D01 목록·D02 분석 대화방 관리", () => {
     expect(progress()).toEqual({ min: 0, max: 5, now: 2 });
     expect(findText(root, "마음숲 상담센터").length).toBeGreaterThan(0);
     expect(inputValue(root, "전체 내용")).toBe("");
-    expect(findText(root, "문자 메신저 열어서 복사하기").length).toBe(1);
+    expect(findText(root, "메신저 열어서 복사하기").length).toBe(1);
   });
 
   test("D04 홈 빠른 기능 '긴 메시지 붙여넣기'로도 연다", async () => {

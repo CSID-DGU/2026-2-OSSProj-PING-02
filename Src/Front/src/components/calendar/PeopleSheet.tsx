@@ -9,12 +9,22 @@ import {
 import { BottomSheet, BottomSheetActions } from "@core/ui/sheet";
 import { formatRelative } from "@constants/contact";
 import { LINKED_APP_OPTIONS } from "@constants/onboarding";
-import { services, type ConversationSummary, type EventPerson } from "@services";
+import {
+  appsOf,
+  resolvePersonId,
+  services,
+  type ConversationSummary,
+  type EventPerson,
+  type FriendSummary,
+} from "@services";
 
 // 인원 설정 시트 (Figma 07 캘린더 Bottom Sheet/인원 설정, 05 연락 D03 인원설정(전체인원·검색중·검색완료및선택))
-// 검색칸 · 1:1 연락 목록(체크 · 아바타 · 이름 · 최근 메시지 · 받은 때 · 앱 로고) · 선택하기 / 취소
-// 목록은 기기 알림으로 만든 실제 연락(services.conversation, 1:1만). 이름으로 검색
-// 이름 앞 "!"는 없음 (시안 그대로, #143에서 뺌)
+// 검색칸 · 친구 목록(체크 · 아바타 · 이름 · 최근 대화 · 최근 연락 때 · 앱 로고들) · 선택하기 / 취소
+// 목록은 친구 탭과 같은 사람들 (#140, services.friends: 친구 + NEW, 연락 최신순). 같은 친구의 여러 메신저는 한 줄
+// 고르면 인원 id = 친구 id. 이름으로 검색
+// 이름 앞 "!"는 없음 (Figma 인원 설정 시안 그대로, #143에서 뺌)
+// 예전 일정의 인원(대화방 id)은 그 대화방의 친구 줄을 체크해 보여 주고, 선택하기를 누르면 친구 id로 바꿔 저장.
+// 친구를 못 찾는 예전 인원은 목록에 안 보여도 그대로 남김
 interface PeopleSheetProps {
   visible: boolean;
   selected: EventPerson[];
@@ -29,7 +39,37 @@ const APP_LOGO = Object.fromEntries(
 type LoadState =
   | { status: "loading" }
   | { status: "error" }
-  | { status: "ready"; items: ConversationSummary[] };
+  | { status: "ready"; items: FriendSummary[] };
+
+// 예전 인원 → 지금 친구 id. 못 찾으면 그대로 (같은 친구가 겹치면 하나로)
+// - 합쳐서 없어진 친구 id → 합쳐진 친구 (mergedInto)
+// - 대화방 id(#140 이전 일정) → 그 대화방과 연결된 친구
+export const toFriendPeople = (
+  people: EventPerson[],
+  friends: FriendSummary[],
+  conversations: Pick<ConversationSummary, "conversation">[],
+  mergedInto: Record<string, string> = {}
+): EventPerson[] => {
+  const friendIds = new Set(friends.map(f => f.person.id));
+  const result: EventPerson[] = [];
+  people.forEach(p => {
+    let next = p;
+    if (!friendIds.has(p.id)) {
+      const merged = resolvePersonId(p.id, mergedInto);
+      const personId =
+        merged !== p.id
+          ? merged
+          : conversations.find(c => c.conversation.id === p.id)?.conversation
+              .personId;
+      const friend = personId
+        ? friends.find(f => f.person.id === personId)
+        : undefined;
+      if (friend) next = { id: friend.person.id, name: friend.person.displayName };
+    }
+    if (!result.some(r => r.id === next.id)) result.push(next);
+  });
+  return result;
+};
 
 const PeopleSheet = ({
   visible,
@@ -42,23 +82,27 @@ const PeopleSheet = ({
   const [query, setQuery] = useState("");
   const [picked, setPicked] = useState<EventPerson[]>(selected);
 
-  // 열 때마다 지금 고른 인원으로 시작, 연락 목록을 새로 읽음
+  // 열 때마다 지금 고른 인원으로 시작, 친구 목록을 새로 읽음
   useEffect(() => {
     if (!visible) return;
     setPicked(selected);
     setQuery("");
     let alive = true;
     setState({ status: "loading" });
-    services.conversation
-      .list()
-      .then(
-        items =>
-          alive &&
-          setState({
-            status: "ready",
-            items: items.filter(i => i.conversation.kind === "direct"),
-          })
-      )
+    Promise.all([
+      services.friends.list(),
+      // 예전 인원(대화방 id)을 친구로 바꿀 때만 씀. 못 읽으면 예전 인원은 그대로
+      services.conversation.list().catch(() => []),
+      // 합쳐서 없어진 친구 id 인원을 합쳐진 친구로 바꿀 때만 씀 (#140). 못 읽으면 그대로
+      services.friends.getLinks().catch(() => null),
+    ])
+      .then(([items, conversations, links]) => {
+        if (!alive) return;
+        setPicked(
+          toFriendPeople(selected, items, conversations, links?.mergedInto)
+        );
+        setState({ status: "ready", items });
+      })
       .catch(() => alive && setState({ status: "error" }));
     return () => {
       alive = false;
@@ -76,9 +120,7 @@ const PeopleSheet = ({
 
   const items =
     state.status === "ready"
-      ? state.items.filter(i =>
-          i.conversation.title.includes(query.trim())
-        )
+      ? state.items.filter(i => i.person.displayName.includes(query.trim()))
       : [];
 
   return (
@@ -122,20 +164,21 @@ const PeopleSheet = ({
       )}
 
       {items.map(item => {
-        const { conversation, lastMessage, analysis } = item;
-        const person = { id: conversation.id, name: conversation.title };
+        const { person: friend, lastTopic, lastContactAt } = item;
+        const person = { id: friend.id, name: friend.displayName };
         const checked = picked.some(p => p.id === person.id);
-        const summary =
-          analysis.status === "done" && analysis.summary
-            ? analysis.summary
-            : lastMessage.text;
         return (
           <Row
-            key={conversation.id}
+            key={friend.id}
             onPress={() => toggle(person)}
             accessibilityRole="checkbox"
             accessibilityState={{ checked }}
-            accessibilityLabel={[conversation.title, summary].join(", ")}
+            accessibilityLabel={[
+              friend.displayName,
+              lastTopic,
+            ]
+              .filter(Boolean)
+              .join(", ")}
           >
             <Box $checked={checked}>
               {checked && <CheckIcon size={16} color={theme.colors.textOnDark} />}
@@ -145,12 +188,16 @@ const PeopleSheet = ({
             </Avatar>
             <Texts>
               <NameRow>
-                <Name numberOfLines={1}>{conversation.title}</Name>
-                <Time>{formatRelative(conversation.lastMessageAt)}</Time>
+                <Name numberOfLines={1}>{friend.displayName}</Name>
+                {lastContactAt ? <Time>{formatRelative(lastContactAt)}</Time> : null}
               </NameRow>
               <NameRow>
-                <Summary numberOfLines={1}>{summary}</Summary>
-                <Logo source={APP_LOGO[conversation.app]} accessible={false} />
+                <Summary numberOfLines={1}>{lastTopic ?? ""}</Summary>
+                <Logos>
+                  {appsOf(item.accounts).map(app => (
+                    <Logo key={app} source={APP_LOGO[app]} accessible={false} />
+                  ))}
+                </Logos>
               </NameRow>
             </Texts>
           </Row>
@@ -246,6 +293,12 @@ const Summary = styled.Text`
   flex: 1;
   ${({ theme }) => theme.fonts.captionSmall};
   color: ${({ theme }) => theme.colors.textSecondary};
+`;
+
+// 같은 친구의 여러 메신저 로고를 나란히 (친구 목록·친구 고르기 시트와 같은 간격)
+const Logos = styled.View`
+  flex-direction: row;
+  gap: 2px;
 `;
 
 const Logo = styled(Image)`
