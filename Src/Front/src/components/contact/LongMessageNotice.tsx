@@ -1,5 +1,6 @@
 import styled from "styled-components/native";
 import { WarningBadgeIcon } from "@core/ui/icon";
+import { LONG_MESSAGE_LABEL } from "@constants/contact";
 
 // 05 연락 D01·D03 "인식에 실패한 장문 메시지가 있어요" 안내 (누르면 D04 긴 메시지 보완)
 // 시안(÷2): 좌우 16 · 높이 약 58 · 모서리 12 · 안쪽 위아래 12 좌 15 · "!" 17 → 9 → 제목
@@ -12,7 +13,7 @@ interface LongMessageNoticeProps {
 }
 
 const LongMessageNotice = ({
-  title = "인식에 실패한 장문 메시지가 있어요",
+  title = LONG_MESSAGE_LABEL,
   onPress,
 }: LongMessageNoticeProps) => (
   <Box

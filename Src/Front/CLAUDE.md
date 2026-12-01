@@ -212,7 +212,7 @@
   - 인원은 친구 id (#140, 인원 설정 시트 = 친구 탭과 같은 친구·NEW 목록, 같은 친구의 여러 대화방 D03에서 같은 일정이 보임). 예전 일정의 대화방 id 인원도 관련 일정으로 인정(데이터 이전 없음)
   - 점 색 토큰 `eventOccasion` #295CB8 · `eventBirthday` #E2425C · `eventOther` = brandSprout (팀 확정). 직접 추가한 일정 종류는 제목 낱말로(`eventKindOf`)
   - core 변경(PR에 적기): `Calendar` size="month"·marks, 아이콘 `PlusIcon` (`AvatarDefaultIcon`·`SearchIcon`·`CloseIcon`은 #86에 같은 정의가 들어가 main 것을 씀), 색 토큰 3개
-  - #77 머지 뒤 맞춘 것: F01 앱바 구분선 없음·흰 바탕, F02 앱바 가운데 제목, F02 "답장 보내기" → `ConversationDetail` `startReply`로 답장하기 바로 시작, 인원 설정 "!"(`isMustCare`)
+  - #77 머지 뒤 맞춘 것: F01 앱바 구분선 없음·흰 바탕, F02 앱바 가운데 제목, F02 "답장 보내기" → `ConversationDetail` `startReply`로 답장하기 바로 시작, 인원 설정 "!"(#154부터 없음)
   - Figma와 다르게 간 부분(PR에 적기): 탭 첫 화면 뒤로가기 화살표 없음, + 버튼을 일정이 있는 날에도 보여 줌, "일정 삭제" 텍스트 버튼 + 확인 팝업, 생일 일정 "22살 생일" 대신 "생일"
 
 - 머지됨: **#91 실기기 네이티브 기능** (PR #98) `feat/#91-native` (worktree `C:\dev\ping-native`, #77 위, push 완료 560632c). 끝난 것: 클립보드 읽기·바로 답장·나중에 답하기 알림·카톡 잘린 메시지 판별·인스타 from_me(알림 DB v7). 11-29 origin/main(#85·#94·#96·#97, #86) merge 완료: D04 잘린 메시지 목록도 분석 끈 친구 계정의 1:1은 빼고 친구 정보(관계·별)를 씀(#86 mock과 같게), #97 `updateState`(바뀐 게 없으면 안 씀)를 그대로 쓰고, #96 자동 요약은 마지막이 내 메시지(from_me)인 대화도 보내지 않음. PR 본문은 써 둠 → main 기준으로 올리기. 남은 것: 실기기 확인(PR 본문 목록), 카톡 기준 길이 99·100·101·150자 샘플로 다시 맞추기
@@ -237,7 +237,8 @@
   - **11-28 시안 수정 반영** (`docs/figma/contact/수정_1128`, Figma 초록 표시): ① D03·D05·D04 메시지 카드(Frame 68) 앱 아이콘 37 · 계정 이름(`accountLabelOf`: 카톡·문자는 보낸 사람 이름, 인스타는 id가 사용자 이름 모양이면 "@아이디" 아니면 표시 이름 — 실기기 `NotificationDebug`에서 확인 필요) · 내용 · 시간 ② 보내기 팝업(`SendMessengerDialog`, 공통 Dialog + 메신저 3칸): 선택한·수정한·작성한 모두 설명 없음, 메신저는 하나만(기본 = 그 대화 앱, 같은 앱이면 대화방·다른 앱이면 첫 화면) ③ "답장을 보내셨나요?"(Frame 66, `ReplyConfirmDialog` + `stores/ReplyConfirmProvider`): 메신저 열기 때 기억 → 앱이 앞으로 오면 어느 화면이든 한 번 물어봄, 앱을 껐다 켜도 물어봄(`userStorage` `malssiat.pendingReplyConfirm`, 마지막 대화 하나). 보냈어요 → 답장함 + 토스트 "답장한 것으로 표시했어요" / 아직 보내지 않았어요 → 내일 오전 9시 미뤄둔 답장 + 토스트 / X·딤·뒤로가기 → 닫기만. "보냈다고 표시하기"(D03)는 삭제. 설명 글자 `bodyCompact` 13/15 (Figma Body/Small 행간 15, 디자이너 확인), "말씨앗 한 개가 심어져요"는 시안 그대로 `TODO(디자이너 확인)` (씨앗은 MVP 제외), 팝업은 공통 Dialog(`showCloseIcon`·`closeVariant="secondary"`·`onDismiss`)로 교체함(#113, 설명만 children으로 bodyCompact) ④ "최근 대화" 계정별 나누기는 `TODO(06 친구)`만
   - 글자(팀 확정): 시트 칩 = `labelChip` 12/18 Medium(공통 pill 칩 전체), "날짜와 시간 직접 선택" = `captionRelaxed` 12/20 Regular
   - 구조: 상세는 한 화면(`ConversationDetail`), 답장 단계는 `useReplyFlow`(뒤로가기 한 단계씩). ReplyStance·ReplyTone·ReplyGroup 삭제, ReplyEdit은 친구 첫마디용으로만
-  - 꼭 챙길 연락·"!" = 별/하트 친구 + 직장 + 경조사. 관계 필터 단일 선택
+  - 꼭 챙길 연락 = 별/하트 친구 + 직장 + 경조사(탭·묶음). 관계 필터 단일 선택
+  - 이름 앞 노란 "!" (#154 팀 결정) = 알림에서 잘려 아직 보완하지 않은 장문 메시지가 있음(`hasTruncated`, #142)만. D01·D02 줄에서, 스크린리더는 장문 안내와 같은 "인식에 실패한 장문 메시지가 있어요"(`LONG_MESSAGE_LABEL`). 꼭 챙길 연락에는 붙이지 않고, 메시지가 없는 캘린더 인원 설정 시트에는 없음
   - 도움 수준별 버튼: 추천 선택(미루기·안 고름 포함) 복사/수정, 추천 수정 수정/직접 쓰기, 직접 쓰기는 처음부터 작성 상자
   - core 변경(PR에 적기): `UnderlineTabs` 글자 labelTab·칸 32+hitSlop, `ChoiceGroup` shape="pill"(글자 labelChip)·항목별 `disabled`, `DateTimeSheet` 시간 칩 pill·`minDateTime`(지난 시간 막기), `FooterLayout` background, `TextArea` typo, `TabScreen` onBack·divider·background, 토큰 labelNotice·labelMenu·titleProfile·bodyReply·labelChip·captionRelaxed, 아이콘 10개(Avatar·WarningBadge·SettingsSmall·Filter·Edit·Phone·Birthday·Copy·CalendarSmall·Close — Close는 #79·#80과 같은 정의), `Checkbox` `accessibilityRole`("radio"면 selected로 알림)
   - Figma와 다르게 간 부분(PR에 적기): D02 버튼 영역 흰 바탕(시안은 목록이 비침, 글자가 겹쳐 읽기 힘듦), D04 씨앗 1x 파일은 2x를 그대로 씀, 관계 메뉴 항목 높이 31(48dp 미만, 시안 우선), 직접 쓰기 시작 화면의 "나중에 답하기" 텍스트 버튼, "친구 정보 보기" 텍스트 버튼 유지, 보내기 팝업 메신저는 하나만 고름(시안은 체크 두 개가 켜진 모양 · 스크린리더는 라디오, `Checkbox` 간격 10은 공통 그대로·시안 8), 입장 설명 고정 문구(`TODO(디자이너 문구 확인)`), 로고 1x 파일은 2x를 그대로 씀

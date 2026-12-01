@@ -5,7 +5,6 @@ import {
   AvatarDefaultIcon,
   CheckIcon,
   SearchIcon,
-  WarningBadgeIcon,
 } from "@core/ui/icon";
 import { BottomSheet, BottomSheetActions } from "@core/ui/sheet";
 import { formatRelative } from "@constants/contact";
@@ -23,7 +22,7 @@ import {
 // 검색칸 · 친구 목록(체크 · 아바타 · 이름 · 최근 대화 · 최근 연락 때 · 앱 로고들) · 선택하기 / 취소
 // 목록은 친구 탭과 같은 사람들 (#140, services.friends: 친구 + NEW, 연락 최신순). 같은 친구의 여러 메신저는 한 줄
 // 고르면 인원 id = 친구 id. 이름으로 검색
-// 이름 앞 노란 "!" = 별·하트를 켠 친구 또는 관계가 직장 (연락 목록 isMustCare의 친구 기준, 경조사 태그는 대화 분석이라 뺌)
+// 이름 앞 노란 "!"는 없음 (#154: "!"는 잘린 장문 메시지가 남은 대화에만, 메시지가 없는 인원 목록에는 붙이지 않음)
 // 예전 일정의 인원(대화방 id)은 그 대화방의 친구 줄을 체크해 보여 주고, 선택하기를 누르면 친구 id로 바꿔 저장.
 // 친구를 못 찾는 예전 인원은 목록에 안 보여도 그대로 남김
 interface PeopleSheetProps {
@@ -41,10 +40,6 @@ type LoadState =
   | { status: "loading" }
   | { status: "error" }
   | { status: "ready"; items: FriendSummary[] };
-
-// 별·하트 친구 또는 직장 (꼭 챙길 연락과 같은 기준, 친구 정보만)
-const isMustCareFriend = ({ person }: FriendSummary) =>
-  !!person.favorite || person.relation === "work";
 
 // 예전 인원 → 지금 친구 id. 못 찾으면 그대로 (같은 친구가 겹치면 하나로)
 // - 합쳐서 없어진 친구 id → 합쳐진 친구 (mergedInto)
@@ -170,7 +165,6 @@ const PeopleSheet = ({
 
       {items.map(item => {
         const { person: friend, lastTopic, lastContactAt } = item;
-        const mustCare = isMustCareFriend(item);
         const person = { id: friend.id, name: friend.displayName };
         const checked = picked.some(p => p.id === person.id);
         return (
@@ -181,7 +175,6 @@ const PeopleSheet = ({
             accessibilityState={{ checked }}
             accessibilityLabel={[
               friend.displayName,
-              mustCare ? "꼭 챙길 연락" : null,
               lastTopic,
             ]
               .filter(Boolean)
@@ -195,7 +188,6 @@ const PeopleSheet = ({
             </Avatar>
             <Texts>
               <NameRow>
-                {mustCare && <WarningBadgeIcon size={16} />}
                 <Name numberOfLines={1}>{friend.displayName}</Name>
                 {lastContactAt ? <Time>{formatRelative(lastContactAt)}</Time> : null}
               </NameRow>
