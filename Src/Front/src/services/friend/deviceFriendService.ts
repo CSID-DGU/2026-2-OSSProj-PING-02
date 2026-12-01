@@ -94,13 +94,22 @@ const SMS_TEL_PREFIX = "SMS:tel:";
 const SMS_NAME_PREFIX = "SMS:name:";
 
 /**
+ * 보이지 않는 방향 표시·폭 없는 문자 (#158 후속). 네이티브 NotificationParser.INVISIBLE_CHARS와 같은 범위
+ * 문자 앱이 이름 앞뒤에 U+2068/U+2069를 붙여서, #42 전에 저장된 알림·그걸로 만든 계정 id에는 남아 있음
+ */
+const INVISIBLE_CHARS = /[\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/g;
+
+// 이름 비교용: 보이지 않는 문자를 지우고 앞뒤 공백을 뺌 ("\u2068거눙\u2069" → "거눙")
+export const nameKey = (name: string) => name.replace(INVISIBLE_CHARS, "").trim();
+
+/**
  * 기기 연락처 이름 → 번호 (#158). 이름이 같은 연락처가 둘 이상이거나 번호가 없으면 넣지 않음
  * (어느 사람인지 모르는 번호를 보여 주지 않게)
  */
 export const contactPhonesByName = (contacts: Contact[]) => {
   const phones = new Map<string, string | null>();
   for (const { name, phone } of contacts) {
-    const key = name.trim();
+    const key = nameKey(name);
     const digits = normalizePhone(phone ?? "");
     if (!key) continue;
     phones.set(key, phones.has(key) || !digits ? null : digits);
@@ -117,6 +126,7 @@ export const contactPhonesByName = (contacts: Contact[]) => {
  * 문자 알림으로 생긴 NEW·문자 계정을 합치거나 연결한 친구도 번호가 보이게 (저장된 값은 그대로 둠)
  * #158: 연락처에 저장된 사람은 문자 알림에 번호(tel:) 대신 이름만 와서 계정 id가 "SMS:name:김민지"
  *   → 기기 연락처에서 그 이름(문자 앱이 보여 준 연락처 이름)이 한 명뿐이면 그 번호
+ *   이름은 보이지 않는 방향 표시 문자를 지우고 비교 (예전에 저장된 앞뒤에 U+2068/U+2069가 붙은 이름 계정도 찾게, #158 후속)
  */
 export const phoneOf = (
   person: Person,
@@ -129,8 +139,8 @@ export const phoneOf = (
   if (digits) return formatPhone(digits);
   for (const account of accounts) {
     if (!account.id.startsWith(SMS_NAME_PREFIX)) continue;
-    const name = account.id.slice(SMS_NAME_PREFIX.length).trim();
-    const byName = contactPhones.get(name) ?? contactPhones.get(account.senderName.trim());
+    const name = nameKey(account.id.slice(SMS_NAME_PREFIX.length));
+    const byName = contactPhones.get(name) ?? contactPhones.get(nameKey(account.senderName));
     if (byName) return formatPhone(byName);
   }
   return undefined;

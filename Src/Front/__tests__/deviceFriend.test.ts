@@ -580,6 +580,33 @@ describe("이름으로 온 문자 계정의 전화번호 (#158)", () => {
     expect((await denied.friends.list())[0].person.phone).toBeUndefined();
   });
 
+  test("예전에 저장된 이름 앞뒤의 방향 표시 문자(U+2068/U+2069)는 지우고 연락처 이름과 비교 (#158 후속)", async () => {
+    // #42 전 문자 알림: 이름이 "\u2068김민지\u2069" 그대로 저장돼 계정 id도 "SMS:name:\u2068김민지\u2069"
+    const getContacts = async (): Promise<Contact[]> => [
+      { id: "c1", name: "김민지 ", phone: "010-1234-5678" },
+      { id: "c2", name: "\u200E박준호\u200F", phone: "010-2222-3333" },
+    ];
+    const { friends } = setup(
+      [smsRow("\u2068김민지\u2069"), smsRow("박준호\uFEFF")],
+      createMemoryStorage(),
+      getContacts
+    );
+    const list = await friends.list();
+    const minji = list.find(f => f.accounts.some(a => a.id === "SMS:name:\u2068김민지\u2069"));
+    expect(minji?.person.phone).toBe("010-1234-5678");
+    // 연락처 쪽 이름에 붙어 있어도 같게
+    const junho = list.find(f => f.accounts.some(a => a.id.includes("박준호")));
+    expect(junho?.person.phone).toBe("010-2222-3333");
+  });
+
+  test("보이지 않는 문자만 다른 같은 이름 연락처가 둘이면 번호 없음", async () => {
+    const { friends } = setup([smsRow("김민지")], createMemoryStorage(), async () => [
+      { id: "c1", name: "김민지", phone: "010-1111-1111" },
+      { id: "c2", name: "\u2068김민지\u2069", phone: "010-2222-2222" },
+    ]);
+    expect((await friends.list())[0].person.phone).toBeUndefined();
+  });
+
   test("번호로 온 문자 계정·카카오톡 이름 계정만 있으면 연락처를 읽지 않음", async () => {
     const getContacts = jest.fn(async (): Promise<Contact[]> => []);
     const { friends } = setup(
