@@ -70,6 +70,8 @@ export interface Message {
   receivedAt: string;
   // 알림에 앞부분만 보여 잘린 메시지 (붙여넣기 요약으로 보완)
   truncated: boolean;
+  // D04에서 이 메시지에 붙여 넣은 전체 내용의 요약 (#142: 대화방 "전체 대화" 요약과 따로, 이 메시지에만)
+  pastedSummary?: string;
 }
 
 export type AnalysisTag =
@@ -136,6 +138,8 @@ export interface ConversationSummary {
   replied: boolean;
   // 06 E03에서 상대 계정의 분석을 꺼서 빠진 1:1 (D02에서 체크 해제 + 누를 수 없게, #86 리뷰)
   accountAnalysisOff?: boolean;
+  // 이 대화방에 아직 보완하지 않은 잘린 메시지가 있는지 (#142: 마지막 메시지만이 아니라 대화의 모든 메시지 기준, D03과 같게)
+  hasTruncated?: boolean;
   // 같은 친구의 여러 1:1 대화방(메신저·계정)을 한 줄로 묶은 경우 그 대화방들 (최근 순, 자신 포함, #115).
   // 대화방이 하나면 없음. 묶음은 화면 목록·알림 센터에서만 (mergeLinkedRooms), 서비스 list()는 대화방마다 한 줄
   rooms?: ConversationSummary[];
