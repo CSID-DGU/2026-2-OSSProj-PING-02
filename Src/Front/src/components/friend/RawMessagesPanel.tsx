@@ -4,7 +4,7 @@ import type { RawMessageStats } from "@services";
 
 // 06 친구 E03-2 상세 원문 관리 (720px ÷2)
 // 줄 3개(간격 72, 왼쪽 30): 저장된 원문(최근 한 달 간 N개, ">") · 다음 자동 삭제 날짜 · 최근 자동 삭제 날짜
-// - 저장된 원문 ">": 이 친구의 최근 1:1 대화(08 연락 상세)로. 대화가 없으면 누르지 않음
+// - 저장된 원문 ">": 같은 탭 안 "저장된 원문"(계정별 원문 목록, #151)으로. 최근 1:1 대화가 없으면 누르지 않음
 // - 다음 자동 삭제 날짜 = 가장 오래된 원문 + 보관 기간(30일)
 // TODO(Figma 문구 확인): 저장된 원문이 없을 때 다음 삭제 날짜 문구는 시안 없음
 // TODO(Figma 스타일 확인): 제목 약 15 Bold → titleCard 14/20, 설명 약 12 → captionRegular 12/17
@@ -37,7 +37,7 @@ const RawMessagesPanel = ({ stats, onOpenMessages }: RawMessagesPanelProps) => {
         disabled={!onOpenMessages}
         accessibilityRole={onOpenMessages ? "button" : undefined}
         accessibilityLabel={`저장된 원문, ${count}`}
-        accessibilityHint={onOpenMessages ? "눌러서 최근 대화를 봐요" : undefined}
+        accessibilityHint={onOpenMessages ? "눌러서 저장된 원문을 봐요" : undefined}
       >
         <Texts>
           <Title>저장된 원문</Title>

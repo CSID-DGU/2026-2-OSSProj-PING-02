@@ -215,6 +215,43 @@ describe("실제 친구 서비스", () => {
     expect(detail.rawStats.nextDeleteAt).not.toBeNull();
     expect(detail.rawStats.lastDeletedAt).toBeNull();
   });
+
+  test("저장된 원문 (#151): 계정마다 보관 기간 안 원문을 보낸 시각 순으로, 개수 합 = rawStats.recentCount", async () => {
+    const { friends } = setup([
+      row({ conversationId: "room-1", sender: "민지", text: "오래된 메시지", messageTime: Date.now() - 40 * 24 * 60 * MIN }),
+      row({ conversationId: "room-1", sender: "민지", text: "첫 메시지", messageTime: Date.now() - 2 * 24 * 60 * MIN }),
+      row({ conversationId: "room-1", sender: "민지", text: "두 번째", messageTime: Date.now() - 5 * MIN }),
+      row({
+        packageName: INSTA,
+        conversationId: "dm-1",
+        conversationTitle: "minji_daily",
+        sender: "minji_daily",
+        senderId: "ig:minji_daily",
+        text: "인스타 메시지",
+        messageTime: Date.now() - 10 * MIN,
+      }),
+      // 단톡에서 보낸 메시지는 원문 관리 범위가 아님
+      row({ conversationId: "group-1", conversationTitle: "동아리", sender: "민지", isGroupConversation: true, text: "단톡" }),
+    ]);
+    const list = await friends.list();
+    const kakao = list.find(f => f.person.displayName === "민지")!;
+    const insta = list.find(f => f.person.displayName === "minji_daily")!;
+    await friends.addFriend(kakao.person.id);
+    await friends.connectTo(insta.person.id, kakao.person.id);
+
+    const groups = await friends.getRawMessages(kakao.person.id);
+    const { rawStats } = await friends.get(kakao.person.id);
+    expect(groups.map(g => g.account.app).sort()).toEqual(["INSTAGRAM", "KAKAOTALK"]);
+    expect(groups.find(g => g.account.app === "KAKAOTALK")!.messages.map(m => m.text)).toEqual([
+      "첫 메시지",
+      "두 번째",
+    ]);
+    expect(groups.find(g => g.account.app === "INSTAGRAM")!.messages.map(m => m.text)).toEqual([
+      "인스타 메시지",
+    ]);
+    expect(groups.reduce((n, g) => n + g.messages.length, 0)).toBe(rawStats.recentCount);
+    expect(rawStats.recentCount).toBe(3);
+  });
 });
 
 describe("AI 마스킹: 친구 이름·별명·대화방 이름·보낸 사람·전화번호", () => {

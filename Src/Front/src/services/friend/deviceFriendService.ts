@@ -4,6 +4,7 @@ import type { ConversationService } from "../conversation/ConversationService";
 import type {
   Account,
   ConversationSummary,
+  Message,
   MessengerApp,
   Person,
 } from "../conversation/types";
@@ -319,26 +320,42 @@ export const createDeviceFriendService = ({
     };
   };
 
+  // 이 친구 계정이 1:1 대화방에서 보낸 원문 (원문 관리 개수 rawStatsOf와 저장된 원문 getRawMessages가 같이 씀, #151)
+  // recent = 보관 기간 안의 것만 (개수·목록), times = 전부 (다음 자동 삭제 날짜)
+  const rawMessagesOf = async (
+    accountIds: Set<string>,
+    activity: Map<string, Activity>
+  ) => {
+    const retention = await getRetentionDays().catch(() => DEFAULT_RETENTION_DAYS);
+    const conversationIds = new Set(
+      [...activity.values()].filter(a => accountIds.has(a.accountId)).map(a => a.conversationId)
+    );
+    const all: { accountId: string; message: Message }[] = [];
+    for (const id of conversationIds) {
+      const detail = await conversation.get(id).catch(() => null);
+      detail?.messages.forEach(m => {
+        if (!m.accountId) return;
+        const accountId = accountIdOf(detail.conversation.app, m.accountId);
+        if (accountIds.has(accountId)) all.push({ accountId, message: m });
+      });
+    }
+    const since = Date.now() - retention * DAY;
+    return {
+      retention,
+      times: all.map(r => new Date(r.message.receivedAt).getTime()),
+      recent: all.filter(r => new Date(r.message.receivedAt).getTime() >= since),
+    };
+  };
+
   // 이 친구 계정이 보낸 원문 개수·다음 자동 삭제 날짜 (1:1 대화방 메시지 기준)
   const rawStatsOf = async (
     accountIds: Set<string>,
     activity: Map<string, Activity>
   ): Promise<RawMessageStats> => {
-    const retention = await getRetentionDays().catch(() => DEFAULT_RETENTION_DAYS);
-    const conversationIds = new Set(
-      [...activity.values()].filter(a => accountIds.has(a.accountId)).map(a => a.conversationId)
-    );
-    const times: number[] = [];
-    for (const id of conversationIds) {
-      const detail = await conversation.get(id).catch(() => null);
-      detail?.messages
-        .filter(m => m.accountId && accountIds.has(accountIdOf(detail.conversation.app, m.accountId)))
-        .forEach(m => times.push(new Date(m.receivedAt).getTime()));
-    }
-    const since = Date.now() - retention * DAY;
+    const { retention, times, recent } = await rawMessagesOf(accountIds, activity);
     const oldest = times.length > 0 ? Math.min(...times) : null;
     return {
-      recentCount: times.filter(t => t >= since).length,
+      recentCount: recent.length,
       nextDeleteAt: oldest === null ? null : new Date(oldest + retention * DAY).toISOString(),
       // TODO(네이티브): 알림 DB 자동 삭제 기록 (지금은 기록이 없음)
       lastDeletedAt: null,
@@ -382,6 +399,21 @@ export const createDeviceFriendService = ({
         rawStats: await rawStatsOf(ids, activity),
       };
       return detail;
+    },
+
+    async getRawMessages(personId) {
+      const activity = await sync();
+      const store = await read();
+      findPerson(store, personId);
+      const mine = accountsOf(store, personId);
+      const { recent } = await rawMessagesOf(new Set(mine.map(a => a.id)), activity);
+      return mine.map(account => ({
+        account: { ...account },
+        messages: recent
+          .filter(r => r.accountId === account.id)
+          .map(({ message: m }) => ({ id: m.id, text: m.text, receivedAt: m.receivedAt }))
+          .sort((a, b) => a.receivedAt.localeCompare(b.receivedAt)),
+      }));
     },
 
     async getFirstWords(personId) {

@@ -8,6 +8,7 @@ import {
   formatRelative,
   PASTED_SUMMARY_LABEL,
 } from "@constants/contact";
+import { RawBubble, TAIL_WIDTH } from "./RawBubble";
 import type { Message, MessengerApp } from "@services";
 
 // 05 연락 D03 "요약" / D05 "전체 대화"·"나를 언급한 내용"·"답장 필요" 구역 (시안 ÷2)
@@ -110,11 +111,7 @@ const SummaryBlock = ({
               <Fragment key={m.id}>
                 {showName && <SenderName numberOfLines={1}>{sender}</SenderName>}
                 <BubbleRow>
-                  <Tail />
-                  <Bubble>
-                    {/* TODO(Figma 스타일 확인): 가장 가까운 captionRegular 12/17 */}
-                    <BubbleText>{m.truncated ? `${m.text}…` : m.text}</BubbleText>
-                  </Bubble>
+                  <RawBubble text={m.truncated ? `${m.text}…` : m.text} />
                 </BubbleRow>
                 {/* D04에서 보완한 잘린 메시지: 말풍선 바로 아래 한 줄 (#142, 시안 없음 → 이름 줄과 같은 캡션 토큰) */}
                 {m.pastedSummary && (
@@ -202,24 +199,9 @@ const Originals = styled.View`
   background-color: ${({ theme }) => theme.colors.feedbackInfoBg};
 `;
 
-// 말풍선 꼬리 폭. 단톡 보낸 사람 이름 줄도 이만큼 들여 말풍선 몸통과 맞춤
-const TAIL_WIDTH = 9;
-
 const BubbleRow = styled.View`
   flex-direction: row;
   align-items: center;
-`;
-
-// 말풍선 왼쪽 꼬리 (세모)
-const Tail = styled.View`
-  width: 0px;
-  height: 0px;
-  border-top-width: 5px;
-  border-bottom-width: 5px;
-  border-right-width: ${TAIL_WIDTH}px;
-  border-top-color: transparent;
-  border-bottom-color: transparent;
-  border-right-color: ${({ theme }) => theme.colors.brandSeed};
 `;
 
 // 단톡 보낸 사람 이름 (D05 원문 시안 12/1, #107): Caption/Regular 12/17 · text/primary
@@ -232,18 +214,6 @@ const PastedSummary = styled.Text`
 
 const SenderName = styled.Text`
   padding-left: ${TAIL_WIDTH}px;
-  ${({ theme }) => theme.fonts.captionRegular};
-  color: ${({ theme }) => theme.colors.textPrimary};
-`;
-
-const Bubble = styled.View`
-  flex-shrink: 1;
-  padding: 11px 14px;
-  border-radius: 14px;
-  background-color: ${({ theme }) => theme.colors.brandSeed};
-`;
-
-const BubbleText = styled.Text`
   ${({ theme }) => theme.fonts.captionRegular};
   color: ${({ theme }) => theme.colors.textPrimary};
 `;

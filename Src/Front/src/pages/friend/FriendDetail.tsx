@@ -13,6 +13,7 @@ import FriendSearchBar from "@components/friend/FriendSearchBar";
 import FriendInfoForm from "@components/friend/FriendInfoForm";
 import LinkedAccountsPanel from "@components/friend/LinkedAccountsPanel";
 import RawMessagesPanel from "@components/friend/RawMessagesPanel";
+import SavedRawMessagesPanel from "@components/friend/SavedRawMessagesPanel";
 import AccountSheet from "@components/friend/AccountSheet";
 import ConnectFriendSheet from "@components/friend/ConnectFriendSheet";
 import SameNamePopup from "@components/friend/SameNamePopup";
@@ -20,6 +21,7 @@ import { accountAppLabel } from "@components/friend/AccountLine";
 import ProfileCard from "@components/contact/ProfileCard";
 import { APP_LABEL, RELATION_OPTIONS } from "@constants/contact";
 import { FRIEND_INFO_COPY, FRIEND_TABS, type FriendTab } from "@constants/friend";
+import { useAndroidBack } from "@hooks/useAndroidBack";
 import { useAuthNavigation } from "@hooks/useAuthNavigation";
 import { subscribeConversations } from "@hooks/useConversations";
 import { useFocusLoad } from "@hooks/useFocusLoad";
@@ -42,6 +44,8 @@ import type { AppParamList } from "@routes/types";
 // - NEW(아직 친구로 등록 안 함): 하위 탭과 상관없이 E02 질문 + 버튼 3개 (팀 확정)
 //   이름이 같은 친구가 있으면 처음 열 때 E04 팝업을 먼저 띄움
 // - 친구: 기본 정보(자동 저장) · 연결 계정(연결 관리 시트) · 원문 관리
+//   원문 관리 "저장된 원문 >" → 같은 탭 안 두 번째 단계 "저장된 원문"(#151, 계정별 원문 목록)
+//   앱바 ←·안드로이드 뒤로가기는 원문 관리 첫 화면으로, 다른 하위 탭을 누르면 첫 화면으로 돌아감
 type SubTab = "info" | "accounts" | "raw";
 
 // 실패 토스트 (기존 문구: 연락 관계 저장 실패·연락 상세 일시 오류와 같음)
@@ -78,6 +82,22 @@ const FriendDetail = () => {
   // 05 연락 D06 친구 설정 (#133): 같은 화면, 머리만 "친구 설정" + D03 프로필 카드 (검색창·6개 탭·친구 줄 없음)
   const settings = route.name === "FriendSettings";
   const [subTab, setSubTab] = useState<SubTab>("info");
+  // 원문 관리 탭 안 단계 (#151): 첫 화면 / 저장된 원문
+  const [rawStep, setRawStep] = useState<"main" | "saved">("main");
+  const savedRaw = subTab === "raw" && rawStep === "saved";
+  const changeSubTab = (tab: SubTab) => {
+    if (tab === subTab) return;
+    setSubTab(tab);
+    setRawStep("main");
+  };
+  // 앱바 ←와 같은 동작: 저장된 원문이면 원문 관리 첫 화면으로
+  useAndroidBack(
+    useCallback(() => {
+      if (!savedRaw) return false;
+      setRawStep("main");
+      return true;
+    }, [savedRaw])
+  );
   const [connect, setConnect] = useState<ConnectSheet | null>(null);
   const [friends, setFriends] = useState<FriendSummary[]>([]);
   const [accountSheet, setAccountSheet] = useState<Account | null>(null);
@@ -285,14 +305,15 @@ const FriendDetail = () => {
         />
       );
     }
-    const conversationId = detail.lastConversation?.conversationId;
+    if (rawStep === "saved") {
+      return <SavedRawMessagesPanel personId={personId} person={detail.person} />;
+    }
+    // ">"를 누를 수 있는 조건은 예전 그대로 (최근 1:1 대화가 있을 때)
     return (
       <RawMessagesPanel
         stats={detail.rawStats}
         onOpenMessages={
-          conversationId
-            ? () => navigation.navigate("ConversationDetail", { conversationId })
-            : undefined
+          detail.lastConversation ? () => setRawStep("saved") : undefined
         }
       />
     );
@@ -339,7 +360,7 @@ const FriendDetail = () => {
       title={settings ? "친구 설정" : "친구"}
       divider={false}
       background="surface"
-      onBack={() => navigation.goBack()}
+      onBack={() => (savedRaw ? setRawStep("main") : navigation.goBack())}
     >
       <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={scrollContent}>
         {settings ? (
@@ -391,7 +412,7 @@ const FriendDetail = () => {
               <UnderlineTabs
                 tabs={SUB_TABS}
                 value={subTab}
-                onChange={setSubTab}
+                onChange={changeSubTab}
                 {...(settings ? {} : { typo: "labelRelationChip" as const })}
               />
             </SubTabs>
