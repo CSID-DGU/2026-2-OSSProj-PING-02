@@ -17,11 +17,11 @@ import { linkConversation, type RoomRelation } from "./personLink";
 import type {
   Analysis,
   ConversationDetail,
-  ConversationSummary,
   DeferredReply,
   Message,
   ReplyCandidate,
   ReplyTone,
+  RoomSummary,
 } from "./types";
 
 interface MockOptions {
@@ -81,7 +81,7 @@ export const createMockConversationService = ({
     );
   };
 
-  const summarize = (id: string, links: FriendLinks): ConversationSummary => {
+  const summarize = (id: string, links: FriendLinks): RoomSummary => {
     const messages = messagesOf(id);
     const link = linkOf(id, links);
     return {

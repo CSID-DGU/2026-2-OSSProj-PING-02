@@ -10,6 +10,7 @@ import type { Message, MessengerApp } from "@services";
 //   앱 아이콘 37 (왼쪽 23) → 15 → 계정 이름(titleSection 14/20) + 내용(captionRegular 12/17 두 줄)
 //   / 오른쪽 위 받은 시각(captionHero 11/17, 위 14 · 오른쪽 27)
 interface SummaryBlockProps {
+  // 구역 제목. 빈 문자열이면 제목 없이 "원문 확인하기"만 (D03 계정별 카드의 두 번째부터, #115)
   title: string;
   // "section": D03 "요약"(16/22 Bold) / "sub": D05 소제목 "전체 대화" 등
   titleSize: "section" | "sub";
@@ -26,6 +27,8 @@ interface SummaryBlockProps {
   variant?: "summary" | "message";
   // 단톡(D05, #107): 원문 말풍선 위에 보낸 사람 이름(내 메시지는 "나"). 1:1은 그대로
   group?: boolean;
+  // 원문 버튼·영역 접근성 이름 (계정별 카드는 계정 이름, #115). 없으면 title
+  originsName?: string;
 }
 
 // 단톡 원문에서 내 메시지의 이름 줄 (시안에 없어 정함, #107)
@@ -49,16 +52,22 @@ const SummaryBlock = ({
   messages,
   variant = "summary",
   group = false,
+  originsName,
 }: SummaryBlockProps) => {
   const theme = useTheme();
   const [open, setOpen] = useState(false);
   const message = variant === "message";
   const time = message ? formatClock(receivedAt) : formatRelative(receivedAt);
+  // 원문 버튼·영역을 읽어 줄 이름: 계정별 카드는 계정 이름("민지 원문 확인하기"), 아니면 구역 제목
+  const originalsLabel = originsName ?? title;
 
   return (
     <Wrapper>
       <HeaderRow>
-        {titleSize === "section" ? (
+        {!title ? (
+          // 같은 구역의 두 번째 카드부터는 제목 없이 "원문 확인하기"만 오른쪽에 (#115 계정별 카드)
+          <Spacer />
+        ) : titleSize === "section" ? (
           <SectionTitle accessibilityRole="header">{title}</SectionTitle>
         ) : (
           <SubTitle accessibilityRole="header">{title}</SubTitle>
@@ -67,7 +76,7 @@ const SummaryBlock = ({
           <Toggle
             onPress={() => setOpen(o => !o)}
             accessibilityRole="button"
-            accessibilityLabel={`${title} 원문 확인하기`}
+            accessibilityLabel={`${originalsLabel} 원문 확인하기`}
             accessibilityState={{ expanded: open }}
             hitSlop={14}
           >
@@ -81,7 +90,7 @@ const SummaryBlock = ({
       </HeaderRow>
 
       {open && (
-        <Originals accessibilityLabel={`${title} 원문`}>
+        <Originals accessibilityLabel={`${originalsLabel} 원문`}>
           {messages.map((m, i) => {
             // 단톡(D05 원문 시안 12/1, #107): 말풍선은 1:1과 같고 모두 왼쪽, 위에 보낸 사람 이름
             // 내 메시지는 "나". 같은 사람이 이어 보내면 첫 말풍선에만, 이름이 빈 메시지(카톡 미리보기 "표시 안 함")는 생략
@@ -138,6 +147,10 @@ const HeaderRow = styled.View`
   align-items: center;
   justify-content: space-between;
   padding: 0px 18px 0px 26px;
+`;
+
+const Spacer = styled.View`
+  flex: 1;
 `;
 
 const SectionTitle = styled.Text`

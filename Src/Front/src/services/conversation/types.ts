@@ -54,6 +54,8 @@ export interface Conversation {
   relation?: FriendRelation;
   favorite?: boolean;
   relationNote?: string;
+  // 친구(person)와 연결된 1:1: 친구 이름. 같은 친구의 여러 대화방을 한 줄로 묶을 때 제목으로 씀 (#115)
+  personName?: string;
 }
 
 // message: 알림으로 받은 메시지 (원문은 기기에만)
@@ -132,6 +134,9 @@ export interface ConversationSummary {
   replied: boolean;
   // 06 E03에서 상대 계정의 분석을 꺼서 빠진 1:1 (D02에서 체크 해제 + 누를 수 없게, #86 리뷰)
   accountAnalysisOff?: boolean;
+  // 같은 친구의 여러 1:1 대화방(메신저·계정)을 한 줄로 묶은 경우 그 대화방들 (최근 순, 자신 포함, #115).
+  // 대화방이 하나면 없음. 묶음은 화면 목록·알림 센터에서만 (mergeLinkedRooms), 서비스 list()는 대화방마다 한 줄
+  rooms?: ConversationSummary[];
 }
 
 // 05 연락 D04 긴 메시지 보완: 알림에서 잘린 메시지 하나
@@ -140,7 +145,12 @@ export interface TruncatedItem {
   message: Message;
 }
 
-export interface ConversationDetail extends ConversationSummary {
+// 한 대화방의 요약 (같은 친구의 대화방 묶음 rooms가 없는 것)
+export type RoomSummary = Omit<ConversationSummary, "rooms">;
+
+export interface ConversationDetail extends RoomSummary {
   messages: Message[];
   events: ContactEvent[];
+  // 같은 친구의 다른 1:1 대화방이 있으면 이 대화방을 포함한 전부 (최근 순, #115). D03이 계정마다 카드로 나눔
+  rooms?: ConversationDetail[];
 }
