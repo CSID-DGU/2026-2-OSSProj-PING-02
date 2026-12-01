@@ -24,6 +24,8 @@ export interface ConversationMessage {
   /** 알림의 보낸 사람 표시 이름 */
   sender: string;
   text: string;
+  /** 메시지 시각(epoch ms, 기기 시간대 기준으로 표시). 있으면 줄 앞에 "(12/1 14:05)"처럼 붙여 AI가 시간 흐름을 알게 함 (#108) */
+  time?: number;
   /** 내가 보낸 메시지면 true (결정 판단·상대 말투에서 빼고, 내 말투 판단에 씀) */
   fromMe?: boolean;
 }
@@ -42,6 +44,8 @@ export interface AiReplyInput {
   relationMessages?: ConversationMessage[];
   /** 앱이 결정 여부를 이미 정한 경우만. 없으면 AI가 판단함 */
   needsDecision?: boolean;
+  /** 이 요청에서 본 대화의 마지막 메시지 시각. 결과와 함께 저장해 다음 요약의 기준으로 씀 (#108) */
+  lastMessageTime?: number;
 }
 
 export interface AiReplyDeps {
@@ -55,7 +59,24 @@ export interface AiReplyDeps {
 const defaultId = () =>
   `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 
-const toLine = (m: ConversationMessage) => `${m.sender}: ${m.text}`;
+const pad2 = (n: number) => String(n).padStart(2, "0");
+
+/**
+ * 메시지를 "보낸 사람: 내용" 줄로 만듦. 시각이 있으면 앞에 "(14:05)"를 붙이고,
+ * 첫 줄과 날짜가 바뀐 줄은 "(12/1 14:05)"처럼 날짜도 붙임 (#108). 시각은 개인정보가 아니라 가리지 않음
+ */
+export function toLines(messages: ConversationMessage[]): string[] {
+  let prevDay = "";
+  return messages.map((m) => {
+    if (m.time === undefined) return `${m.sender}: ${m.text}`;
+    const d = new Date(m.time);
+    const day = `${d.getMonth() + 1}/${d.getDate()}`;
+    const clock = `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+    const stamp = day === prevDay ? clock : `${day} ${clock}`;
+    prevDay = day;
+    return `(${stamp}) ${m.sender}: ${m.text}`;
+  });
+}
 
 /**
  * 메시지를 "보낸 사람: 내용" 줄로 이어 붙여 가린다. 가린 결과가 서버 상한을 넘으면
@@ -72,7 +93,8 @@ export function maskConversation(
     throw new ServiceError("EMPTY_MESSAGE", "답장할 메시지가 없어요");
   }
   for (;;) {
-    const masked = maskPii(kept.map(toLine).join("\n"), { names });
+    // 앞 줄을 빼면 남은 첫 줄에 날짜가 붙도록 매번 다시 만듦
+    const masked = maskPii(toLines(kept).join("\n"), { names });
     if (masked.text.length <= limit) {
       return masked;
     }
@@ -148,6 +170,7 @@ export async function requestAiReply(
     id: createId(),
     conversationId: input.conversationId,
     createdAt: now(),
+    ...(input.lastMessageTime === undefined ? {} : { lastMessageTime: input.lastMessageTime }),
     relation,
     needsDecision: response.needsDecision,
     summary: unmaskPii(response.summary, masked.mapping),

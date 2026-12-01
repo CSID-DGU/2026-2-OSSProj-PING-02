@@ -440,8 +440,114 @@ describe("단톡 보낸 사람 (#107)", () => {
     expect(calls).toHaveLength(1);
     const lines = calls[0].text.split("\n");
     expect(lines).toHaveLength(2);
-    // 임시 이름도 보낸 사람 이름처럼 가려져 자리표시로 감
-    lines.forEach(line => expect(line).toMatch(/^\[이름\d+\]: /));
+    // 임시 이름도 보낸 사람 이름처럼 가려져 자리표시로 감 (줄 앞은 시각, #108)
+    lines.forEach(line => expect(line).toMatch(/^\([^)]+\) \[이름\d+\]: /));
+  });
+});
+
+describe("새 메시지만 AI로 보내기 (#108)", () => {
+  const key = toConversationKey(KAKAO, "room-1");
+  // 저장된 결과의 시각(지금)보다 앞·뒤 메시지 (뒤에 온 메시지가 있으면 결과를 다시 받음)
+  const before = Date.now() - 60_000;
+  const after = Date.now() + 60_000;
+
+  const setupSpy = (rows: StoredNotification[]) => {
+    const { ai, calls } = spyAi();
+    const storage = createMemoryStorage();
+    const aiReplies = createKeyValueAiReplyStore(storage);
+    const service = createDeviceConversationService({ source: fakeSource(rows), storage, ai, aiReplies });
+    return { service, calls, aiReplies };
+  };
+
+  test("처음엔 최근 대화를, 그 뒤엔 이전 요약 뒤에 온 메시지만 보낸다", async () => {
+    const rows = [
+      row({ text: "토요일에 놀러 올래?", messageTime: before }),
+      row({ sender: "나", fromMe: true, text: "생각해 볼게", messageTime: before + 1 }),
+    ];
+    const { service, calls } = setupSpy(rows);
+
+    await service.analyze(key);
+    expect(calls[0].text).toContain("놀러 올래");
+    expect(calls[0].text).toContain("생각해 볼게");
+
+    rows.push(row({ text: "일요일도 괜찮아", messageTime: after + 1 }));
+    expect((await service.get(key)).analysis.status).toBe("pending");
+    await service.analyze(key);
+
+    expect(calls).toHaveLength(2);
+    expect(calls[1].text.split("\n")).toHaveLength(1);
+    expect(calls[1].text).toContain("일요일도 괜찮아");
+    expect(calls[1].text).not.toContain("놀러 올래");
+  });
+
+  test("단톡도 이전 요약 뒤의 여러 사람 메시지만 보낸다", async () => {
+    const groupRow = (over: Partial<StoredNotification>) =>
+      row({ conversationId: "g", conversationTitle: "동아리", isGroupConversation: true, ...over });
+    const rows = [groupRow({ sender: "참여자A", text: "회식 장소 어디야?", messageTime: before })];
+    const { service, calls } = setupSpy(rows);
+    const group = toConversationKey(KAKAO, "g");
+
+    await service.analyze(group);
+    rows.push(
+      groupRow({ sender: "참여자B", text: "과제 마감 언제지?", messageTime: after }),
+      groupRow({ sender: "참여자C", text: "금요일이야", messageTime: after + 1 })
+    );
+    await service.analyze(group);
+
+    const lines = calls[1].text.split("\n");
+    expect(lines).toHaveLength(2);
+    expect(calls[1].text).not.toContain("회식");
+    // 보낸 사람은 서로 다른 자리표시로 구분됨
+    expect(lines[0]).toMatch(/\[이름1\]: 과제 마감/);
+    expect(lines[1]).toMatch(/\[이름2\]: 금요일이야/);
+  });
+
+  test("새 메시지 없이 말투만 바뀌어 다시 받을 때는 같은 새 메시지를 다시 보낸다", async () => {
+    const rows = [row({ text: "토요일에 놀러 올래?", messageTime: before })];
+    const { service, calls } = setupSpy(rows);
+
+    await service.analyze(key);
+    rows.push(row({ text: "일요일도 괜찮아", messageTime: after }));
+    await service.analyze(key);
+    await service.saveRelation(key, { relation: "work", note: "" });
+    await service.analyze(key);
+
+    expect(calls.map(c => c.relation)).toEqual(["FRIEND", "FRIEND", "SUPERIOR"]);
+    expect(calls[2].text).toBe(calls[1].text);
+  });
+
+  test("새 메시지가 안내 문구뿐이면 예전처럼 최근 대화를 보낸다", async () => {
+    const rows = [row({ text: "토요일에 놀러 올래?", messageTime: before })];
+    const { service, calls } = setupSpy(rows);
+
+    await service.analyze(key);
+    rows.push(row({ text: "사진을 보냈습니다.", isPlaceholder: true, contentType: "image", messageTime: after }));
+    await service.analyze(key);
+
+    expect(calls).toHaveLength(2);
+    expect(calls[1].text).toContain("놀러 올래");
+    expect(calls[1].text).not.toContain("사진을 보냈습니다");
+  });
+
+  test("기준 시각이 없는 예전 결과(#108 전)만 있으면 최근 대화를 보낸다", async () => {
+    const base = Date.now() - 60_000;
+    const rows = [row({ text: "토요일에 놀러 올래?", messageTime: base })];
+    const { service, calls, aiReplies } = setupSpy(rows);
+    await aiReplies.save({
+      id: "old",
+      conversationId: key,
+      createdAt: base + 1,
+      relation: "FRIEND",
+      needsDecision: false,
+      summary: "예전 요약",
+      replies: [],
+    });
+    rows.push(row({ text: "일요일도 괜찮아", messageTime: base + 2 }));
+
+    await service.analyze(key);
+
+    expect(calls[0].text).toContain("놀러 올래");
+    expect(calls[0].text).toContain("일요일도 괜찮아");
   });
 });
 

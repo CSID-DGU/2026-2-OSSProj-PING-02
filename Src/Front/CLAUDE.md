@@ -98,6 +98,11 @@
     - 백그라운드 서비스 시작이 막히면(Android 8+ 제한) 그 묶음은 건너뛰고 앱을 열 때 보냄
     - TODO: 분석을 끈 친구(#79)는 머지 후 빼기, AI 전송 동의(`AI_TRANSFER`) 확인은 지금처럼 아직 없음
     - 아직 보내지 못한 대화방은 예전처럼 대화방을 열 때 보냄
+  - **AI로 보내는 내용 (#108)**: 처음 요약하는 대화방은 최근 메시지 20개(`AI_MESSAGE_LIMIT`), 그 뒤로는 **이전 요약 뒤에 온 메시지만** 보냄 (이미 요약한 메시지가 새 요약에 섞이지 않게). 기준은 결과에 같이 저장하는 `SavedAiReply.lastMessageTime`(`summarizedUntil`). 자동 요약·대화방 열기·답장 후보 요청이 모두 `aiReplyFor` 하나를 지남
+    - 줄마다 시각: `(12/1 14:05) [이름1]: 내용`, 같은 날은 `(14:40)`만 (`toLines`, 기기 시간대). 1,000자를 넘어 앞 줄을 빼면 남은 첫 줄에 날짜가 다시 붙음
+    - 말투만 바뀌어 다시 받을 때는 같은 새 메시지를 다시 보냄. 말투(relation)는 보내는 메시지가 아니라 최근 대화 전체로 정함(`relationMessages`, 캐시 확인과 같은 기준)
+    - 예외로 최근 메시지를 보냄: 새 메시지가 안내 문구뿐일 때, 기준이 없을 때(#108 전 결과·보관 기간이 지나 지워짐)
+    - TODO(백엔드): 직전 2~3개를 참고용 `context`로, 단톡 구분 `conversationType`, 입력 상한 상향은 백엔드 담당자에게 요청함. 반영되면 붙이기
   - **자동 갱신 (#71)**: 알림 리스너가 새 메시지를 저장하면 `NotificationEvents` → `NotificationStoreModule`이 JS 이벤트(`malssiat.notificationsSaved`, 내용 없음)를 보냄 → `ConversationService.onChange` → `useConversations`가 화면이 보이는 동안 0.5초 안의 이벤트를 묶어 다시 읽음. 앱이 앞으로 올 때도 다시 읽음. 로딩 표시 없이 내용만 바뀌고 AI는 부르지 않음. 연락 탭 목록은 `maintainVisibleContentPosition`으로 보던 자리 유지. 당겨서 새로고침은 없음
   - **알림 수집 켜기 (#83)**: 알림 리스너는 알림 접근 허용 + 수집 앱 목록(`services.collection`, 네이티브 `MonitoredAppsStore`)에 있는 앱만 저장. 온보딩 04가 알림 접근 설정을 실제로 열고(`devicePermissionService`의 `notificationListener`), 05 연동 앱이 수집 목록이 됨(`collectPackagesFor`, 문자는 삼성·Google 메시지 둘 다). `OnboardingProvider`가 진행 상황을 읽을 때·연동 앱을 바꿀 때 맞추고(연동 앱이 비면 그대로), 로그인하지 않은 상태면 비움(쌓인 알림은 그대로). 개발용 `NotificationDebug` 화면에서 직접 바꿀 수도 있음(다음 로그인 때 연동 앱 기준으로 다시 맞춰짐)
   - 알림 DB는 SQLCipher로 암호화돼 있음 (암호는 Android Keystore로 감싸 보관, 예전 평문 DB는 처음 열 때 옮김). DB는 다시 열 수 없는 게 확실할 때(키 없음·영구 무효·AEADBadTag, SQLITE_NOTADB·CORRUPT)만 지우고, 일시적인 실패는 지우지 않고 다시 시도. 원문은 **가입일부터 30일마다 전체 삭제**, 설정에서 지금 삭제하면 그날부터 다시 셈(#60) → `services.rawMessages`(`RawMessageService`, 네이티브 `getRetentionInfo`·`startRetentionCycle`·`deleteAllNow`). 자세한 내용은 README "알림 수집"

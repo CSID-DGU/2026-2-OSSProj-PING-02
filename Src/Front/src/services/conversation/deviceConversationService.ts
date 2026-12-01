@@ -66,7 +66,10 @@ const PACKAGE_TO_APP: Record<string, MessengerApp> = {
 const LIST_LIMIT = 1000;
 /** 상세에서 보여 줄 대화방 메시지 수 */
 const DETAIL_LIMIT = 200;
-/** AI에 넘길 최근 메시지 수 (서버 1,000자 상한은 requestAiReply가 오래된 것부터 잘라 맞춤) */
+/**
+ * AI에 넘길 최근 메시지 수. 이전 요약이 있으면 그 뒤의 새 메시지만 보냄 (#108).
+ * 서버 1,000자 상한은 requestAiReply가 오래된 것부터 잘라 맞춤
+ */
 const AI_MESSAGE_LIMIT = 20;
 export const STATE_KEY = "malssiat.deviceConversationState";
 /**
@@ -365,6 +368,17 @@ export const createDeviceConversationService = ({
     );
   };
 
+  /**
+   * 지금 대화(마지막 메시지 lastMessageTime)보다 앞서 요약한 결과가 어디까지 봤는지 (#108).
+   * 같은 대화를 말투만 바꿔 다시 받을 때는 그 결과를 건너뛰어 같은 새 메시지를 다시 보냄.
+   * 기준이 없으면(처음 요약·#108 전 결과·보관 기간이 지나 지워짐) undefined
+   */
+  const summarizedUntil = async (key: string, lastMessageTime: number) => {
+    const saved = await aiReplies.listByConversation(key);
+    return saved.find(r => r.lastMessageTime !== undefined && r.lastMessageTime < lastMessageTime)
+      ?.lastMessageTime;
+  };
+
   /** AI로 보낼 대화 내용이 있는지 (안내 문구만 있거나 기관·번호 발신자면 보내지 않음) */
   const canAskAi = (rows: StoredNotification[], analysis: Analysis) =>
     !analysis.tags.includes("info") && rows.some(r => !r.isPlaceholder);
@@ -414,10 +428,15 @@ export const createDeviceConversationService = ({
       .slice(-AI_MESSAGE_LIMIT)
       // 내 메시지는 보낸 사람 "나" + fromMe (결정 판단에서 빠지고 내 말투 판단에 씀, 내 인스타 아이디도 보내지 않음, #91)
       // 단톡에서 보낸 사람 이름이 빈 줄(카톡 미리보기 "표시 안 함")은 ": 내용"이 되지 않게 임시 이름 (#107)
+      // 시각을 같이 넘겨 AI가 시간 흐름을 알게 함 (#108)
       .map(r =>
         r.fromMe
-          ? { sender: "나", text: r.text, fromMe: true }
-          : { sender: group && !r.sender.trim() ? UNKNOWN_GROUP_SENDER : r.sender, text: r.text }
+          ? { sender: "나", text: r.text, time: r.messageTime, fromMe: true }
+          : {
+              sender: group && !r.sender.trim() ? UNKNOWN_GROUP_SENDER : r.sender,
+              text: r.text,
+              time: r.messageTime,
+            }
       );
     const chip = linked.conversation.relation;
     // 관계 설명: 연결된 1:1은 친구 memo, 아니면 대화방 설명 (linkConversation이 채움, #104)
@@ -507,11 +526,27 @@ export const createDeviceConversationService = ({
       );
     }
 
-    const request = (async () =>
-      requestAiReply(
-        { conversationId: key, messages, relation: chip, relationNote: note, names: await namesFor(rows) },
+    // 이전 요약 뒤에 온 메시지만 보냄 (이미 요약한 메시지가 새 요약에 섞이지 않게, #108).
+    // 새 메시지에 보낼 내용이 없으면(안내 문구뿐 등) 예전처럼 최근 메시지로
+    // TODO(백엔드 context 칸): 직전 메시지 2~3개를 참고용으로 따로 보내기
+    // (inFlight에 등록하기 전에 await하면 동시 요청이 한 번으로 묶이지 않아서 요청 안에서 읽음)
+    const request = (async () => {
+      const since = await summarizedUntil(key, last.messageTime);
+      const fresh = since === undefined ? messages : messages.filter(m => (m.time ?? 0) > since);
+      return requestAiReply(
+        {
+          conversationId: key,
+          messages: fresh.length > 0 ? fresh : messages,
+          // 말투는 보내는 메시지가 아니라 최근 대화 전체로 정함 (저장된 결과와 같은 말투인지 볼 때와 맞춤)
+          relationMessages: messages,
+          relation: chip,
+          relationNote: note,
+          names: await namesFor(rows),
+          lastMessageTime: last.messageTime,
+        },
         { ai, store: aiReplies, network }
-      ))();
+      );
+    })();
     inFlight.set(key, request);
     try {
       return await request;
