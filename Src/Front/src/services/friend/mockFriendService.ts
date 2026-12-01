@@ -63,14 +63,21 @@ const lastDirect = (conversations: typeof SEEDS) => {
 };
 
 // 06 E03-2: 이 친구 계정이 보낸 원문 (나중에 알림 DB 조회로 교체)
+// 원문 관리 개수(rawStatsOf)와 저장된 원문(getRawMessages, #151)이 같이 씀
+const rawMessagesOf = (accountIds: Set<string>) =>
+  SEEDS.flatMap(seed => seed.messages).filter(
+    m => m.accountId && accountIds.has(m.accountId)
+  );
+
+const isRecent = (receivedAt: string) =>
+  new Date(receivedAt).getTime() >= Date.now() - RETENTION_DAYS * DAY;
+
 const rawStatsOf = (accountIds: Set<string>): RawMessageStats => {
-  const times = SEEDS.flatMap(seed => seed.messages)
-    .filter(m => m.accountId && accountIds.has(m.accountId))
-    .map(m => new Date(m.receivedAt).getTime());
-  const monthAgo = Date.now() - RETENTION_DAYS * DAY;
+  const messages = rawMessagesOf(accountIds);
+  const times = messages.map(m => new Date(m.receivedAt).getTime());
   const oldest = times.length > 0 ? Math.min(...times) : null;
   return {
-    recentCount: times.filter(t => t >= monthAgo).length,
+    recentCount: messages.filter(m => isRecent(m.receivedAt)).length,
     nextDeleteAt:
       oldest === null ? null : new Date(oldest + RETENTION_DAYS * DAY).toISOString(),
     // TODO(API): 알림 DB 자동 삭제 기록 (지금은 기록이 없음)
@@ -198,6 +205,18 @@ export const createMockFriendService = ({
         rawStats: rawStatsOf(ids),
       };
       return detail;
+    },
+
+    async getRawMessages(personId) {
+      await delay(latency);
+      findPerson(personId);
+      return accountsOf(personId).map(account => ({
+        account: { ...account },
+        messages: rawMessagesOf(new Set([account.id]))
+          .filter(m => isRecent(m.receivedAt))
+          .map(m => ({ id: m.id, text: m.text, receivedAt: m.receivedAt }))
+          .sort((a, b) => a.receivedAt.localeCompare(b.receivedAt)),
+      }));
     },
 
     async getFirstWords(personId) {
