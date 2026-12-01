@@ -17,6 +17,7 @@ import {
   type MergeCandidate,
   type RawMessageStats,
 } from "./FriendService";
+import { applyInfoPatch } from "./friendInfo";
 import { FIRST_WORDS_DEFAULT } from "./mockFriendData";
 import { toMaskNames } from "../ai/maskNames";
 
@@ -42,6 +43,8 @@ interface FriendStore {
   accounts: Account[];
   // 한 번 가져온 연락처 id (다시 가져오지 않음)
   importedContactIds: string[];
+  // 가져온 연락처 id → 만든(또는 이어진) 친구 id (#139: 나중에 연락처에 번호가 생기면 그 친구에 채우려고)
+  contactPersons: Record<string, string>;
   // 연락 분석을 끈 계정
   analysisOff: string[];
   // E04 "다른 사람이에요"를 고른 NEW
@@ -50,6 +53,8 @@ interface FriendStore {
   contacted: Record<string, string>;
   // 지운 NEW 계정 → 지운 시각. 그 뒤에 새 메시지가 오면 다시 NEW로
   removedAccounts: Record<string, string>;
+  // 합쳐서 없어진 친구 id → 합쳐진 친구 id (#140, 예전 id로 저장된 일정 인원을 따라감)
+  mergedInto: Record<string, string>;
   nextId: number;
 }
 
@@ -57,10 +62,12 @@ const emptyStore = (): FriendStore => ({
   persons: [],
   accounts: [],
   importedContactIds: [],
+  contactPersons: {},
   analysisOff: [],
   sameNameDismissed: [],
   contacted: {},
   removedAccounts: {},
+  mergedInto: {},
   nextId: 1,
 });
 
@@ -214,6 +221,7 @@ export const createDeviceFriendService = ({
   // from의 계정을 모두 to로 옮기고 from은 지움 (메모는 이어 붙이고, 생일·전화번호는 to에 없을 때만)
   const absorb = (store: FriendStore, fromId: string, toId: string) => {
     const from = findPerson(store, fromId);
+    store.mergedInto[fromId] = toId;
     store.accounts = store.accounts.map(a =>
       a.personId === fromId ? { ...a, personId: toId } : a
     );
@@ -225,10 +233,32 @@ export const createDeviceFriendService = ({
               ...p,
               memo: mergeMemos(p.memo, from.memo),
               birthday: p.birthday ?? from.birthday,
+              birthYear: p.birthYear ?? from.birthYear,
               phone: p.phone ?? from.phone,
             }
           : p
       );
+  };
+
+  // #139 예전에 가져온 연락처에 번호가 생겼을 때 그 친구의 빈 전화번호 채우기
+  // 연락처 → 친구 기록(contactPersons)이 없으면(#139 전에 가져온 것) 그때 만든 친구를 이름으로 찾음
+  // (가져온 그 연락처로 만든 사람이라 다른 사람과 합치는 게 아님. 이름을 바꿨거나 번호가 이미 있으면 건너뜀)
+  const fillImportedPhone = (store: FriendStore, contact: Contact, accountId: string) => {
+    const recorded = store.contactPersons[contact.id];
+    const person = recorded
+      ? store.persons.find(p => p.id === recorded)
+      : store.persons.find(
+          p => p.isFriend && !p.phone && p.displayName === contact.name &&
+            !store.accounts.some(a => a.personId === p.id && a.app === "SMS")
+        );
+    if (!person) return;
+    store.contactPersons[contact.id] = person.id;
+    if (person.phone) return;
+    person.phone = contact.phone;
+    // 그 번호의 문자 계정이 아무에게도 없으면 이 친구의 계정으로 (문자 알림이 이 친구로 이어지게)
+    if (!store.accounts.some(a => a.id === accountId)) {
+      store.accounts.push({ id: accountId, personId: person.id, app: "SMS", senderName: contact.name });
+    }
   };
 
   // 연락 목록을 읽어 처음 보는 보낸 사람을 NEW로 더함. 계정별 최근 활동을 돌려줌
@@ -440,11 +470,8 @@ export const createDeviceFriendService = ({
 
     async updateInfo(personId, patch) {
       await update(store => {
-        const person = findPerson(store, personId);
-        const displayName = patch.displayName?.trim();
-        if (displayName) person.displayName = displayName;
-        if (patch.relation) person.relation = patch.relation;
-        if (patch.memo !== undefined) person.memo = patch.memo.trim() || undefined;
+        const person = applyInfoPatch(findPerson(store, personId), patch);
+        store.persons = store.persons.map(p => (p.id === personId ? person : p));
       });
     },
 
@@ -515,14 +542,19 @@ export const createDeviceFriendService = ({
         .map(a => ({ ...a }));
     },
 
-    // 온보딩 09에서 고른 연락처 → 친구 + 문자 계정(전화번호). 이미 가져온 연락처는 건너뜀
+    // 온보딩 09·설정 H03에서 고른 연락처 → 친구 + 문자 계정(전화번호). 이미 가져온 연락처는 새로 만들지 않음
+    // #139 이미 가져온 연락처에 그 뒤 번호가 생겼으면(처음엔 번호 없이 저장) 그 친구의 빈 전화번호만 채움 (있는 번호는 덮지 않음)
+    //   다른 사람(메신저 알림으로 생긴 친구 등)과 이름만 같다고 합치지는 않음 (온보딩 10 "자동으로 같은 사람으로 합치지 않아요")
     async importContacts(contacts: Contact[]) {
       await update(store => {
         for (const contact of contacts) {
-          if (store.importedContactIds.includes(contact.id)) continue;
-          store.importedContactIds.push(contact.id);
-          const phone = normalizePhone(contact.phone);
+          const phone = normalizePhone(contact.phone ?? "");
           const accountId = phone ? `SMS:tel:${phone}` : null;
+          if (store.importedContactIds.includes(contact.id)) {
+            if (phone) fillImportedPhone(store, contact, accountId!);
+            continue;
+          }
+          store.importedContactIds.push(contact.id);
           const existing = accountId
             ? store.accounts.find(a => a.id === accountId)
             : undefined;
@@ -533,9 +565,11 @@ export const createDeviceFriendService = ({
             person.displayName = contact.name;
             person.phone = person.phone ?? contact.phone;
             existing.senderName = contact.name;
+            store.contactPersons[contact.id] = person.id;
             continue;
           }
           const id = newPersonId(store);
+          store.contactPersons[contact.id] = id;
           store.persons.push({
             id,
             displayName: contact.name,
@@ -575,6 +609,7 @@ export const createDeviceFriendService = ({
         persons: store.persons.map(p => ({ ...p })),
         accounts: store.accounts.map(({ id, personId }) => ({ id, personId })),
         analysisOff: [...store.analysisOff],
+        mergedInto: { ...store.mergedInto },
       };
     },
   };

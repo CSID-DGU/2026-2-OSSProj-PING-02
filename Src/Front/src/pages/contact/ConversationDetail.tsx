@@ -20,7 +20,7 @@ import ReplySection, {
 import SendMessengerDialog from "@components/contact/SendMessengerDialog";
 import SessionCard from "@components/contact/SessionCard";
 import SummaryBlock from "@components/contact/SummaryBlock";
-import { ONBOARDING_IMAGES } from "@constants/onboardingImages";
+import newEmptyImage from "@assets/img/friend/malssi-new-empty.png";
 import ConversationSchedule from "@components/calendar/ConversationSchedule";
 import TabScreen from "@components/main/TabScreen";
 import { accountLabelOf, RELATION_OPTIONS } from "@constants/contact";
@@ -86,13 +86,18 @@ const directDialogText = (kind: ReplySendKind) => ({
 const messengerDialogTitle = (kind: ReplySendKind) =>
   `${SEND_WORD[kind]} 답장을 지금 보내볼까요?`;
 
-// 단톡 요약 카드 본문: AI 요약 → 분석 중 안내 → 마지막 메시지
-const summaryOf = ({ analysis, lastMessage }: Detail) =>
-  analysis.status === "done" && analysis.summary
+// 단톡 요약 카드 본문 (1:1 세션 카드는 SessionCard의 bodyOf가 같은 순서로). 카드가 본 범위(#120)의 마지막 메시지를 D04에서 보완했으면 그 요약을 먼저 (#142:
+// 붙여 넣은 요약은 대화방 AI 결과에 넣지 않아서, 1:1에서 보완한 마지막 메시지가 카드에 바로 보이게)
+export const summaryOf = (room: Detail) => {
+  const { analysis, lastMessage } = room;
+  const pasted = sourceMessagesOf(room).at(-1)?.pastedSummary;
+  if (pasted) return pasted;
+  return analysis.status === "done" && analysis.summary
     ? analysis.summary
     : analysis.status === "pending"
     ? "정리하는 중이에요…"
     : lastMessage.text;
+};
 
 const ConversationDetail = () => {
   const navigation = useAuthNavigation();
@@ -552,11 +557,7 @@ const DetailBody = ({
                 <EmptyText accessibilityRole="header">
                   {"새로 온 연락이 없어요.\n답장했거나 넘긴 연락은 여기서 정리돼요."}
                 </EmptyText>
-                <EmptyImage
-                  source={ONBOARDING_IMAGES.sittingSeeds.source}
-                  accessible={false}
-                  resizeMode="contain"
-                />
+                <EmptyImage source={newEmptyImage} accessible={false} />
               </Empty>
             )}
           </>
@@ -603,7 +604,8 @@ const Block = styled.View<{ $top: number }>`
   margin-top: ${({ $top }) => $top}px;
 `;
 
-// 06 친구 E02 빈 상태와 같은 배치: 문구(13/20 Medium, 가운데) → 32 → 캐릭터 120×110
+// 06 친구 E02 빈 상태(Figma 786:18885)와 같은 배치: 탭 아래 32 → 문구(13/20 Medium, 가운데) → 32 → 캐릭터 120×110
+// 그림은 친구 탭 빈 상태와 같은 malssi-new-empty (#137)
 const Empty = styled.View<{ $top: number }>`
   margin-top: ${({ $top }) => $top}px;
   align-items: center;

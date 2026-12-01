@@ -95,9 +95,10 @@ const ConversationSchedule = ({
   }, [opened, backRef]);
 
   // 1:1이면 그 사람을 인원으로 시작 (단체방은 비워 둠)
+  // 친구와 연결된 1:1은 친구 id (#140, 같은 친구의 다른 대화방에서도 보임), 연결이 없으면 대화방 id
   const me: EventPerson[] =
     conversation.kind === "direct"
-      ? [{ id: conversation.id, name: conversation.title }]
+      ? [{ id: conversation.personId ?? conversation.id, name: conversation.title }]
       : [];
 
   const dismiss = async (key: string) => {

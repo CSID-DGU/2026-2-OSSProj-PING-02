@@ -37,9 +37,11 @@ interface SessionCardProps {
   onSkip: (sessionId: string) => void;
 }
 
-// 카드 본문: 그 세션의 AI 요약 → 분석 중 안내 → 상대가 보낸 마지막 메시지
+// 카드 본문: 세션 마지막 메시지를 D04에서 보완했으면 그 요약(#142) → 그 세션의 AI 요약 → 분석 중 안내 → 상대가 보낸 마지막 메시지
 const bodyOf = (session: ConversationSession, roomStatus: AnalysisStatus) => {
   const { analysis, messages } = session;
+  const pasted = messages[messages.length - 1]?.pastedSummary;
+  if (pasted) return pasted;
   if (analysis.status === "done" && analysis.summary) return analysis.summary;
   if (analysis.status === "pending" && roomStatus !== "failed") {
     return "정리하는 중이에요…";

@@ -18,6 +18,7 @@ import {
   PERSONS,
 } from "./mockFriendData";
 import { friendMaskNames } from "./deviceFriendService";
+import { applyInfoPatch } from "./friendInfo";
 
 interface MockOptions {
   latency?: number;
@@ -97,6 +98,8 @@ export const createMockFriendService = ({
   // 연락 분석을 끈 계정, E04 "다른 사람이에요"를 고른 NEW
   const analysisOff = new Set<string>();
   const sameNameDismissed = new Set<string>();
+  // 합쳐서 없어진 친구 id → 합쳐진 친구 id (#140)
+  const mergedInto: Record<string, string> = {};
   const importedContactIds = new Set<string>();
 
   // NEW(isFriend false)도 06 목록·상세에 나옴
@@ -133,6 +136,7 @@ export const createMockFriendService = ({
   // 메모는 이어 붙이고, 생일·전화번호는 to에 없을 때만 가져옴
   const absorb = (fromId: string, toId: string) => {
     const from = findPerson(fromId);
+    mergedInto[fromId] = toId;
     accounts = accounts.map(a =>
       a.personId === fromId ? { ...a, personId: toId } : a
     );
@@ -144,6 +148,7 @@ export const createMockFriendService = ({
               ...p,
               memo: mergeMemos(p.memo, from.memo),
               birthday: p.birthday ?? from.birthday,
+              birthYear: p.birthYear ?? from.birthYear,
               phone: p.phone ?? from.phone,
             }
           : p
@@ -156,6 +161,7 @@ export const createMockFriendService = ({
         persons: persons.map(person => ({ ...person })),
         accounts: accounts.map(({ id, personId }) => ({ id, personId })),
         analysisOff: [...analysisOff],
+        mergedInto: { ...mergedInto },
       };
     },
 
@@ -285,19 +291,7 @@ export const createMockFriendService = ({
     async updateInfo(personId, patch) {
       await delay(150);
       findPerson(personId);
-      const displayName = patch.displayName?.trim();
-      persons = persons.map(p =>
-        p.id === personId
-          ? {
-              ...p,
-              ...(displayName ? { displayName } : {}),
-              ...(patch.relation ? { relation: patch.relation } : {}),
-              ...(patch.memo !== undefined
-                ? { memo: patch.memo.trim() || undefined }
-                : {}),
-            }
-          : p
-      );
+      persons = persons.map(p => (p.id === personId ? applyInfoPatch(p, patch) : p));
     },
 
     async addFriend(personId) {
@@ -364,7 +358,15 @@ export const createMockFriendService = ({
     async importContacts(contacts) {
       await delay(100);
       contacts.forEach(contact => {
-        if (importedContactIds.has(contact.id)) return;
+        if (importedContactIds.has(contact.id)) {
+          // #139 예전에 가져온 연락처에 번호가 생겼으면 그 친구의 빈 전화번호만 채움 (deviceFriendService와 같게)
+          if (contact.phone) {
+            persons = persons.map(p =>
+              p.id === `p-contact-${contact.id}` && !p.phone ? { ...p, phone: contact.phone } : p
+            );
+          }
+          return;
+        }
         importedContactIds.add(contact.id);
         persons = [
           ...persons,
