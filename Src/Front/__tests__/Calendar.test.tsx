@@ -169,8 +169,9 @@ describe("07 캘린더 F01", () => {
         ).length > 0,
       "검색 결과 민지"
     );
-    // 민지는 하트 친구 → 이름 앞 "!"를 읽어 줌
-    await pressByRole(root, "checkbox", checkboxLabel(root, "민지, 꼭 챙길 연락"));
+    // 인원 설정에는 "!"가 없음 (#154: 잘린 장문 표시라 메시지가 없는 인원 목록에는 붙이지 않음)
+    expect(checkboxLabel(root, "민지")).not.toContain("꼭 챙길 연락");
+    await pressByRole(root, "checkbox", checkboxLabel(root, "민지"));
     await press(root, "선택하기");
     await waitForText(root, "@민지");
 
@@ -282,8 +283,8 @@ describe("인원 설정 시트 (#140 친구 기준)", () => {
 
     // 순서는 친구 서비스 순서 그대로 (친구 탭과 같음), NEW도 나옴
     expect(checkboxRows(root).map((n) => n.props.accessibilityLabel)).toEqual([
-      "하트친구, 꼭 챙길 연락, 주말 약속 이야기",
-      "회사동료, 꼭 챙길 연락",
+      "하트친구, 주말 약속 이야기",
+      "회사동료",
       "그냥친구, 안부",
       "새발신자",
     ]);
