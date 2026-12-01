@@ -145,7 +145,19 @@ describe("홈·연락", () => {
     expect(selectedTab(root)).toEqual(["홈"]);
   });
 
-  test("모드 화면의 버튼은 고른 줄에 따라 연락 탭으로 간다", async () => {
+  // 연락 탭(D01) 안에서 선택된 탭 (전체·꼭 챙길 연락·미뤄둔 답장)
+  const selectedContactTab = (root: Instance) =>
+    root
+      .findAll(
+        n =>
+          typeof n.type === "string" &&
+          n.props.accessibilityRole === "tab" &&
+          n.props.accessibilityState?.selected &&
+          ["전체", "꼭 챙길 연락", "미뤄둔 답장"].includes(n.props.accessibilityLabel)
+      )
+      .map(n => n.props.accessibilityLabel);
+
+  const openHelpMode = async () => {
     const root = await renderApp();
     await waitForText(root, "오늘은 어떻게 도와드릴까요?");
     await pressByRole(root, "button", "상태 바꾸기");
@@ -154,8 +166,43 @@ describe("홈·연락", () => {
     // 기본 선택(추천 수정) → C04
     await waitForText(root, "한 줄 뼈대부터 시작해요");
     await waitForText(root, "꼭 챙길 연락 3개");
+    return root;
+  };
+
+  test("모드 화면 맨 위 '새로운 연락'(기본 선택) → 연락 탭 '전체' (#145)", async () => {
+    const root = await openHelpMode();
+    const radios = root
+      .findAll(n => typeof n.type === "string" && n.props.accessibilityRole === "radio")
+      .map(n => ({
+        label: n.props.accessibilityLabel as string,
+        selected: !!n.props.accessibilityState?.selected,
+      }));
+    // 새로운 연락 → 꼭 챙길 연락 → (미뤄둔 답장) → 오랜만에 안부 전하기, 처음엔 맨 위가 선택
+    expect(radios[0]).toEqual({ label: "새로운 연락, 새로왔거나, 새로오는 연락", selected: true });
+    expect(radios.map(r => r.label.split(",")[0])).toEqual([
+      "새로운 연락",
+      "꼭 챙길 연락 3개",
+      "오랜만에 안부 전하기",
+    ]);
     await press(root, "추천 답장 수정하기");
     expect(selectedTab(root)).toEqual(["연락"]);
+    await waitForText(root, "인식에 실패한 장문 메시지가 있어요");
+    expect(selectedContactTab(root)).toEqual(["전체"]);
+  });
+
+  test("'꼭 챙길 연락' 줄 → 연락 탭 '꼭 챙길 연락' 탭으로 (#145)", async () => {
+    const root = await openHelpMode();
+    await pressByRole(
+      root,
+      "radio",
+      root
+        .findAll(n => n.props.accessibilityRole === "radio" && /^꼭 챙길 연락 3개/.test(n.props.accessibilityLabel ?? ""))
+        .at(-1)!.props.accessibilityLabel
+    );
+    await press(root, "추천 답장 수정하기");
+    expect(selectedTab(root)).toEqual(["연락"]);
+    await waitForText(root, "인식에 실패한 장문 메시지가 있어요");
+    expect(selectedContactTab(root)).toEqual(["꼭 챙길 연락"]);
   });
 
   test("탭: 글자 탭으로 이동하고 선택 상태를 알린다", async () => {
