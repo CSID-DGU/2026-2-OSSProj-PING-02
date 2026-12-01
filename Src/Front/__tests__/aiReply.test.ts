@@ -14,6 +14,7 @@ import {
   parseAiReplyResponse,
   requestAiReply,
   ServiceError,
+  toLines,
   type AiReplyRequest,
   type AiReplyService,
 } from "../src/services";
@@ -206,6 +207,42 @@ describe("maskConversation", () => {
   });
 });
 
+// #108 메시지 시각 (기기 시간대 기준이라 로컬 시각으로 만듦)
+describe("메시지 시각 (#108)", () => {
+  const at = (month: number, day: number, hour: number, minute: number) =>
+    new Date(2026, month - 1, day, hour, minute).getTime();
+
+  test("첫 줄과 날짜가 바뀐 줄은 날짜까지, 같은 날은 시각만 붙인다", () => {
+    expect(
+      toLines([
+        { sender: "민수", text: "금요일에 밥 먹을래?", time: at(11, 30, 23, 50) },
+        { sender: "지은", text: "난 좋아", time: at(12, 1, 9, 5) },
+        { sender: "나", text: "그럼 7시?", time: at(12, 1, 14, 40), fromMe: true },
+      ])
+    ).toEqual([
+      "(11/30 23:50) 민수: 금요일에 밥 먹을래?",
+      "(12/1 09:05) 지은: 난 좋아",
+      "(14:40) 나: 그럼 7시?",
+    ]);
+  });
+
+  test("시각이 없으면 예전처럼 보낸 사람: 내용만", () => {
+    expect(toLines([{ sender: "민수", text: "뭐해?" }])).toEqual(["민수: 뭐해?"]);
+  });
+
+  test("시각은 가리지 않고, 앞 줄을 빼도 남은 첫 줄에 날짜가 붙는다", () => {
+    const masked = maskConversation(
+      [
+        { sender: "민수", text: "가".repeat(80), time: at(12, 1, 9, 0) },
+        { sender: "민수", text: "내 번호 010-1234-5678", time: at(12, 1, 9, 30) },
+      ],
+      ["민수"],
+      60
+    );
+    expect(masked.text).toBe("(12/1 09:30) [이름1]: 내 번호 [전화번호1]");
+  });
+});
+
 describe("requestAiReply", () => {
   const makeDeps = () => {
     const sent: AiReplyRequest[] = [];
@@ -275,6 +312,20 @@ describe("requestAiReply", () => {
       ],
     });
     expect(await store.listByConversation("room-1")).toEqual([saved]);
+  });
+
+  test("이번에 본 마지막 메시지 시각을 결과와 함께 저장한다 (#108)", async () => {
+    const { ai, store } = makeDeps();
+    const saved = await requestAiReply(
+      {
+        conversationId: "room-6",
+        names: [],
+        messages: [{ sender: "민수", text: "뭐해?", time: 900 }],
+        lastMessageTime: 900,
+      },
+      { ai, store, now: () => 1000 }
+    );
+    expect(saved.lastMessageTime).toBe(900);
   });
 
   test("앱이 결정 여부를 정해 넘긴 경우만 needsDecision을 보낸다", async () => {
