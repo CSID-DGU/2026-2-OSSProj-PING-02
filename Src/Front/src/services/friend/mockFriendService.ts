@@ -98,6 +98,8 @@ export const createMockFriendService = ({
   // 연락 분석을 끈 계정, E04 "다른 사람이에요"를 고른 NEW
   const analysisOff = new Set<string>();
   const sameNameDismissed = new Set<string>();
+  // 합쳐서 없어진 친구 id → 합쳐진 친구 id (#140)
+  const mergedInto: Record<string, string> = {};
   const importedContactIds = new Set<string>();
 
   // NEW(isFriend false)도 06 목록·상세에 나옴
@@ -134,6 +136,7 @@ export const createMockFriendService = ({
   // 메모는 이어 붙이고, 생일·전화번호는 to에 없을 때만 가져옴
   const absorb = (fromId: string, toId: string) => {
     const from = findPerson(fromId);
+    mergedInto[fromId] = toId;
     accounts = accounts.map(a =>
       a.personId === fromId ? { ...a, personId: toId } : a
     );
@@ -158,6 +161,7 @@ export const createMockFriendService = ({
         persons: persons.map(person => ({ ...person })),
         accounts: accounts.map(({ id, personId }) => ({ id, personId })),
         analysisOff: [...analysisOff],
+        mergedInto: { ...mergedInto },
       };
     },
 

@@ -294,6 +294,34 @@ describe("CalendarService", () => {
     expect(mine(await service.listForConversation("c1"))).toEqual(["카톡방 일정"]);
   });
 
+  test("친구를 합쳐 없어진 친구 id 인원의 일정도 합쳐진 친구의 대화방에서 나옴 (#140)", async () => {
+    const storage = createMemoryStorage();
+    // p-new(NEW)를 p1에 합쳤고, p-old는 p-new에 합쳐진 적이 있음 (여러 번 합침)
+    const service = createCalendarService({
+      storage,
+      friends: {
+        list: async () => [],
+        getLinks: async () => ({
+          persons: [],
+          accounts: [],
+          analysisOff: [],
+          mergedInto: { "p-new": "p1", "p-old": "p-new" },
+        }),
+      },
+      conversation: { get: async () => detail([], "p1") },
+      now: () => NOW,
+    });
+    const at = (day: number) => new Date(2026, 11, day, 12).toISOString();
+    await service.add({ title: "NEW 때 만든 일정", date: at(1), people: [{ id: "p-new", name: "010-1234-5678" }] });
+    await service.add({ title: "더 예전 일정", date: at(2), people: [{ id: "p-old", name: "민지" }] });
+    await service.add({ title: "다른 사람 일정", date: at(3), people: [{ id: "p2", name: "박소현" }] });
+
+    expect((await service.listForConversation("c9", "p1")).map(e => e.title)).toEqual([
+      "NEW 때 만든 일정",
+      "더 예전 일정",
+    ]);
+  });
+
   test("새 일정 발견: 같은 친구를 인원으로 넣은 같은 일정이 있으면 안 나옴 (#140)", async () => {
     const texts = ["11월 29일 오후 1시 청첩장 모임!", "12월 12일 결혼식이야"];
     const withFriend = setup(texts, "p1");

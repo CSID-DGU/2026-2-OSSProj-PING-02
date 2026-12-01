@@ -3,6 +3,7 @@ import { MOCK_DEMO_ACCOUNT } from "../src/services/auth/mockAuthService";
 import { createMockConversationService } from "../src/services/conversation/mockConversationService";
 import { createMockFriendService } from "../src/services/friend/mockFriendService";
 import { CALENDAR_STORAGE_KEYS } from "../src/services/calendar/CalendarService";
+import { toFriendPeople } from "../src/components/calendar/PeopleSheet";
 import {
   services,
   STORAGE_KEYS,
@@ -229,6 +230,25 @@ describe("인원 설정 시트 (#140 친구 기준)", () => {
     lastContactAt: lastTopic ? new Date(2026, 10, 22, 9).toISOString() : null,
     attention: false,
     lastTopic,
+  });
+
+  test("합쳐서 없어진 친구 id 인원은 합쳐진 친구로 바뀜 (toFriendPeople)", () => {
+    const minji = friend("p1", "민지", {}, ["KAKAOTALK"]);
+    const people = toFriendPeople(
+      [
+        { id: "p-new", name: "010-1234-5678" },
+        { id: "p1", name: "민지" },
+        { id: "p-gone", name: "지운 사람" },
+      ],
+      [minji],
+      [],
+      { "p-new": "p1" }
+    );
+    // 합쳐진 친구로 바뀌고 같은 친구는 하나로, 못 찾는 인원은 그대로
+    expect(people).toEqual([
+      { id: "p1", name: "민지" },
+      { id: "p-gone", name: "지운 사람" },
+    ]);
   });
 
   const openPeopleSheet = async () => {

@@ -12,6 +12,7 @@ import { formatRelative } from "@constants/contact";
 import { LINKED_APP_OPTIONS } from "@constants/onboarding";
 import {
   appsOf,
+  resolvePersonId,
   services,
   type ConversationSummary,
   type EventPerson,
@@ -45,19 +46,26 @@ type LoadState =
 const isMustCareFriend = ({ person }: FriendSummary) =>
   !!person.favorite || person.relation === "work";
 
-// 예전 인원(대화방 id) → 그 대화방과 연결된 친구 id. 못 찾으면 그대로 (같은 친구가 겹치면 하나로)
+// 예전 인원 → 지금 친구 id. 못 찾으면 그대로 (같은 친구가 겹치면 하나로)
+// - 합쳐서 없어진 친구 id → 합쳐진 친구 (mergedInto)
+// - 대화방 id(#140 이전 일정) → 그 대화방과 연결된 친구
 export const toFriendPeople = (
   people: EventPerson[],
   friends: FriendSummary[],
-  conversations: Pick<ConversationSummary, "conversation">[]
+  conversations: Pick<ConversationSummary, "conversation">[],
+  mergedInto: Record<string, string> = {}
 ): EventPerson[] => {
   const friendIds = new Set(friends.map(f => f.person.id));
   const result: EventPerson[] = [];
   people.forEach(p => {
     let next = p;
     if (!friendIds.has(p.id)) {
-      const personId = conversations.find(c => c.conversation.id === p.id)
-        ?.conversation.personId;
+      const merged = resolvePersonId(p.id, mergedInto);
+      const personId =
+        merged !== p.id
+          ? merged
+          : conversations.find(c => c.conversation.id === p.id)?.conversation
+              .personId;
       const friend = personId
         ? friends.find(f => f.person.id === personId)
         : undefined;
@@ -90,10 +98,14 @@ const PeopleSheet = ({
       services.friends.list(),
       // 예전 인원(대화방 id)을 친구로 바꿀 때만 씀. 못 읽으면 예전 인원은 그대로
       services.conversation.list().catch(() => []),
+      // 합쳐서 없어진 친구 id 인원을 합쳐진 친구로 바꿀 때만 씀 (#140). 못 읽으면 그대로
+      services.friends.getLinks().catch(() => null),
     ])
-      .then(([items, conversations]) => {
+      .then(([items, conversations, links]) => {
         if (!alive) return;
-        setPicked(toFriendPeople(selected, items, conversations));
+        setPicked(
+          toFriendPeople(selected, items, conversations, links?.mergedInto)
+        );
         setState({ status: "ready", items });
       })
       .catch(() => alive && setState({ status: "error" }));
