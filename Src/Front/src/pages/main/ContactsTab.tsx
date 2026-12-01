@@ -1,5 +1,6 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ActivityIndicator, FlatList } from "react-native";
+import { useRoute, type RouteProp } from "@react-navigation/native";
 import { useTheme } from "styled-components/native";
 import { Button } from "@core/ui/button";
 import ContactListControls from "@components/contact/ContactListControls";
@@ -23,6 +24,7 @@ import { useConversations } from "@hooks/useConversations";
 import { useHomeHelp } from "@hooks/useHomeHelp";
 import { usePermissionStep } from "@hooks/usePermissionStep";
 import { NOTIFICATION_ACCESS_COPY } from "@constants/onboarding";
+import type { AppParamList } from "@routes/types";
 import * as s from "./ContactsTab_styled";
 
 // 05 연락 D01 연락 목록 (Figma "05 연락 최종")
@@ -58,8 +60,14 @@ const ContactsTab = ({ title }: { title: string }) => {
     NOTIFICATION_ACCESS_COPY.label
   );
   const accessOff = isNotificationAccessOff(access);
-  const [tab, setTab] = useState<ContactTab>("all");
+  const { params } = useRoute<RouteProp<AppParamList, "ContactsMain">>();
+  const [tab, setTab] = useState<ContactTab>(params?.tab ?? "all");
   const [relation, setRelation] = useState<RelationFilter>("all");
+
+  // 홈 C03~C05 줄에서 올 때 그 탭으로 (#145). 같은 탭을 다시 골라도 반영되게 params가 새로 올 때마다
+  useEffect(() => {
+    if (params?.tab) setTab(params.tab);
+  }, [params]);
 
   // 단톡은 09-C로, 1:1은 08 연락 상세로
   const open = useOpenConversation();
