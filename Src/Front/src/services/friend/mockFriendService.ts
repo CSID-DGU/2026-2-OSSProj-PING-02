@@ -18,6 +18,7 @@ import {
   PERSONS,
 } from "./mockFriendData";
 import { friendMaskNames } from "./deviceFriendService";
+import { applyInfoPatch } from "./friendInfo";
 
 interface MockOptions {
   latency?: number;
@@ -144,6 +145,7 @@ export const createMockFriendService = ({
               ...p,
               memo: mergeMemos(p.memo, from.memo),
               birthday: p.birthday ?? from.birthday,
+              birthYear: p.birthYear ?? from.birthYear,
               phone: p.phone ?? from.phone,
             }
           : p
@@ -285,19 +287,7 @@ export const createMockFriendService = ({
     async updateInfo(personId, patch) {
       await delay(150);
       findPerson(personId);
-      const displayName = patch.displayName?.trim();
-      persons = persons.map(p =>
-        p.id === personId
-          ? {
-              ...p,
-              ...(displayName ? { displayName } : {}),
-              ...(patch.relation ? { relation: patch.relation } : {}),
-              ...(patch.memo !== undefined
-                ? { memo: patch.memo.trim() || undefined }
-                : {}),
-            }
-          : p
-      );
+      persons = persons.map(p => (p.id === personId ? applyInfoPatch(p, patch) : p));
     },
 
     async addFriend(personId) {
@@ -364,7 +354,15 @@ export const createMockFriendService = ({
     async importContacts(contacts) {
       await delay(100);
       contacts.forEach(contact => {
-        if (importedContactIds.has(contact.id)) return;
+        if (importedContactIds.has(contact.id)) {
+          // #139 예전에 가져온 연락처에 번호가 생겼으면 그 친구의 빈 전화번호만 채움 (deviceFriendService와 같게)
+          if (contact.phone) {
+            persons = persons.map(p =>
+              p.id === `p-contact-${contact.id}` && !p.phone ? { ...p, phone: contact.phone } : p
+            );
+          }
+          return;
+        }
         importedContactIds.add(contact.id);
         persons = [
           ...persons,

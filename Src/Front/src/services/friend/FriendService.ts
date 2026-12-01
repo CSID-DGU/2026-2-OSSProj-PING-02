@@ -37,6 +37,11 @@ export interface FriendInfoPatch {
   relation?: FriendRelation;
   // 관계 설명 (예전 관계 메모와 같은 값)
   memo?: string;
+  // #139 전화번호 (빈 문자열이면 지움)
+  phone?: string;
+  // #139 생일 "MM-DD"와 태어난 해 (null이면 지움)
+  birthday?: string;
+  birthYear?: number | null;
 }
 
 // 14 친구 상세
