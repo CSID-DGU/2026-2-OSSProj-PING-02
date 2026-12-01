@@ -22,7 +22,7 @@ export interface CalendarService {
   add(input: EventInput): Promise<CalendarEvent>;
   update(id: string, input: EventInput): Promise<CalendarEvent>;
   remove(id: string): Promise<void>;
-  // 05 연락 D03 관련 일정: 그 대화에서 찾았거나 그 사람이 인원에 있는 일정
+  // 05 연락 D03 관련 일정: 그 대화에서 찾았거나 그 사람(대화방 id 또는 친구 id personId)이 인원에 있는 일정
   // + personId(연결된 친구)가 있으면 그 친구 생일 (날짜순)
   listForConversation(
     conversationId: string,
@@ -71,9 +71,16 @@ const readJson = async <T>(
 };
 
 // 05 연락 D03 관련 일정: 그 대화에서 찾았거나 그 사람이 인원에 있는 일정
-const isRelated = (e: CalendarEvent, conversationId: string) =>
+// 인원 id는 친구 id (#140, 같은 친구의 카톡방·인스타방에서 같은 일정이 보임). 예전 일정은 대화방 id라 그것도 인정
+const isRelated = (
+  e: CalendarEvent,
+  conversationId: string,
+  personId?: string
+) =>
   e.source?.conversationId === conversationId ||
-  e.people.some(p => p.id === conversationId);
+  e.people.some(
+    p => p.id === conversationId || (!!personId && p.id === personId)
+  );
 
 const byDate = (a: CalendarEvent, b: CalendarEvent) =>
   a.date.localeCompare(b.date) || a.title.localeCompare(b.title);
@@ -192,7 +199,9 @@ export const createCalendarService = ({
         readEvents(),
         personId ? birthdays(personId) : Promise.resolve([]),
       ]);
-      const related = stored.filter(e => isRelated(e, conversationId));
+      const related = stored.filter(e =>
+        isRelated(e, conversationId, personId)
+      );
       return [...related, ...born].sort(byDate);
     },
 
@@ -207,8 +216,12 @@ export const createCalendarService = ({
       );
       const hidden = new Set(dismissed);
       // 그 대화에 같은 날짜·시간·장소 일정이 이미 저장돼 있으면 안 보임 (#100, 직접 추가한 것 포함)
+      // 같은 친구의 다른 대화방에서 그 친구를 인원으로 넣은 일정도 포함 (#140)
+      const personId = detail.conversation.personId ?? undefined;
       const saved = new Set(
-        stored.filter(e => isRelated(e, conversationId)).map(sameEventKey)
+        stored
+          .filter(e => isRelated(e, conversationId, personId))
+          .map(sameEventKey)
       );
       // 같은 일정을 말한 메시지 중 하나라도 추가·무시했으면 그 일정은 안 보임 (#100)
       return findEventsInMessages(detail.messages).filter(
