@@ -182,6 +182,31 @@ describe('정상 흐름', () => {
     expect(system.content).not.toContain(MARKER);
     expect(user.content).toContain(`<message>\n[친구A]: 이번 주 금요일에 저녁 먹을래? ${MARKER}\n</message>`);
   });
+
+  it('context·conversationType(GROUP)을 보내도 200 이고, 참고 메시지는 <context> 안에, 단톡 지시가 들어간다 (#111)', async () => {
+    const res = await ask(
+      await token(),
+      body({ context: `  [친구B]: 다들 이번 주 시간 돼? ${MARKER}  `, conversationType: 'GROUP' }),
+    );
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ summary: FAKE_SUMMARY, needsDecision: true, replies: DECISION_REPLIES });
+    const [system, user] = fake.requests[0].body.messages;
+    expect(system.content).not.toContain(MARKER);
+    expect(user.content).toContain(`<context>\n[친구B]: 다들 이번 주 시간 돼? ${MARKER}\n</context>\n<message>`);
+    expect(user.content).toContain('단톡방');
+  });
+
+  it.each([
+    ['DIRECT', { conversationType: 'DIRECT' }],
+    ['null', { conversationType: null, context: null }],
+    ['공백만 있는 context', { context: '   ' }],
+  ])('%s 이면 200 이고 단톡 지시·<context> 가 없다 (#111)', async (_label, over) => {
+    const res = await ask(await token(), body(over));
+    expect(res.status).toBe(200);
+    const user = fake.requests[0].body.messages[1].content;
+    expect(user).not.toContain('단톡방');
+    expect(user).not.toContain('<context>');
+  });
 });
 
 describe('인증과 입력 검사', () => {
@@ -213,10 +238,38 @@ describe('인증과 입력 검사', () => {
     expect(fake.requests).toHaveLength(0);
   });
 
-  it('1,000자를 넘으면 400 이고 외부로 보내지 않는다', async () => {
-    const res = await ask(await token(), body({ text: '가'.repeat(1001) }));
+  it('2,000자를 넘으면 400 이고 외부로 보내지 않는다 (#111, 이전 1,000자)', async () => {
+    const res = await ask(await token(), body({ text: '가'.repeat(2001) }));
     expect(res.status).toBe(400);
     expect(res.body.error.details).toEqual([{ field: 'text', reason: 'maxLength' }]);
+    expect(fake.requests).toHaveLength(0);
+  });
+
+  it.each([
+    ['conversationType 값 오류', { conversationType: 'TEAM' }],
+    ['context 가 숫자', { context: 123 }],
+    ['context 가 DTO 절대 상한(2,000자) 초과', { context: '나'.repeat(2001) }],
+  ])('%s 이면 400 VALIDATION_FAILED 이고 외부로 보내지 않는다 (#111)', async (_label, over) => {
+    const res = await ask(await token(), body(over));
+    expect(res.status).toBe(400);
+    expect(res.body.error.code).toBe('VALIDATION_FAILED');
+    expect(fake.requests).toHaveLength(0);
+  });
+
+  it('context 가 500자를 넘으면 400 field context 이고 외부로 보내지 않는다 (#111)', async () => {
+    const res = await ask(await token(), body({ context: '나'.repeat(501) }));
+    expect(res.status).toBe(400);
+    expect(res.body.error.code).toBe('VALIDATION_FAILED');
+    expect(res.body.error.details).toEqual([{ field: 'context', reason: 'maxLength' }]);
+    expect(fake.requests).toHaveLength(0);
+  });
+
+  it('context 에 가려지지 않은 전화번호가 있으면 400 UNMASKED_CONTENT field context (#111)', async () => {
+    const res = await ask(await token(), body({ context: `번호 010-9876-5432 ${MARKER}` }));
+    expect(res.status).toBe(400);
+    expect(res.body.error.code).toBe('UNMASKED_CONTENT');
+    expect(res.body.error.details).toEqual([{ field: 'context', reason: 'phone' }]);
+    expect(JSON.stringify(res.body)).not.toContain('9876');
     expect(fake.requests).toHaveLength(0);
   });
 
