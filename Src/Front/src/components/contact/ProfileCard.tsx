@@ -1,3 +1,4 @@
+import { Pressable } from "react-native";
 import styled from "styled-components/native";
 import {
   AvatarDefaultIcon,
@@ -13,14 +14,18 @@ import type { MessengerApp } from "@services";
 // 아바타 44 → 15 → 이름(titleProfile 16/26) + 관계 칩 / 전화번호 / 생일, 오른쪽 위 ✏️ · 아래 메신저 로고
 // 단체방(D05)은 전화번호·생일 줄 없이 방 이름 + 관계 칩 + 로고
 // - 관계가 없으면 칩을 숨김, 전화번호가 없으면 "전화번호가 없어요"(디자이너 확인), 생일이 없으면 "?"(시안)
-// - ✏️(친구 정보 수정)은 D06 친구 설정이라 06 친구 이슈에서. 지금은 모양만 (누를 수 없음)
+// - ✏️: 누르면 D06 친구 설정 (#133). onEdit이 없으면(단톡·친구와 연결 안 된 대화·D06 자신) 숨기고 자리만 둠
 interface ProfileCardProps {
   name: string;
   relationLabel?: string;
   apps: MessengerApp[];
   // 1:1만. undefined면 줄을 그리지 않음
   contact?: { phone: string | null; birthday: string | null };
+  onEdit?: () => void;
 }
+
+// ✏️ 12×11 → 터치 영역 48dp
+const EDIT_HIT_SLOP = 18;
 
 // "MM-DD" → "MM.DD" (연도는 받지 않음, 팀 확정)
 export const formatBirthday = (birthday: string) => birthday.replace("-", ".");
@@ -30,6 +35,7 @@ const ProfileCard = ({
   relationLabel,
   apps,
   contact,
+  onEdit,
 }: ProfileCardProps) => {
   const phone = contact?.phone ?? "전화번호가 없어요";
   const birthday = contact?.birthday ? formatBirthday(contact.birthday) : "?";
@@ -45,41 +51,54 @@ const ProfileCard = ({
 
   return (
     <SeedGradientBox id="contactProfile" radius={28} style={CARD}>
-      <Row accessible accessibilityLabel={label}>
-        <Avatar>
-          <AvatarDefaultIcon size={44} />
-        </Avatar>
-        <Info>
-          <NameRow>
-            <Name numberOfLines={1}>{name}</Name>
-            {relationLabel && (
-              <Chip>
-                {/* TODO(Figma 스타일 확인): 가장 가까운 captionRegular 12/17 */}
-                <ChipText>{relationLabel}</ChipText>
-              </Chip>
+      <Row>
+        {/* 카드 내용은 한 번에 읽고, ✏️는 따로 누를 수 있게 (내용 묶음과 ✏️를 나란히) */}
+        <Summary accessible accessibilityLabel={label}>
+          <Avatar>
+            <AvatarDefaultIcon size={44} />
+          </Avatar>
+          <Info>
+            <NameRow>
+              <Name numberOfLines={1}>{name}</Name>
+              {relationLabel && (
+                <Chip>
+                  {/* TODO(Figma 스타일 확인): 가장 가까운 captionRegular 12/17 */}
+                  <ChipText>{relationLabel}</ChipText>
+                </Chip>
+              )}
+            </NameRow>
+            {contact && (
+              <>
+                <Line>
+                  <LineIcon>
+                    <PhoneIcon />
+                  </LineIcon>
+                  <LineText numberOfLines={1}>{phone}</LineText>
+                </Line>
+                <Line>
+                  <LineIcon>
+                    <BirthdayIcon />
+                  </LineIcon>
+                  <LineText>{birthday}</LineText>
+                </Line>
+              </>
             )}
-          </NameRow>
-          {contact && (
-            <>
-              <Line>
-                <LineIcon>
-                  <PhoneIcon />
-                </LineIcon>
-                <LineText numberOfLines={1}>{phone}</LineText>
-              </Line>
-              <Line>
-                <LineIcon>
-                  <BirthdayIcon />
-                </LineIcon>
-                <LineText>{birthday}</LineText>
-              </Line>
-            </>
-          )}
-        </Info>
+          </Info>
+        </Summary>
         <Side>
-          {/* TODO(06 친구): 누르면 D06 친구 설정. 지금은 모양만 */}
-          <EditIcon />
-          <Logos>
+          {onEdit ? (
+            <Pressable
+              onPress={onEdit}
+              hitSlop={EDIT_HIT_SLOP}
+              accessibilityRole="button"
+              accessibilityLabel="친구 설정"
+            >
+              <EditIcon />
+            </Pressable>
+          ) : (
+            <EditSpace />
+          )}
+          <Logos accessible={false}>
             {apps.map(app => (
               <Logo key={app} source={APP_LOGO_SMALL[app]} accessible={false} />
             ))}
@@ -96,6 +115,18 @@ const Row = styled.View`
   flex-direction: row;
   align-items: flex-start;
   padding: 22px 24px 18px;
+`;
+
+const Summary = styled.View`
+  flex: 1;
+  flex-direction: row;
+  align-items: flex-start;
+`;
+
+// ✏️가 없을 때도 로고 줄 높이가 그대로이게 아이콘 자리만 (12×11)
+const EditSpace = styled.View`
+  width: 12px;
+  height: 11px;
 `;
 
 const Avatar = styled.View`

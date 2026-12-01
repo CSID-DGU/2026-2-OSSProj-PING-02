@@ -63,6 +63,8 @@ export type TabStackParamList = {
   // 05 친구
   // 06 E02·E03 친구 상세 / 15 첫마디 제안
   FriendDetail: { personId: string };
+  // 05 연락 D06 친구 설정 (#133, D03 프로필 ✏️): 친구 상세와 같은 화면, 머리만 "친구 설정" + 프로필 카드
+  FriendSettings: { personId: string };
   FirstWords: { personId: string };
   // 06 친구 E05 첫마디 보내기: 친구 고르기 → FirstWords
   FirstWordsPick: undefined;
