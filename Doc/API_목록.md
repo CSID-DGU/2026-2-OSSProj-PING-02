@@ -116,7 +116,7 @@
 }
 ```
 - 회원가입 화면에서 약관 `id`를 가져와 `termsAgreements`에 넣습니다.
-- 현재 시드 데이터는 3건(`PRIVACY`, `SERVICE`, `AI_TRANSFER`)입니다. `AI_TRANSFER`(외부 AI 서버 전송·국외 이전 동의)는 **초안이며 선택 동의**입니다.
+- 현재 시드 데이터는 3건(`PRIVACY`, `SERVICE`, `AI_TRANSFER`)입니다. `AI_TRANSFER`(외부 AI 서버 전송·국외 이전 동의)는 **필수 동의**입니다 (#149 팀 결정, 철회는 회원 탈퇴로).
 
 ---
 
@@ -552,4 +552,4 @@
 - 요청 제한(429) 응답 형식: `RATE_LIMITED` + `Retry-After` 헤더로 확인됨 (보안 e2e 테스트)
 - 연동 예시(curl)와 시나리오: `Doc/연동_가이드_curl.md` 참고
 - AI 답장: 사용할 모델, OpenRouter 계정(“ZDR only” 설정, API 키 사용 한도), 호출 한도 확정 필요. 실제 OpenRouter 호출은 아직 검증 전 (`Doc/AI_답장_API_명세.md` 5.5)
-- 외부 AI 전송 동의 약관(`AI_TRANSFER`): 초안, 선택 동의로 시드에 들어감. 문구와 필수 여부는 법률 검토 후 확정 (`Doc/약관_초안_AI전송.md`)
+- 외부 AI 전송 동의 약관(`AI_TRANSFER`): #149부터 필수 동의로 시드에 들어감 (문구 `Doc/terms/ai-transfer.md`). 실서버 DB는 seed를 다시 돌려야 바뀜. 문구는 법률 검토 후 확정
