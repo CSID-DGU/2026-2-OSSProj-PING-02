@@ -219,3 +219,26 @@ test("아이디 찾기는 이메일만 받고, 가입 여부와 관계없이 메
   await waitForText(root, "메일을 확인해 주세요");
   expect(findText(root, "가입된 이메일이라면 아이디를 보냈어요.").length).toBe(1);
 });
+
+// #149 외부 AI 전송 동의는 필수: 서버(mock) 값대로 [필수]로 보이고, 동의하지 않으면 가입할 수 없음
+test("회원가입: 외부 AI 전송 동의도 [필수], 동의하지 않으면 필수 약관 안내 (#149)", async () => {
+  const root = await renderApp();
+  await press(root, "시작하기");
+  await press(root, "회원가입");
+  await waitForText(root, "[필수] 외부 AI 서버 전송·국외 이전 동의");
+  expect(findText(root, "[선택] 외부 AI 서버 전송·국외 이전 동의").length).toBe(0);
+  // 선택 약관이 없으니 "선택 항목은 동의하지 않아도…" 안내도 없음
+  expect(findText(root, "선택 항목은 동의하지 않아도 가입할 수 있어요.").length).toBe(0);
+
+  // 서비스·개인정보만 동의하면 아직 필수 약관 안내
+  await pressByRole(root, "checkbox", "[필수] 서비스 이용약관 동의");
+  await pressByRole(root, "checkbox", "[필수] 개인정보 수집 및 이용 동의");
+  await press(root, "회원가입");
+  expect(findText(root, "필수 약관에 모두 동의해주세요.").length).toBe(1);
+
+  // AI 전송 동의까지 하면 약관 안내는 사라짐 (다른 칸 안내는 그대로)
+  await pressByRole(root, "checkbox", "[필수] 외부 AI 서버 전송·국외 이전 동의");
+  await press(root, "회원가입");
+  expect(findText(root, "필수 약관에 모두 동의해주세요.").length).toBe(0);
+  expect(findText(root, "이름을 입력해주세요.").length).toBe(1);
+});
