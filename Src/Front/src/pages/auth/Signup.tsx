@@ -405,8 +405,13 @@ const Signup = () => {
           {terms.length > 0 && (
             <s.Terms>
               <s.AgreeAllBox $error={!!errors.terms}>
+                {/* "(선택 항목 포함)"은 선택 약관이 있을 때만 (#158 후속: #149부터 서버 약관이 모두 필수) */}
                 <Checkbox
-                  label="모두 동의해요 (선택 항목 포함)"
+                  label={
+                    terms.some((t) => !t.required)
+                      ? "모두 동의해요 (선택 항목 포함)"
+                      : "모두 동의해요"
+                  }
                   checked={agreeAll}
                   onChange={handleAgreeAll}
                   emphasis

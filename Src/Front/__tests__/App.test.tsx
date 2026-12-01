@@ -229,6 +229,9 @@ test("회원가입: 외부 AI 전송 동의도 [필수], 동의하지 않으면 
   expect(findText(root, "[선택] 외부 AI 서버 전송 및 국외 이전 동의").length).toBe(0);
   // 선택 약관이 없으니 "선택 항목은 동의하지 않아도…" 안내도 없음
   expect(findText(root, "선택 항목은 동의하지 않아도 가입할 수 있어요.").length).toBe(0);
+  // 전체 동의도 "(선택 항목 포함)" 없이 (#158 후속)
+  expect(findText(root, "모두 동의해요").length).toBe(1);
+  expect(findText(root, "모두 동의해요 (선택 항목 포함)").length).toBe(0);
 
   // 서비스·개인정보만 동의하면 아직 필수 약관 안내
   await pressByRole(root, "checkbox", "[필수] 서비스 이용약관");
@@ -241,4 +244,19 @@ test("회원가입: 외부 AI 전송 동의도 [필수], 동의하지 않으면 
   await press(root, "회원가입");
   expect(findText(root, "필수 약관에 모두 동의해주세요.").length).toBe(0);
   expect(findText(root, "이름을 입력해주세요.").length).toBe(1);
+});
+
+// #158 후속: 선택 약관이 있을 때만 전체 동의에 "(선택 항목 포함)"과 선택 안내
+test("회원가입: 선택 약관이 있으면 전체 동의에 \"(선택 항목 포함)\" (#158 후속)", async () => {
+  const getTerms = jest.spyOn(services.auth, "getTerms").mockResolvedValue([
+    { id: "t1", type: "SERVICE", version: "1.0.0", required: true, title: "서비스 이용약관", url: "https://example.com/s" },
+    { id: "t2", type: "MARKETING", version: "1.0.0", required: false, title: "마케팅 정보 수신 동의", url: "https://example.com/m" },
+  ] as never);
+  const root = await renderApp();
+  await press(root, "시작하기");
+  await press(root, "회원가입");
+  await waitForText(root, "[선택] 마케팅 정보 수신 동의");
+  expect(findText(root, "모두 동의해요 (선택 항목 포함)").length).toBe(1);
+  expect(findText(root, "선택 항목은 동의하지 않아도 가입할 수 있어요.").length).toBe(1);
+  getTerms.mockRestore();
 });
