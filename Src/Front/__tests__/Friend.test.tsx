@@ -12,6 +12,7 @@ import {
   pressBack,
   pressByRole,
   renderApp,
+  toggle,
   type,
   waitForNoText,
   waitForText,
@@ -605,7 +606,7 @@ describe("06 E03-1 연결 계정 · E03-3/4 연결 관리 시트", () => {
 });
 
 describe("06 E03-2 원문 관리", () => {
-  test("최근 한 달 개수·다음 자동 삭제 날짜, 저장된 원문은 최근 대화로", async () => {
+  test("최근 한 달 개수·다음 자동 삭제 날짜", async () => {
     const root = await openFriends();
     await openFriend(root, "민지");
     await pressByRole(root, "tab", "원문 관리");
@@ -613,11 +614,6 @@ describe("06 E03-2 원문 관리", () => {
     expect(hasTextContaining(root, "최근 한 달 간")).toBe(true);
     expect(findText(root, "아직 삭제된 이력이 존재하지 않아요.").length).toBe(1);
     expect(hasTextContaining(root, "아직 저장된 원문이 없어요.")).toBe(false);
-
-    const { rawStats } = await services.friends.get("p-minji");
-    await pressByRole(root, "button", `저장된 원문, 최근 한 달 간 ${rawStats.recentCount}개`);
-    // 연락 상세(D03, #77 최종 시안)의 프로필 카드 전화번호
-    await waitForText(root, "010-1234-5678");
   });
 
   test("원문이 없는 친구는 누를 수 없음", async () => {
@@ -627,8 +623,136 @@ describe("06 E03-2 원문 관리", () => {
     await waitForText(root, "최근 한 달 간 0개");
     await waitForText(root, "아직 저장된 원문이 없어요.");
     expect(
-      root.findAll(n => n.props.accessibilityHint === "눌러서 최근 대화를 봐요").length
+      root.findAll(n => n.props.accessibilityHint === "눌러서 저장된 원문을 봐요").length
     ).toBe(0);
+  });
+});
+
+// D06 원문 관리 → 저장된 원문 (#151): 같은 탭 안 두 번째 단계, 계정마다 원문 말풍선 + 체크
+describe("원문 관리 → 저장된 원문 (#151)", () => {
+  const KAKAO_ROW = "민지, 010-1234-5678, 1개";
+  const INSTA_ROW = "minji_daily, 민지, 0개";
+
+  const checkState = (root: Instance, label: string) =>
+    root
+      .findAll(
+        n =>
+          n.props.accessibilityRole === "checkbox" &&
+          typeof n.props.onPress === "function" &&
+          n.props.accessibilityLabel === label
+      )
+      .at(-1)?.props.accessibilityState?.checked;
+
+  const messageChecks = (root: Instance) =>
+    root.findAll(n => typeof n.type === "string" && n.props.testID === "saved-raw-message");
+
+  const openSaved = async () => {
+    const root = await openFriends();
+    await openFriend(root, "민지");
+    await pressByRole(root, "tab", "원문 관리");
+    await waitForText(root, "다음 자동 삭제 날짜");
+    const { rawStats } = await services.friends.get("p-minji");
+    await pressByRole(root, "button", `저장된 원문, 최근 한 달 간 ${rawStats.recentCount}개`);
+    await waitUntil(() => checkState(root, KAKAO_ROW) !== undefined, "저장된 원문 목록");
+    return root;
+  };
+
+  test("저장된 원문 > → 같은 탭 안 목록 (연락 상세로 가지 않음): 계정 줄·말풍선, 0개 계정은 상자 없음", async () => {
+    const root = await openSaved();
+    expect(findText(root, "저장된 원문").length).toBeGreaterThan(0);
+    // 연락 상세가 아니라 친구 상세 그대로 (하위 탭이 보임, 원문 관리 첫 화면 줄은 없음)
+    expect(findText(root, "연결 계정").length).toBeGreaterThan(0);
+    expect(findText(root, "다음 자동 삭제 날짜").length).toBe(0);
+    // 계정 줄: 카카오톡 이름 / 전화번호 / 1개, 인스타그램 아이디(없으면 이름) / 친구 이름 / 0개
+    expect(findText(root, "민지").length).toBeGreaterThan(0);
+    expect(findText(root, "1개").length).toBe(1);
+    expect(findText(root, "minji_daily").length).toBe(1);
+    expect(findText(root, "0개").length).toBe(1);
+    expect(checkState(root, INSTA_ROW)).toBe(true);
+    // 말풍선은 카카오톡 1개만 (인스타그램 0개는 상자 없음), 처음엔 모두 선택
+    const bubbles = messageChecks(root);
+    expect(bubbles.length).toBe(1);
+    expect(bubbles[0].props.accessibilityLabel).toContain("오랜만이야");
+    expect(bubbles[0].props.accessibilityState.checked).toBe(true);
+    expect(checkState(root, KAKAO_ROW)).toBe(true);
+
+    // 개수 합 = 원문 관리 첫 화면 "최근 한 달 간 N개"
+    const groups = await services.friends.getRawMessages("p-minji");
+    const { rawStats } = await services.friends.get("p-minji");
+    expect(groups.reduce((n, g) => n + g.messages.length, 0)).toBe(rawStats.recentCount);
+  });
+
+  test("체크: 계정 체크로 전체 해제·선택, 말풍선 하나를 해제하면 계정 체크는 해제 모양", async () => {
+    const base = createMockFriendService({ latency: 50 });
+    const minjiKakao = (await base.get("p-minji")).accounts[0];
+    const at = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+    services.friends = {
+      ...base,
+      getRawMessages: async () => [
+        {
+          account: minjiKakao,
+          messages: [
+            { id: "r1", text: "민지야 나 지금 너네 집 근처에 볼 일 있어서 왔어!", receivedAt: at(30) },
+            { id: "r2", text: "시간되면 잠깐 얼굴 볼래?", receivedAt: at(20) },
+          ],
+        },
+      ],
+    };
+    const root = await openFriends();
+    await openFriend(root, "민지");
+    await pressByRole(root, "tab", "원문 관리");
+    await waitForText(root, "다음 자동 삭제 날짜");
+    await pressByRole(root, "button", "저장된 원문, 최근 한 달 간 1개");
+    const row = "민지, 010-1234-5678, 2개";
+    await waitUntil(() => checkState(root, row) !== undefined, "저장된 원문 목록");
+    // 보낸 시각 순
+    expect(messageChecks(root).map(n => n.props.accessibilityLabel)).toEqual([
+      "민지야 나 지금 너네 집 근처에 볼 일 있어서 왔어!",
+      "시간되면 잠깐 얼굴 볼래?",
+    ]);
+    const first = "민지야 나 지금 너네 집 근처에 볼 일 있어서 왔어!";
+    const second = "시간되면 잠깐 얼굴 볼래?";
+
+    await toggle(root, row);
+    expect(checkState(root, row)).toBe(false);
+    expect(checkState(root, first)).toBe(false);
+    expect(checkState(root, second)).toBe(false);
+
+    await toggle(root, row);
+    expect(checkState(root, row)).toBe(true);
+    expect(checkState(root, first)).toBe(true);
+
+    // 하나만 해제 → 계정 체크는 해제 모양, 다시 누르면 전체 선택
+    await toggle(root, first);
+    expect(checkState(root, first)).toBe(false);
+    expect(checkState(root, second)).toBe(true);
+    expect(checkState(root, row)).toBe(false);
+    await toggle(root, row);
+    expect(checkState(root, first)).toBe(true);
+    expect(checkState(root, row)).toBe(true);
+  });
+
+  test("앱바 ←·안드로이드 뒤로가기는 원문 관리 첫 화면으로, 다른 하위 탭 갔다 오면 첫 화면", async () => {
+    const root = await openSaved();
+    await pressByRole(root, "button", "뒤로 가기");
+    await waitForText(root, "다음 자동 삭제 날짜");
+    // 친구 상세 그대로 (목록으로 나가지 않음)
+    expect(findText(root, "연결 계정").length).toBeGreaterThan(0);
+
+    const { rawStats } = await services.friends.get("p-minji");
+    await pressByRole(root, "button", `저장된 원문, 최근 한 달 간 ${rawStats.recentCount}개`);
+    await waitUntil(() => checkState(root, KAKAO_ROW) !== undefined, "저장된 원문 목록");
+    await pressBack();
+    await waitForText(root, "다음 자동 삭제 날짜");
+    expect(findText(root, "연결 계정").length).toBeGreaterThan(0);
+
+    await pressByRole(root, "button", `저장된 원문, 최근 한 달 간 ${rawStats.recentCount}개`);
+    await waitUntil(() => checkState(root, KAKAO_ROW) !== undefined, "저장된 원문 목록");
+    await pressByRole(root, "tab", "연결 계정");
+    await waitForText(root, "연결된 계정");
+    await pressByRole(root, "tab", "원문 관리");
+    await waitForText(root, "다음 자동 삭제 날짜");
+    expect(checkState(root, KAKAO_ROW)).toBeUndefined();
   });
 });
 

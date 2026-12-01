@@ -31,6 +31,19 @@ export interface RawMessageStats {
   lastDeletedAt: string | null;
 }
 
+// D06 원문 관리 → 저장된 원문 (#151): 계정마다 그 계정이 보낸 원문 (rawStats.recentCount와 같은 범위)
+export interface RawMessageItem {
+  id: string;
+  text: string;
+  receivedAt: string;
+}
+
+export interface AccountRawMessages {
+  account: Account;
+  // 보낸 시각 순 (오래된 것부터). 없으면 빈 배열
+  messages: RawMessageItem[];
+}
+
 // 06 E03 기본 정보 (자동 저장)
 export interface FriendInfoPatch {
   displayName?: string;
@@ -100,6 +113,8 @@ export interface FriendService {
   // 06 목록 별/하트 색칠
   setFavorite(personId: string, favorite: boolean): Promise<void>;
   get(personId: string): Promise<FriendDetail>;
+  // D06 저장된 원문 (#151): 이 친구의 연결된 계정마다 보관 기간 안의 원문 (계정 순서는 get과 같음)
+  getRawMessages(personId: string): Promise<AccountRawMessages[]>;
   // 15 첫마디 제안 (부담 없는 안부, 자동 전송 없음)
   getFirstWords(personId: string): Promise<string[]>;
   setFrozen(personId: string, frozen: boolean): Promise<void>;
