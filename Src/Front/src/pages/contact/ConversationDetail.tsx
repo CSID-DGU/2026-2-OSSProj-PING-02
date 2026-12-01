@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ComponentRef } from "react";
 import { BackHandler, ScrollView, StyleSheet } from "react-native";
 import {
   useFocusEffect,
@@ -28,6 +28,7 @@ import { useAuthNavigation } from "@hooks/useAuthNavigation";
 import { useConversationDetail } from "@hooks/useConversationDetail";
 import { useHomeHelp } from "@hooks/useHomeHelp";
 import { useReplyFlow } from "@hooks/useReplyFlow";
+import { useScrollToFocusedInput } from "@hooks/useScrollToFocusedInput";
 import {
   appsOf,
   CONVERSATION_ERROR_CODE,
@@ -164,6 +165,9 @@ const DetailBody = ({
   const [deferFor, setDeferFor] = useState<{ sessionId?: string } | null>(null);
   const [deferSaving, setDeferSaving] = useState(false);
   const sending = useRef(false);
+  // 관계 설명·답장 입력칸을 누르면 키보드 위로 (#158)
+  const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
+  const revealInput = useScrollToFocusedInput(scrollRef);
   // 관련 일정 탭 안 일정 상세가 열려 있으면 뒤로가기를 그쪽이 처리
   const scheduleBack = useRef<(() => boolean) | null>(null);
   // 1:1 세션 카드마다 답장 단계 되돌리기 (#143)
@@ -405,6 +409,8 @@ const DetailBody = ({
   return (
     <TabScreen title="연락" onBack={back} divider={false} background="surface">
       <ScrollView
+        ref={scrollRef}
+        onLayout={revealInput}
         contentContainerStyle={styles.content}
         keyboardShouldPersistTaps="handled"
       >
