@@ -16,7 +16,7 @@ export interface Person {
   // 얼려둔 관계: 사용자가 잠시 쉬어 두기로 한 친구
   frozen: boolean;
   // 05 연락 D03 프로필 카드. 연락처에 없는 친구(알림으로만 잡힌 친구)는 없음 → "전화번호가 없어요"
-  // TODO(06 친구): 기기 연락처(ContactsService)와 연결. 지금은 mock 데이터에만 있음
+  // 실기기는 온보딩 09에서 가져온 연락처 번호 (deviceFriendService.importContacts)
   phone?: string;
   // 06 친구: 관계 (친구 탭 칩·필터). NEW(아직 친구로 등록 안 한 발신자, isFriend false)는 없음
   relation?: FriendRelation;
