@@ -1,10 +1,11 @@
-import type { ReactNode } from "react";
+import { useRef, type ReactNode, type ComponentRef } from "react";
 import { ScrollView, StyleSheet } from "react-native";
 import styled from "styled-components/native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Header } from "@core/ui/header";
 import NotificationBell from "@components/main/NotificationBell";
 import { useAuthNavigation } from "@hooks/useAuthNavigation";
+import { useScrollToFocusedInput } from "@hooks/useScrollToFocusedInput";
 
 // 08 설정 화면 공통 틀 (Figma Appbar_back): 흰 배경, 가운데 제목 + 왼쪽 뒤로가기 + 오른쪽 🔔
 // 내용은 좌우 16(카드 폭 328)으로 스크롤. gap은 화면마다 (H01 12, H07 4)
@@ -30,6 +31,9 @@ const SettingsLayout = ({
 }: SettingsLayoutProps) => {
   const insets = useSafeAreaInsets();
   const navigation = useAuthNavigation();
+  // 입력칸을 누르면 키보드 위로 자동 스크롤 (#158)
+  const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
+  const revealInput = useScrollToFocusedInput(scrollRef);
   return (
     <Screen $top={insets.top}>
       <Header
@@ -43,6 +47,8 @@ const SettingsLayout = ({
       <KeyboardAvoiding behavior="padding">
         {/* handled: 키보드가 열린 채 버튼(팝업·시트 포함, 이 아래에 그려짐)을 누르면 첫 탭이 키보드 닫기로 먹히지 않게 */}
         <ScrollView
+          ref={scrollRef}
+          onLayout={revealInput}
           contentContainerStyle={[styles.content, { gap }]}
           keyboardShouldPersistTaps="handled"
         >

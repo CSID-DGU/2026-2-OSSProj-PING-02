@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ComponentRef } from "react";
 import { ScrollView } from "react-native";
+import { useScrollToFocusedInput } from "@hooks/useScrollToFocusedInput";
 import { useRoute, type RouteProp } from "@react-navigation/native";
 import styled from "styled-components/native";
 import { Button } from "@core/ui/button";
@@ -105,6 +106,9 @@ const FriendDetail = () => {
   const [sameName, setSameName] = useState<FriendSummary | null>(null);
   const [suggestions, setSuggestions] = useState<Account[]>([]);
   const busy = useRef(false);
+  // 기본 정보 입력칸을 누르면 키보드 위로 (#158)
+  const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
+  const revealInput = useScrollToFocusedInput(scrollRef);
 
   const load = useCallback(() => services.friends.get(personId), [personId]);
   // 새 메시지가 저장되면 다시 읽음 (#136). 기본 정보 입력칸은 처음 값만 받아서 쓰던 글자는 그대로
@@ -362,7 +366,12 @@ const FriendDetail = () => {
       background="surface"
       onBack={() => (savedRaw ? setRawStep("main") : navigation.goBack())}
     >
-      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={scrollContent}>
+      <ScrollView
+        ref={scrollRef}
+        onLayout={revealInput}
+        keyboardShouldPersistTaps="handled"
+        contentContainerStyle={scrollContent}
+      >
         {settings ? (
           // D06: D03과 같은 프로필 카드 (✏️는 이 화면이라 숨김)
           detail && (
