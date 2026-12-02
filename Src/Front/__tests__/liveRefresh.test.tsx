@@ -86,6 +86,21 @@ const hideFriendUntilShown = (name: string) => {
   };
 };
 
+
+// 친구 줄(접근성 이름에 메신저 이름이 들어감)이 보일 때까지. #172부터 홈 카드에도 같은 이름이 나와서 이름만으로 기다리면 홈 카드를 누름
+const waitForFriendRow = (root: Instance, name: string) =>
+  waitUntil(
+    () =>
+      root.findAll(
+        n =>
+          n.props.accessibilityRole === "button" &&
+          typeof n.props.accessibilityLabel === "string" &&
+          n.props.accessibilityLabel.startsWith(`${name}, `) &&
+          /카카오톡|인스타그램|문자/.test(n.props.accessibilityLabel)
+      ).length > 0,
+    `친구 줄 ${name}`
+  );
+
 describe("#136 06 친구 목록", () => {
   test("보는 동안 새 메시지가 저장되면 다시 읽음", async () => {
     const show = hideFriendUntilShown("유영서");
@@ -115,7 +130,7 @@ describe("#136 06 친구 상세", () => {
   test("보는 동안 새 메시지가 저장되면 다시 읽음 (친구 줄 이름)", async () => {
     const root = await openApp();
     await pressByRole(root, "tab", "친구");
-    await waitForText(root, "민지");
+    await waitForFriendRow(root, "민지");
     await pressByRole(root, "button", "민지");
     await waitForText(root, "관계 설명");
 

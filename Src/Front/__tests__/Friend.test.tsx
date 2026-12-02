@@ -127,6 +127,21 @@ const favoriteChecked = (root: Instance, name: string) =>
     )
     .at(-1)?.props.accessibilityState?.checked;
 
+
+// 친구 줄(접근성 이름에 메신저 이름이 들어감)이 보일 때까지. #172부터 홈 카드에도 같은 이름이 나와서 이름만으로 기다리면 홈 카드를 누름
+const waitForFriendRow = (root: Instance, name: string) =>
+  waitUntil(
+    () =>
+      root.findAll(
+        n =>
+          n.props.accessibilityRole === "button" &&
+          typeof n.props.accessibilityLabel === "string" &&
+          n.props.accessibilityLabel.startsWith(`${name}, `) &&
+          /카카오톡|인스타그램|문자/.test(n.props.accessibilityLabel)
+      ).length > 0,
+    `친구 줄 ${name}`
+  );
+
 describe("06 E01 친구 목록", () => {
   test("연락 최신순, NEW도 함께, 관계 칩·메신저·시간·확인할 연락을 읽어 줌, 긴 이름은 한 줄", async () => {
     const root = await openFriends();
@@ -213,7 +228,7 @@ describe("06 E01 친구 목록", () => {
     // 홈 탭 안에 쌓임
     expect(tabSelected(root, "홈")).toBe(true);
 
-    await waitForText(root, "민지");
+    await waitForFriendRow(root, "민지");
     await pressByRole(root, "button", "민지");
     await waitForText(root, "짧은 안부부터 시작해볼까요?");
 
@@ -767,7 +782,7 @@ describe("15 첫마디 → 10 다듬기 (E05에서)", () => {
 
   test("고르기 전에는 비활성, 고르면 10에서 앱을 골라 복사하고 보냈다고 표시한다 (바로 보내기 없음)", async () => {
     const root = await openPick();
-    await waitForText(root, "민지");
+    await waitForFriendRow(root, "민지");
     await pressByRole(root, "button", "민지");
 
     await waitForText(root, "짧은 안부부터 시작해볼까요?");

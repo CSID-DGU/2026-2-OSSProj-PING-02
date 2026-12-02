@@ -17,6 +17,7 @@ import {
   formatDeferAt,
   isDeferOptionAvailable,
 } from "../src/constants/contact";
+import { selectMustCheckAll } from "../src/utils/home";
 import {
   closeApp,
   comeBackToApp,
@@ -748,7 +749,7 @@ describe("05 연락 D03 상세·답장", () => {
 describe("05 연락 D01 목록·D02 분석 대화방 관리", () => {
   beforeEach(() => seed());
 
-  test("꼭 챙길 연락 탭은 별 친구·직장·경조사만, 이름 앞 !는 인식 못 한 장문이 있는 대화만 (#143)", async () => {
+  test("꼭 챙길 연락 탭은 홈 '오늘 챙길 연락'과 같은 규칙(#174), 이름 앞 !는 인식 못 한 장문이 있는 대화만 (#143)", async () => {
     const root = await openContacts();
     expect(rowNames(root)).toContain("하늘");
     const label = (name: string) =>
@@ -763,11 +764,13 @@ describe("05 연락 D01 목록·D02 분석 대화방 관리", () => {
     expect(label("준호")).not.toContain("인식에 실패한 장문 메시지 있음");
     expect(label("민지")).not.toContain("꼭 챙길 연락");
     await pressByRole(root, "tab", "꼭 챙길 연락");
-    await waitUntil(() => !rowNames(root).includes("하늘"), "꼭 챙길 연락만");
-    // 관계·별/하트는 친구 정보 기준 (#86 리뷰): 민지 친구♥, 예린 직장★ / 김서연 선배는 경조사, 운영진 방은 단톡 관계(직장)
-    expect([...rowNames(root)].sort()).toEqual(
-      ["2026 봄학기 오픈소스 프로젝트 PING 운영진 방", "김서연 선배", "민지", "예린"].sort()
-    );
+    await waitUntil(() => !rowNames(root).includes("준호"), "꼭 챙길 연락만");
+    // 답장 필요 + (경조사·마감 말 또는 직장·별/하트 친구의 최근 3일 연락), 답장함·미룸 제외 (#172·#174)
+    // 운영진 방(단톡 관계 직장)·민지(친구♥) / 상담센터(마감)·김서연 선배(경조사)·하늘(오랜만 안부, high)
+    // 예린(직장★)은 답장 필요가 아니라 빠짐 (#174 전에는 별/하트·직장이면 모두 들어갔음)
+    const expected = selectMustCheckAll(await services.conversation.list()).map(i => i.conversation.title);
+    expect(expected).not.toContain("예린");
+    expect([...rowNames(root)].sort()).toEqual([...expected].sort());
   });
 
   test("관계 필터는 하나만 고르고, 고른 관계 이름이 필터에 보인다", async () => {
