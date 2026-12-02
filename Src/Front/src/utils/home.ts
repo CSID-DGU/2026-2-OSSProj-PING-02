@@ -1,20 +1,26 @@
 import { startOfDay } from "@core/ui/calendar";
 import { isAdMessage, stripMessageHeader } from "@services/ai/classifyMessage";
+import { isImportantInstitutionMessage } from "@services/ai/institutionKeywords";
 import type { ConversationSummary } from "@services";
 
 // 04 홈·도움 수준 화면이 같이 쓰는 선택 규칙 (모두 기기 안 규칙, AI 호출 없음)
 
 export const MUST_CHECK_MAX = 3;
 
-// 꼭 챙길 연락: 중요 + 답장 필요 + 아직 답하지 않음·미루지 않음, 광고 제외, 최신순 최대 3개
+// 꼭 챙길 연락: 아직 답하지 않음·미루지 않음, 광고 제외, 최신순 최대 3개
 // (기관 연락은 광고가 아니면 남김. Figma 디자이너 댓글: 최신순, 광고가 들어가지 않게)
+// - 중요 + 답장 필요인 대화
+// - 기관(번호 발신자·기관 이름, "info") 문자는 답장 필요가 아니어도 챙길 키워드가 있으면 (#166, 기기 안 키워드만, AI로 안 보냄)
+const isMustCheck = (i: ConversationSummary) =>
+  (i.analysis.priority === "high" && i.analysis.needsReply) ||
+  (i.analysis.tags.includes("info") && isImportantInstitutionMessage(i.lastMessage.text));
+
 export const selectMustCheck = (items: ConversationSummary[]) =>
   items
     .filter(
       i =>
         i.analysis.status === "done" &&
-        i.analysis.priority === "high" &&
-        i.analysis.needsReply &&
+        isMustCheck(i) &&
         !i.replied &&
         !i.deferred &&
         !isAdMessage(i.lastMessage.text)
