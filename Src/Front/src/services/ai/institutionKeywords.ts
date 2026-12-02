@@ -74,7 +74,15 @@ const LEADING_BRACKET_RE = /^\s*\[(?!광고\])[^\]\n]{2,30}\]/;
 const BROADCAST_RE =
   /여러분|학우|재학생|선착순|수강생|참가자\s*모집|참여자\s*모집|모집\s*중|모집\s*안내|프로그램\s*안내|모집/;
 const LINK_RE = /https?:\/\/|www\./i;
-const PERSONAL_RE = /님|귀하/;
+// 개인 호칭: "귀하"(글 어디든) 또는 글 앞부분(머리 줄·맨 앞 [기관명] 다음)의 "○○님"
+// "선배님·교수님·고객님·회원님"처럼 여럿에게 쓰는 호칭은 빼고 봄 (실기기: 모집 안내 본문의 "선배님" 때문에 개인 문자로 보였음)
+const GENERIC_TITLE_RE = /(?:선배|교수|학생|고객|회원|선생|멘토|동문|담당자|관계자|여러분)\s*님/g;
+const LEADING_NAME_RE = /^\s*(?:\[[^\]\n]{1,30}\]\s*)?[^\s,.!?]{1,10}\s*님/;
+const isPersonal = (body: string) => {
+  if (/귀하/.test(body)) return true;
+  const head = body.replace(HEADER_RE, "").replace(GENERIC_TITLE_RE, "");
+  return LEADING_NAME_RE.test(head);
+};
 
 /** 뺄 것: 하나라도 있으면 점수와 상관없이 제외 */
 export const INSTITUTION_SKIP_KEYWORDS = {
@@ -140,7 +148,7 @@ export const scoreInstitutionMessage = (text: string): InstitutionScore => {
   const dateTime = DATE_TIME_PATTERNS.some(p => p.test(body));
   const leadingBracket = LEADING_BRACKET_RE.test(body.replace(HEADER_RE, ""));
   const broadcast =
-    !PERSONAL_RE.test(body) && (BROADCAST_RE.test(body) || LINK_RE.test(body));
+    !isPersonal(body) && (BROADCAST_RE.test(body) || LINK_RE.test(body));
   const score = [situation, todo, dateTime, leadingBracket].filter(Boolean).length;
   return { skipped, situation, todo, dateTime, leadingBracket, broadcast, score };
 };
