@@ -1,5 +1,5 @@
 import { startOfDay } from "@core/ui/calendar";
-import { isAdMessage } from "@services/ai/classifyMessage";
+import { isAdMessage, stripMessageHeader } from "@services/ai/classifyMessage";
 import type { ConversationSummary } from "@services";
 
 // 04 홈·도움 수준 화면이 같이 쓰는 선택 규칙 (모두 기기 안 규칙, AI 호출 없음)
@@ -34,8 +34,9 @@ export const mustCheckNames = (items: ConversationSummary[]) => {
 
 // 카드에 보여 줄 요약: 저장된 요약이 있으면 요약, 없으면 마지막 메시지
 // (AI는 대화방을 열 때만 부르므로 목록에서는 요약이 없을 수 있음)
+// 기관 문자는 AI로 보내지 않아 요약이 없음 → "<제목: …>"·"[Web발신]" 머리 줄을 빼고 본문부터 (#163)
 export const summaryOf = (item: ConversationSummary) =>
-  item.analysis.summary ?? item.lastMessage.text;
+  item.analysis.summary ?? stripMessageHeader(item.lastMessage.text);
 
 // 미뤄둔 답장 중 오늘(또는 이미 지난) 다시 보기로 한 것
 export const selectDeferredToday = (
