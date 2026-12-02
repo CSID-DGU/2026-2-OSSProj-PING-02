@@ -84,6 +84,12 @@ const HomeTab = ({ onOpenTab }: HomeTabProps) => {
             event={events}
             onOpen={item => open(item.conversation)}
             onOpenTab={onOpenTab}
+            onOpenMustCare={() =>
+              navigation.navigate("Home", {
+                screen: "contacts",
+                params: { screen: "ContactsMain", params: { tab: "mustCare" } },
+              })
+            }
           />
         )}
       </ScrollView>
@@ -121,9 +127,10 @@ interface FilledHomeProps {
   event?: CalendarEvent;
   onOpen: (item: ConversationSummary) => void;
   onOpenTab: (key: MainTabKey) => void;
+  onOpenMustCare: () => void;
 }
 
-const FilledHome = ({ items, event, onOpen, onOpenTab }: FilledHomeProps) => {
+const FilledHome = ({ items, event, onOpen, onOpenTab, onOpenMustCare }: FilledHomeProps) => {
   const mustCheck = selectMustCheck(items);
   const group = selectGroupSummary(items);
   // 2개씩 한 줄 (3번째 카드는 다음 줄 왼쪽)
@@ -135,7 +142,8 @@ const FilledHome = ({ items, event, onOpen, onOpenTab }: FilledHomeProps) => {
         <>
           <s.SectionHeader $top={12}>
             <s.SectionTitle accessibilityRole="header">오늘 챙길 연락</s.SectionTitle>
-            <SectionLink label="전체 보기" onPress={() => onOpenTab("contacts")} />
+            {/* #174 전체 보기 → 연락 탭 "꼭 챙길 연락" 탭 (같은 규칙의 전체 목록, 모드 화면 줄과 같은 방식) */}
+            <SectionLink label="전체 보기" onPress={onOpenMustCare} />
           </s.SectionHeader>
           {rows.map((row, index) => (
             <s.CardRow key={index} $top={index === 0 ? 13 : 12}>

@@ -38,6 +38,8 @@ const openContacts = async () => {
   const root = await renderApp();
   await waitForText(root, "오늘의 도움 수준");
   await pressByRole(root, "tab", "연락");
+  // 홈 "오늘 챙길 연락"에도 민지가 보여서(#172) 연락 탭에만 있는 장문 안내로 기다림
+  await waitForText(root, "인식에 실패한 장문 메시지가 있어요");
   await waitUntil(() => findText(root, "민지").length > 0, "민지 줄");
   return root;
 };

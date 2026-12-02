@@ -9,26 +9,38 @@ export const MUST_CHECK_MAX = 3;
 
 // 꼭 챙길 연락: 아직 답하지 않음·미루지 않음, 광고 제외, 최신순 최대 3개
 // (기관 연락은 광고가 아니면 남김. Figma 디자이너 댓글: 최신순, 광고가 들어가지 않게)
-// - 중요 + 답장 필요인 대화
-// - 기관(번호 발신자·기관 이름, "info") 문자는 답장 필요가 아니어도 챙길 키워드가 있으면 (#166, 기기 안 키워드만, AI로 안 보냄)
-const isMustCheck = (i: ConversationSummary) =>
-  (i.analysis.priority === "high" && i.analysis.needsReply) ||
+// - 답장 필요 + (중요(경조사·마감 말) 또는 직장·별/하트 친구의 최근 3일 연락) (#172)
+// - 기관(번호 발신자·기관 이름, "info") 문자는 답장 필요가 아니어도 챙길 점수가 되면 (#166, 기기 안 키워드만, AI로 안 보냄)
+export const MUST_CHECK_RELATION_DAYS = 3;
+const DAY_MS = 24 * 60 * 60_000;
+
+const isImportantPerson = (i: ConversationSummary, now: number) =>
+  (!!i.conversation.favorite || i.conversation.relation === "work") &&
+  Date.parse(i.conversation.lastMessageAt) >= now - MUST_CHECK_RELATION_DAYS * DAY_MS;
+
+const isMustCheck = (i: ConversationSummary, now: number) =>
+  (i.analysis.needsReply && (i.analysis.priority === "high" || isImportantPerson(i, now))) ||
   (i.analysis.tags.includes("info") && isImportantInstitutionMessage(i.lastMessage.text));
 
-export const selectMustCheck = (items: ConversationSummary[]) =>
+// 한 대화가 "꼭 챙길 연락"인지 (#174: 홈 "오늘 챙길 연락" 카드·연락 탭 "꼭 챙길 연락" 탭·모드 화면 "꼭 챙길 연락 N개"가 모두 이 규칙)
+export const isMustCheckItem = (i: ConversationSummary, now: number = Date.now()) =>
+  i.analysis.status === "done" &&
+  isMustCheck(i, now) &&
+  !i.replied &&
+  !i.deferred &&
+  !isAdMessage(i.lastMessage.text);
+
+// 꼭 챙길 연락 전체, 최신순 (탭·숫자)
+export const selectMustCheckAll = (items: ConversationSummary[], now: number = Date.now()) =>
   items
-    .filter(
-      i =>
-        i.analysis.status === "done" &&
-        isMustCheck(i) &&
-        !i.replied &&
-        !i.deferred &&
-        !isAdMessage(i.lastMessage.text)
-    )
+    .filter(i => isMustCheckItem(i, now))
     .sort((a, b) =>
       b.conversation.lastMessageAt.localeCompare(a.conversation.lastMessageAt)
-    )
-    .slice(0, MUST_CHECK_MAX);
+    );
+
+// 홈 "오늘 챙길 연락" 카드: 그중 최신 3개 (더 있으면 "전체 보기"로 연락 탭 "꼭 챙길 연락")
+export const selectMustCheck = (items: ConversationSummary[], now: number = Date.now()) =>
+  selectMustCheckAll(items, now).slice(0, MUST_CHECK_MAX);
 
 // C03~C05 "꼭 챙길 연락 N개" 아래 짧은 설명: 이름만, 앞 두 명 + "외 N명" (팀 확정)
 // 예: "박지빈, 복지관" / "마음숲 상담센터, 김서연 선배 외 1명"

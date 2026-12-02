@@ -1,5 +1,6 @@
 import { formatTime, minutesOfDay } from "@core/ui/calendar";
 import { LINKED_APP_OPTIONS } from "./onboarding";
+import { isMustCheckItem } from "../utils/home";
 import type { ImageSourcePropType } from "react-native";
 import type {
   AnalysisTag,
@@ -62,13 +63,11 @@ export const RELATION_OPTIONS: { value: RelationFilter; label: string }[] = [
 // 목록 줄 이름 앞 노란 "!"를 읽어 줄 이름 (그 대화방에 잘려서 인식하지 못한 상대 장문 메시지가 있음, #143)
 export const TRUNCATED_BADGE_LABEL = "인식에 실패한 장문 메시지 있음";
 
-// 05 연락 "꼭 챙길 연락" 탭 (디자이너 기준): 별/하트를 켠 친구의 연락 + 직장(업무) + 경조사
-// 목록 이름 앞 노란 "!"도 같은 기준
+// 05 연락 "꼭 챙길 연락" 탭 (#174): 홈 "오늘 챙길 연락"과 같은 규칙 (utils/home isMustCheckItem)
+// = 답장 필요 + (경조사·마감 말 또는 직장·별/하트 친구의 최근 3일 연락) / 챙길 기관 문자(#166), 답장함·미룸·광고 제외
+// (예전 #77 기준 "별/하트 + 직장 + 경조사 전부"에서 바꿈: 홈 카드 수 = 모드 화면 "꼭 챙길 연락 N개" = 이 탭)
 // 별/하트·관계는 친구 정보(person)가 기준 (연결 안 된 대화는 대화방 단위 관계, services/conversation/personLink)
-export const isMustCare = ({ conversation, analysis }: ConversationSummary) =>
-  !!conversation.favorite ||
-  conversation.relation === "work" ||
-  analysis.tags.includes("occasion");
+export const isMustCare = (item: ConversationSummary) => isMustCheckItem(item);
 
 // 05 연락 D01·D02 밑줄 탭
 export type ContactTab = "all" | "mustCare" | "later";

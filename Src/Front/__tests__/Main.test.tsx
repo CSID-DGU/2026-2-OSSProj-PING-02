@@ -1,6 +1,8 @@
+import ReactTestRenderer from "react-test-renderer";
 import { MOCK_DEMO_ACCOUNT } from "../src/services/auth/mockAuthService";
 import { services, STORAGE_KEYS } from "../src/services";
-import { selectUpcomingEvent } from "../src/utils/home";
+import { selectMustCheck, selectUpcomingEvent } from "../src/utils/home";
+import { filterConversations } from "../src/constants/contact";
 import {
   findText,
   press,
@@ -9,6 +11,7 @@ import {
   renderApp,
   waitForNoText,
   waitForText,
+  waitUntil,
   type Instance,
 } from "../test-utils/app";
 
@@ -34,13 +37,19 @@ describe("홈·연락", () => {
   // 저장 토큰은 테스트마다 비워지므로(test-utils) 매번 준비
   beforeEach(() => seedSignedIn());
 
+  // #172 모드 화면 "꼭 챙길 연락 N개" = 연락 탭 "꼭 챙길 연락" 탭 목록 수
+  const mustCareLabel = async () =>
+    `꼭 챙길 연락 ${filterConversations(await services.conversation.list(), "mustCare", "all").length}개`;
+
   test("홈(C01): 챙길 연락 최신순 3개 · 단체방 요약 · 다가오는 일정 · 안부 · 빠른 기능", async () => {
     const root = await renderApp();
     // 오늘 아직 고르지 않음 → 홈 히어로 문구
     await waitForText(root, "오늘은 어떻게 도와드릴까요?");
     await waitForText(root, "오늘 챙길 연락");
 
-    // 최신순: 상담센터(3시간 전) → 서연 선배(5시간 전) → 하늘(5일 전), 요약 표시
+    // 최신순 최대 3개 (selectMustCheck). #172: 별/하트 친구 민지의 답장 필요 대화도 들어옴
+    const expected = selectMustCheck(await services.conversation.list()).map(i => i.conversation.title);
+    expect(expected).toContain("민지");
     const names = root
       .findAll(
         n =>
@@ -50,8 +59,7 @@ describe("홈·연락", () => {
           )
       )
       .map(n => n.props.children);
-    expect(names).toEqual(["마음숲 상담센터", "김서연 선배", "하늘"]);
-    expect(findText(root, "하늘이 안부를 물었어요.").length).toBe(1);
+    expect(names).toEqual(expected.filter(t => ["마음숲 상담센터", "김서연 선배", "하늘", "민지"].includes(t)));
 
     // 단체방: 요약이 있는 가장 최근 방 하나
     expect(
@@ -104,7 +112,7 @@ describe("홈·연락", () => {
     await pressByRole(root, "radio", "골라서 보내고 싶어요, 완성 답장 후보 중 선택");
     await press(root, "이대로 시작");
     await waitForText(root, "오늘은 고르기만 해도 충분해요");
-    await waitForText(root, "꼭 챙길 연락 3개");
+    await waitForText(root, await mustCareLabel());
     // 미뤄둔 답장이 없으면 그 줄은 숨김
     expect(findText(root, "미뤄둔 답장").length).toBe(0);
 
@@ -134,7 +142,7 @@ describe("홈·연락", () => {
     await waitForText(root, "오늘은 어느 정도 도움이 필요하세요?");
     await press(root, "이대로 시작");
     await waitForText(root, "한 줄 뼈대부터 시작해요");
-    await waitForText(root, "꼭 챙길 연락 3개");
+    await waitForText(root, await mustCareLabel());
     await pressByRole(
       root,
       "radio",
@@ -165,7 +173,7 @@ describe("홈·연락", () => {
     await press(root, "이대로 시작");
     // 기본 선택(추천 수정) → C04
     await waitForText(root, "한 줄 뼈대부터 시작해요");
-    await waitForText(root, "꼭 챙길 연락 3개");
+    await waitForText(root, await mustCareLabel());
     return root;
   };
 
@@ -181,7 +189,7 @@ describe("홈·연락", () => {
     expect(radios[0]).toEqual({ label: "새로운 연락, 새로왔거나, 새로오는 연락", selected: true });
     expect(radios.map(r => r.label.split(",")[0])).toEqual([
       "새로운 연락",
-      "꼭 챙길 연락 3개",
+      await mustCareLabel(),
       "오랜만에 안부 전하기",
     ]);
     await press(root, "추천 답장 수정하기");
@@ -196,7 +204,7 @@ describe("홈·연락", () => {
       root,
       "radio",
       root
-        .findAll(n => n.props.accessibilityRole === "radio" && /^꼭 챙길 연락 3개/.test(n.props.accessibilityLabel ?? ""))
+        .findAll(n => n.props.accessibilityRole === "radio" && /^꼭 챙길 연락 \d+개/.test(n.props.accessibilityLabel ?? ""))
         .at(-1)!.props.accessibilityLabel
     );
     await press(root, "추천 답장 수정하기");
@@ -265,8 +273,17 @@ describe("홈·연락", () => {
 
   test("홈에서 연 연락 상세는 홈 탭 안에 쌓이고, 뒤로가기로 홈에 돌아온다", async () => {
     const root = await renderApp();
-    await waitForText(root, "하늘이 안부를 물었어요.");
-    await pressByRole(root, "button", "하늘, 하늘이 안부를 물었어요.");
+    await waitForText(root, "오늘 챙길 연락");
+    // 홈 "오늘 챙길 연락" 첫 카드 (최신순)
+    const [first] = selectMustCheck(await services.conversation.list());
+    await waitUntil(
+      () => root.findAll(n => n.props.accessibilityRole === "button" && typeof n.props.accessibilityLabel === "string" && n.props.accessibilityLabel.startsWith(`${first.conversation.title}, `)).length > 0,
+      "첫 카드"
+    );
+    const card = root
+      .findAll(n => n.props.accessibilityRole === "button" && typeof n.props.onPress === "function" && typeof n.props.accessibilityLabel === "string" && n.props.accessibilityLabel.startsWith(`${first.conversation.title}, `))
+      .at(-1)!;
+    await ReactTestRenderer.act(async () => card.props.onPress());
     await waitForText(root, "최근 연락");
     expect(selectedTab(root)).toEqual(["홈"]);
     await pressBack();
