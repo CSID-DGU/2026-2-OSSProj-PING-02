@@ -33,4 +33,5 @@ export {
   BirthdayHatIcon,
   CloseMdIcon,
   ErrorCircleIcon,
+  TrashIcon,
 } from "./Icon";
