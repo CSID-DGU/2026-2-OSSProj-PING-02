@@ -110,3 +110,25 @@ test("기관 문자가 홈 카드·모드 화면 숫자·연락 탭 '꼭 챙길 
   await waitUntil(() => rowNames(root).length === 2, "꼭 챙길 연락 2줄");
   expect([...rowNames(root)].sort()).toEqual([...titles].sort());
 });
+
+// 연락 탭(D01) 안에서 선택된 탭
+const selectedContactTab = (root: Instance) =>
+  root
+    .findAll(
+      n =>
+        typeof n.type === "string" &&
+        n.props.accessibilityRole === "tab" &&
+        n.props.accessibilityState?.selected &&
+        ["전체", "꼭 챙길 연락", "미뤄둔 답장"].includes(n.props.accessibilityLabel)
+    )
+    .map(n => n.props.accessibilityLabel);
+
+test("홈 '오늘 챙길 연락'의 전체 보기 → 연락 탭 '꼭 챙길 연락' 탭이 선택된 채로 (#174)", async () => {
+  const root = await renderApp();
+  await waitForText(root, "오늘 챙길 연락");
+  await pressByRole(root, "button", "전체 보기");
+  await waitUntil(() => selectedContactTab(root).length > 0, "연락 탭 열림");
+  expect(selectedContactTab(root)).toEqual(["꼭 챙길 연락"]);
+  await waitUntil(() => rowNames(root).length === 2, "꼭 챙길 연락 2줄");
+  expect([...rowNames(root)].sort()).toEqual([INSTITUTION_TITLE, "민지"].sort());
+});
