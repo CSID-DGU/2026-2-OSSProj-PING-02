@@ -21,6 +21,7 @@ import {
 import { applyInfoPatch } from "./friendInfo";
 import { FIRST_WORDS_DEFAULT } from "./mockFriendData";
 import { toMaskNames } from "../ai/maskNames";
+import { startsWithAd } from "../ai/classifyMessage";
 
 // 실제 친구 서비스: 기기에 쌓인 알림(1:1 대화를 보낸 사람)과 온보딩 09에서 고른 연락처로 친구를 만들고,
 // 친구 정보는 사용자별 기기 저장소(services.userStorage)에 저장함. 서버로는 보내지 않음
@@ -165,6 +166,8 @@ interface Activity {
   at: string;
   topic: string;
   needsReply: boolean;
+  // 마지막 메시지가 "(광고)"로 시작함 (#163: 이 계정으로 NEW를 새로 만들지 않음, 연락 목록에는 그대로)
+  ad: boolean;
 }
 
 const activityOf = (item: ConversationSummary): Activity | null => {
@@ -186,6 +189,7 @@ const activityOf = (item: ConversationSummary): Activity | null => {
     at: conversation.lastMessageAt,
     topic: analysis.summary ?? lastMessage.text,
     needsReply: analysis.needsReply && !item.replied && !item.deferred,
+    ad: startsWithAd(lastMessage.text),
   };
 };
 
@@ -348,6 +352,8 @@ export const createDeviceFriendService = ({
     await update(store => {
       for (const a of activity.values()) {
         if (store.accounts.some(acc => acc.id === a.accountId)) continue;
+        // 광고를 보낸 쪽은 사람이 아니라 채널·업체라 NEW로 만들지 않음 (#163)
+        if (a.ad) continue;
         const removedAt = store.removedAccounts[a.accountId];
         if (removedAt && removedAt >= a.at) continue;
         delete store.removedAccounts[a.accountId];

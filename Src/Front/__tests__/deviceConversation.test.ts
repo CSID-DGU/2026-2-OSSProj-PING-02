@@ -1033,3 +1033,37 @@ describe("D04 붙여넣기 (#142)", () => {
     expect((await service.list())[0].hasTruncated).toBe(false);
   });
 });
+
+// #170 D04 "붙여넣기 안 하고 넘기기": "!"·D04에서 빠지고 연락 목록·원문은 그대로
+describe("잘린 메시지 넘기기 (#170)", () => {
+  const long = "가".repeat(500);
+
+  test("넘기면 \"!\"·D04 목록에서 빠지고, 연락 목록·원문은 그대로, 되돌리면 다시 보임", async () => {
+    const rows = [row({ conversationId: "room-1", sender: "민지", text: long, messageTime: 1_000 })];
+    const service = setup(rows);
+    const key = toConversationKey(KAKAO, "room-1");
+    const [item] = await service.listTruncated();
+    await service.skipTruncated(key, item.message.id);
+
+    expect(await service.listTruncated()).toEqual([]);
+    const [summary] = await service.list();
+    expect(summary.conversation.title).toBe("민지");
+    expect(summary.hasTruncated).toBe(false);
+    expect((await service.get(key)).messages[0].text).toBe(long);
+
+    await service.undoSkipTruncated(key, item.message.id);
+    expect(await service.listTruncated()).toHaveLength(1);
+    expect((await service.list())[0].hasTruncated).toBe(true);
+  });
+
+  test("넘긴 뒤 새로 잘린 메시지가 오면 다시 \"!\"", async () => {
+    const rows = [row({ conversationId: "room-1", sender: "민지", text: long, messageTime: 1_000 })];
+    const service = setup(rows);
+    const key = toConversationKey(KAKAO, "room-1");
+    const [item] = await service.listTruncated();
+    await service.skipTruncated(key, item.message.id);
+    rows.push(row({ conversationId: "room-1", sender: "민지", text: long, messageTime: 5_000 }));
+    expect((await service.list())[0].hasTruncated).toBe(true);
+    expect(await service.listTruncated()).toHaveLength(1);
+  });
+});

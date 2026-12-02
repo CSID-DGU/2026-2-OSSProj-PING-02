@@ -622,3 +622,34 @@ describe("이름으로 온 문자 계정의 전화번호 (#158)", () => {
     expect(getContacts).not.toHaveBeenCalled();
   });
 });
+
+// #163 광고를 보낸 쪽(카톡 채널 등)은 NEW로 만들지 않고, 연락 목록에는 그대로
+describe("광고 보낸 쪽은 NEW로 만들지 않음 (#163)", () => {
+  test("마지막 메시지가 (광고)로 시작하면 NEW 없음, 연락 목록에는 남음", async () => {
+    const { friends, conversation } = setup([
+      row({ conversationId: "ch-1", conversationTitle: "메디큐브", sender: "메디큐브", text: "(광고) 올영세일 최대 61% 할인" }),
+      row({ conversationId: "room-1", sender: "민지", text: "내일 볼래?" }),
+    ]);
+    expect(await names(friends)).toEqual(["민지(NEW)"]);
+    expect((await conversation.list()).map(i => i.conversation.title)).toEqual(
+      expect.arrayContaining(["메디큐브", "민지"])
+    );
+  });
+
+  test("광고가 아닌 새 메시지가 오면 그때 NEW로", async () => {
+    const rows = [
+      row({ conversationId: "ch-1", conversationTitle: "메디큐브", sender: "메디큐브", text: "(광고) 쿠폰 도착", messageTime: Date.now() - 20 * MIN }),
+    ];
+    const { friends } = setup(rows);
+    expect(await names(friends)).toEqual([]);
+    rows.push(row({ conversationId: "ch-1", conversationTitle: "메디큐브", sender: "메디큐브", text: "다음에 또 봐요", messageTime: Date.now() - 5 * MIN }));
+    expect(await names(friends)).toEqual(["메디큐브(NEW)"]);
+  });
+
+  test("방향 표시 문자가 붙은 예전 번호 발신자도 번호로 보고 NEW로 만들지 않음", async () => {
+    const { friends } = setup([
+      row({ packageName: SMS, appName: "메시지", conversationId: "sms-n", conversationTitle: "\u206802-1234-5678\u2069", sender: "\u206802-1234-5678\u2069", text: "안내드립니다" }),
+    ]);
+    expect(await names(friends)).toEqual([]);
+  });
+});

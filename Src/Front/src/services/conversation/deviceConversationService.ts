@@ -1252,6 +1252,26 @@ export const createDeviceConversationService = ({
 
     // sessionId(#143)를 주면 그 세션만 끝냄. 없으면 지금까지 온 연락 전부 (단톡·답장 확인 팝업의 예전 기록 등)
     markChecked: (key, sessionId) => endSession(key, "checked", sessionId),
+
+    // #170 D04 "붙여넣기 안 하고 넘기기": 보완한 메시지 목록(resolvedTruncated)에 요약 없이 넣음
+    async skipTruncated(_key, messageId) {
+      await updateState(s => {
+        if (!s.resolvedTruncated.includes(messageId)) {
+          s.resolvedTruncated = [...s.resolvedTruncated, messageId].slice(-RESOLVED_LIMIT);
+        }
+      });
+      // 목록·D03이 "!"를 다시 읽게
+      notifyAiSaved();
+    },
+
+    async undoSkipTruncated(_key, messageId) {
+      await updateState(s => {
+        // 붙여 넣어 요약까지 한 메시지는 그대로 (넘기기만 되돌림)
+        if (s.pastedSummaries[messageId]) return;
+        s.resolvedTruncated = s.resolvedTruncated.filter(id => id !== messageId);
+      });
+      notifyAiSaved();
+    },
     markReplied: (key, sessionId) => endSession(key, "replied", sessionId),
 
     async deferReply(key, remindAt, sessionId) {

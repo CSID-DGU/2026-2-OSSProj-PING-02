@@ -9,6 +9,7 @@ import LoadState from "@components/contact/LoadState";
 import LongMessageNotice from "@components/contact/LongMessageNotice";
 import SeedProgress from "@components/contact/SeedProgress";
 import SummaryBlock from "@components/contact/SummaryBlock";
+import SwipeToDismissRow from "@components/contact/SwipeToDismissRow";
 import TabScreen from "@components/main/TabScreen";
 import Notice from "@components/onboarding/Notice";
 import { useAuthNavigation } from "@hooks/useAuthNavigation";
@@ -79,6 +80,8 @@ const Flow = ({ items, startAtFirst }: FlowProps) => {
   const [index, setIndex] = useState<number | null>(startAtFirst ? 0 : null);
   const [text, setText] = useState("");
   const [working, setWorking] = useState(false);
+  // #170 확인된 내용 카드를 왼쪽으로 밀거나 길게 누르면 쓰레기통 (붙여넣기 안 하고 넘기기)
+  const [cardOpen, setCardOpen] = useState(false);
 
   const total = items.length;
   const item = index === null ? null : items[index];
@@ -114,14 +117,61 @@ const Flow = ({ items, startAtFirst }: FlowProps) => {
       return;
     }
     setWorking(false);
+    next("긴 메시지를 모두 보완했어요");
+  };
+
+  // 다음 건으로 (마지막이면 끝내고 들어온 화면으로)
+  const next = (doneMessage: string) => {
+    if (index === null) return;
     if (index + 1 < total) {
+      setIndex(index + 1);
+      setText("");
+      setCardOpen(false);
+      scroll.current?.scrollTo({ y: 0, animated: true });
+    } else {
+      toast.show(doneMessage);
+      navigation.goBack();
+    }
+  };
+
+  // #170 "붙여넣기 안 하고 넘기기": 이 장문은 보완한 것처럼 표시(요약 없이) → "!"에서 빠짐, 원문은 그대로
+  // 5초 안에 되돌리기 (마지막 건이면 화면을 나간 뒤에도 표시만 되돌림). 시안 없음 TODO(Figma 문구 확인)
+  const skip = async () => {
+    if (!item || index === null) return;
+    const { conversation, message } = item;
+    setCardOpen(false);
+    try {
+      await services.conversation.skipTruncated(conversation.id, message.id);
+    } catch {
+      toast.show("넘기지 못했어요. 다시 시도해 주세요", { icon: "error" });
+      return;
+    }
+    const at = index;
+    const last = index + 1 >= total;
+    if (!last) {
       setIndex(index + 1);
       setText("");
       scroll.current?.scrollTo({ y: 0, animated: true });
     } else {
-      toast.show("긴 메시지를 모두 보완했어요");
       navigation.goBack();
     }
+    toast.show("이 장문은 붙여넣지 않고 넘겼어요", {
+      duration: 5000,
+      action: {
+        label: "되돌리기",
+        onPress: () => {
+          services.conversation
+            .undoSkipTruncated(conversation.id, message.id)
+            .then(() => {
+              if (!last) {
+                setIndex(at);
+                setText("");
+              }
+            })
+            .catch(() => toast.show("되돌리지 못했어요. 다시 시도해 주세요", { icon: "error" }));
+        },
+      },
+    });
   };
 
   const empty = !text.trim();
@@ -174,16 +224,27 @@ const Flow = ({ items, startAtFirst }: FlowProps) => {
           ) : (
             <>
               <Block $top={14}>
-                <SummaryBlock
-                  variant="message"
-                  title="확인된 내용"
-                  titleSize="section"
-                  cardTitle={item.message.senderName}
-                  body={withTruncatedEllipsis(item.message.text)}
-                  app={item.conversation.app}
-                  receivedAt={item.message.receivedAt}
-                  messages={[]}
-                />
+                <SwipeToDismissRow open={cardOpen} onOpenChange={setCardOpen} onDismiss={skip}>
+                  {row => (
+                    <SkipPressable
+                      onLongPress={row.onLongPress}
+                      onPress={() => row.consumePress()}
+                      accessibilityActions={row.accessibilityActions}
+                      onAccessibilityAction={row.onAccessibilityAction}
+                    >
+                      <SummaryBlock
+                        variant="message"
+                        title="확인된 내용"
+                        titleSize="section"
+                        cardTitle={item.message.senderName}
+                        body={withTruncatedEllipsis(item.message.text)}
+                        app={item.conversation.app}
+                        receivedAt={item.message.receivedAt}
+                        messages={[]}
+                      />
+                    </SkipPressable>
+                  )}
+                </SwipeToDismissRow>
               </Block>
 
               <SectionTitle accessibilityRole="header">
@@ -290,5 +351,9 @@ const Actions = styled.View<{ $top: number }>`
   margin-top: ${({ $top }) => $top}px;
   padding: 0px 20px;
 `;
+
+
+// #170 확인된 내용 카드 길게 누르기 (스크린리더는 카드의 "목록에서 치우기" 동작)
+const SkipPressable = styled.Pressable``;
 
 export default TruncatedMessage;

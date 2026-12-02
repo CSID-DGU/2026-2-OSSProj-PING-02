@@ -61,6 +61,10 @@ export interface ConversationService {
     text: string,
     messageId?: string
   ): Promise<string>;
+  // #170 D04 쓰레기통 "붙여넣기 안 하고 넘기기": 그 잘린 메시지를 보완한 것처럼 표시(요약 없이) → "!"·D04 목록에서 빠짐.
+  // 원문은 그대로, 새로 잘린 메시지가 오면 다시 보임. undoSkipTruncated는 넘기기 전으로 (되돌리기)
+  skipTruncated(conversationId: string, messageId: string): Promise<void>;
+  undoSkipTruncated(conversationId: string, messageId: string): Promise<void>;
   // 세션(#143): sessionId를 주면 그 세션만 끝냄(D03 카드), 없으면 지금까지 온 연락 전부
   // 답장 없이 확인만 (단톡·정보, D03 "이번에는 답장하지 않기")
   markChecked(conversationId: string, sessionId?: string): Promise<void>;
