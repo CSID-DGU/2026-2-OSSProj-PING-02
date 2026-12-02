@@ -1,3 +1,4 @@
+import type { AccessibilityActionEvent } from "react-native";
 import styled from "styled-components/native";
 import { Checkbox } from "@core/ui/checkbox";
 import { AvatarDefaultIcon, WarningBadgeIcon } from "@core/ui/icon";
@@ -23,6 +24,10 @@ interface ConversationRowProps {
   checked?: boolean;
   // D02: 바꿀 수 없는 줄의 이유 (친구 설정에서 분석을 끈 1:1). 있으면 누를 수 없고 요약 아래에 작게 보여 줌
   lockedNote?: string;
+  // #170 목록에서 치우기 (SwipeToDismissRow): 길게 누르기·스크린리더 동작
+  onLongPress?: () => void;
+  accessibilityActions?: { name: string; label: string }[];
+  onAccessibilityAction?: (event: AccessibilityActionEvent) => void;
 }
 
 const ConversationRow = ({
@@ -31,6 +36,9 @@ const ConversationRow = ({
   meta,
   checked,
   lockedNote,
+  onLongPress,
+  accessibilityActions,
+  onAccessibilityAction,
 }: ConversationRowProps) => {
   const { conversation, lastMessage, analysis } = item;
   const selectable = checked !== undefined;
@@ -59,6 +67,9 @@ const ConversationRow = ({
   return (
     <Row
       onPress={onPress}
+      onLongPress={onLongPress}
+      accessibilityActions={accessibilityActions}
+      onAccessibilityAction={onAccessibilityAction}
       disabled={!!lockedNote}
       $locked={!!lockedNote}
       accessibilityRole={selectable ? "checkbox" : "button"}

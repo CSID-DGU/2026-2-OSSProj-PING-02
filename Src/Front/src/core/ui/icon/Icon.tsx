@@ -334,6 +334,19 @@ export const CloseIcon = ({ size = 12, color = colors.iconDefault }: IconProps) 
   </Svg>
 );
 
+// #170 목록에서 치우기 버튼 (UI/assets에 쓰레기통 SVG가 없어 같은 선 굵기·모서리로 그림, TODO(디자이너 공유))
+export const TrashIcon = ({ size = 20, color = colors.iconDefault }: IconProps) => (
+  <Svg width={size} height={size} viewBox="0 0 20 20" fill="none">
+    <Path
+      d="M3.333 5h13.334M8.333 9.167v5M11.667 9.167v5M4.167 5l.833 10a1.667 1.667 0 0 0 1.667 1.667h6.666A1.667 1.667 0 0 0 15 15l.833-10M7.5 5V3.333a.833.833 0 0 1 .833-.833h3.334a.833.833 0 0 1 .833.833V5"
+      stroke={color}
+      strokeWidth={1.5}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+  </Svg>
+);
+
 // active: 채운 모양(_active.svg) = 중요한 친구로 표시함
 interface ToggleIconProps {
   active?: boolean;

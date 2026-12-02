@@ -254,6 +254,17 @@ export const createMockConversationService = ({
       return summary;
     },
 
+    // #170 D04 "붙여넣기 안 하고 넘기기"
+    async skipTruncated(_id, messageId) {
+      await delay(100);
+      resolved.add(messageId);
+    },
+
+    async undoSkipTruncated(_id, messageId) {
+      await delay(100);
+      if (!pastedSummaries.has(messageId)) resolved.delete(messageId);
+    },
+
     async markChecked(id) {
       await delay(300);
       ended.add(id);
