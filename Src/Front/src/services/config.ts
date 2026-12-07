@@ -29,7 +29,7 @@ const IS_TEST =
 
 // 실서버 (Azure, https)
 export const SERVER_BASE_URL =
-  "https://malssiat-api.koreacentral.cloudapp.azure.com/v1";
+  "https://malssiat.koreacentral.cloudapp.azure.com/v1";
 
 export const API_CONFIG: { mode: ApiMode; baseUrl: string; timeoutMs: number } =
   {
