@@ -77,6 +77,7 @@
 | **발표 자료** | [📎 수행계획 발표자료](./Doc/1_2_OSSProj_02_PING_수행계획발표자료.pdf)<br>[📎 중간발표 발표자료](<./Doc/2_2_OSSProj_02_PING_ 중간발표자료.pdf>) | 제안발표 및 중간발표용 핵심 요약 PT 자료 |
 | **질의응답** | `업로드 예정` | 제안발표 이후 Q&A 및 피드백 정리 문서 |
 | **디자인** | [🎨 Figma – OSSP-PING](https://www.figma.com/design/MGVPVLr17JxvhsA6TDXf2N/OSSP-PING) | 화면 시안과 디자인 시스템 원본 |
+| **시연 동영상** | 🎬 [최종 시연 동영상](Doc/3_5_OSSProj_02_PING_시연동영상.mpeg) | 서비스 소개(2분)와 실제 앱 시연(4분)을 담은 최종 시연 영상 |
 
 <br>
 
