@@ -1,9 +1,9 @@
 # 🌱 말씨앗 Front
 
 > 고립·은둔 청년의 연락 부담을 덜어 주는 **안드로이드(갤럭시) 앱**의 프론트엔드입니다.
-> 알림으로 받은 메시지를 기기 안에서 요약하고 답장 후보를 제안합니다.
+> 알림으로 받은 메시지를 기기 안에 암호화해 저장하고, 개인정보를 가린 뒤 AI로 요약과 답장 후보를 받아 보여줍니다.
 
-화면은 **React Native**로 만들고, 알림 수집·온디바이스 AI·암호화 DB 같은 시스템 기능은 **Kotlin 네이티브 모듈**로 구현합니다. 기획·설계 문서는 [Doc 폴더](../../Doc)에 있습니다.
+화면은 **React Native**로 만들고, 알림 수집·바로 답장·알림 예약·암호화 DB 같은 시스템 기능은 **Kotlin 네이티브 모듈**로 구현합니다. 기획·설계 문서는 [Doc 폴더](../../Doc)에 있습니다.
 
 | 구분 | 사용 기술 |
 |---|---|
@@ -146,6 +146,10 @@ Front/
 │   ├── pages/<도메인>/         # 화면 (Page.tsx + Page_styled.ts)
 │   ├── components/<도메인>/    # 화면에서 쓰는 컴포넌트 (auth: AuthLayout 등)
 │   ├── hooks/                  # 공용 훅
+│   ├── services/               # 데이터 통로 (인증·AI·연락·친구·캘린더 등, 인터페이스 + mock/실제 구현)
+│   ├── stores/                 # 앱 전역 상태 Provider (세션·온보딩·답장 확인)
+│   ├── native/                 # Kotlin 네이티브 모듈 JS 래퍼
+│   ├── utils/                  # 개인정보 마스킹(masking), 홈·장문 도우미
 │   ├── constants/              # 선택지·검증 기준·안내 문구
 │   └── assets/img/<도메인>/    # 이미지 (@2x, @3x 포함)
 └── __tests__/                  # Jest 테스트
@@ -164,6 +168,7 @@ Front/
 | `@assets` | `src/assets` |
 | `@hooks` · `@apis` · `@constants` | `src/hooks` · `src/apis` · `src/constants` |
 | `@native` | `src/native` (Kotlin 네이티브 모듈 래퍼) |
+| `@services` · `@stores` | `src/services` · `src/stores` |
 
 <br>
 
