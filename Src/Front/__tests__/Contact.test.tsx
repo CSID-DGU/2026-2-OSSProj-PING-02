@@ -1,3 +1,4 @@
+import ReactTestRenderer from "react-test-renderer";
 import { MOCK_DEMO_ACCOUNT } from "../src/services/auth/mockAuthService";
 import { createMockFriendService } from "../src/services/friend/mockFriendService";
 import {
@@ -956,5 +957,147 @@ describe("오류·빈 상태", () => {
     await waitForTabs(root);
     await pressByRole(root, "tab", "연락");
     await waitForText(root, "아직 모인 연락이 없어요");
+  });
+});
+
+// #189 답장 준비 진행 막대: 서비스 응답 시점을 테스트가 정함 (실제 시간)
+describe("05 연락 D03 답장 준비 진행 막대 (#189)", () => {
+  beforeEach(() => seed());
+
+  type Candidates = Awaited<ReturnType<typeof services.conversation.getReplyCandidates>>;
+
+  // getReplyCandidates를 부를 때마다 테스트가 직접 끝내는 요청
+  const controlReplies = () => {
+    const base = services.conversation;
+    const calls: {
+      args: Parameters<typeof base.getReplyCandidates>;
+      resolve: () => Promise<void>;
+      reject: (error: Error) => Promise<void>;
+    }[] = [];
+    services.conversation = {
+      ...base,
+      getReplyCandidates: (...args) =>
+        new Promise<Candidates>((resolve, reject) => {
+          calls.push({
+            args,
+            resolve: () =>
+              ReactTestRenderer.act(async () => {
+                resolve(await base.getReplyCandidates(...args));
+              }),
+            reject: error =>
+              ReactTestRenderer.act(async () => {
+                reject(error);
+              }),
+          });
+        }),
+    };
+    return calls;
+  };
+
+  const progressBar = (root: Instance) =>
+    root.findAll(
+      n =>
+        typeof n.type === "string" &&
+        n.props.accessibilityRole === "progressbar" &&
+        n.props.accessibilityLabel === "답장 준비 중"
+    );
+  const progress = (root: Instance) =>
+    progressBar(root).at(-1)?.props.accessibilityValue.now as number;
+
+  const wait = (ms: number) =>
+    ReactTestRenderer.act(() => new Promise<void>(r => setTimeout(r, ms)));
+
+  test("기다리는 동안 막대가 차오르고, 늦게 온 결과는 막대를 다 채운 뒤 말투로", async () => {
+    const calls = controlReplies();
+    const root = await openDetail("하늘");
+    await press(root, "답장 추천 받기");
+    await waitForText(root, "아직 말씨가 답장을 준비하고 있어요.");
+    expect(progressBar(root).length).toBe(1);
+    await wait(500);
+    expect(progress(root)).toBeGreaterThan(0);
+
+    await calls[0].resolve();
+    // 바로 넘어가지 않고 막대를 채우는 중
+    expect(findText(root, "어떤 말투로 전할까요?").length).toBe(0);
+    expect(findText(root, "아직 말씨가 답장을 준비하고 있어요.").length).toBe(1);
+    await waitUntil(() => progress(root) === 100 || progressBar(root).length === 0, "막대 채움");
+    await waitForText(root, "어떤 말투로 전할까요?");
+    expect(progressBar(root).length).toBe(0);
+  });
+
+  test("0.3초 안에 온 결과는 채우기 없이 바로 말투로", async () => {
+    const calls = controlReplies();
+    const root = await openDetail("하늘");
+    await press(root, "답장 추천 받기");
+    await calls[0].resolve();
+    // 막대 채우기(약 0.25초)보다 짧은 시간 안에 넘어감
+    await waitForText(root, "어떤 말투로 전할까요?", 150);
+  });
+
+  test("실패하면 막대가 그 자리에 멈춘 채 남고, 다시 시도하면 0부터 다시 차오른다", async () => {
+    const calls = controlReplies();
+    const root = await openDetail("하늘");
+    await press(root, "답장 추천 받기");
+    await wait(800);
+    await calls[0].reject(new Error("AI 실패"));
+    await waitForText(root, "다시 시도하기");
+    // 실패로 바뀌어도 같은 막대 (언마운트되지 않음)
+    expect(progressBar(root).length).toBe(1);
+    const stopped = progress(root);
+    expect(stopped).toBeGreaterThan(0);
+    await wait(600);
+    expect(progress(root)).toBe(stopped);
+
+    await press(root, "다시 시도하기");
+    expect(progress(root)).toBeLessThan(stopped);
+    await wait(500);
+    expect(progress(root)).toBeGreaterThan(0);
+    await calls[1].resolve();
+    await waitForText(root, "어떤 말투로 전할까요?");
+  });
+
+  test("입장을 먼저 고르는 갈래도 막대를 채운 뒤 말투로", async () => {
+    const calls = controlReplies();
+    const root = await openDetail("민지");
+    await press(root, "답장 추천 받기");
+    await waitForText(root, "어떻게 답하고 싶으세요?");
+    await pressByRole(root, "radio", "수락");
+    await waitForText(root, "아직 말씨가 답장을 준비하고 있어요.");
+    expect(progressBar(root).length).toBe(1);
+    expect(calls[0].args[1].stance).toBe("accept");
+    await wait(400);
+    await calls[0].resolve();
+    expect(findText(root, "어떤 말투로 전할까요?").length).toBe(0);
+    await waitForText(root, "어떤 말투로 전할까요?");
+  });
+
+  test("막대를 채우는 중 뒤로가기하면 받은 결과가 끼어들지 않는다", async () => {
+    const calls = controlReplies();
+    const root = await openDetail("하늘");
+    await press(root, "답장 추천 받기");
+    await wait(400);
+    await calls[0].resolve();
+    await pressBack();
+    await waitForText(root, "답장 추천 받기");
+    // 채우기·안전장치(1초)가 지나도 그대로
+    await wait(1300);
+    expect(findText(root, "어떤 말투로 전할까요?").length).toBe(0);
+    expect(findText(root, "답장 추천 받기").length).toBeGreaterThan(0);
+  });
+
+  test("막대를 채우는 중 직접 답장 쓰기로 가면 쓰던 글을 덮지 않고, 뒤로가면 말투", async () => {
+    const calls = controlReplies();
+    const root = await openDetail("하늘");
+    await press(root, "답장 추천 받기");
+    await wait(400);
+    await calls[0].resolve();
+    await press(root, "직접 답장 쓰기");
+    await waitForText(root, "보낼 답장을 처음부터 직접 작성해보세요.");
+    await type(root, "답장 내용", "나중에 연락할게");
+    await wait(1300);
+    expect(findText(root, "보낼 답장을 처음부터 직접 작성해보세요.").length).toBe(1);
+    expect(inputValue(root, "답장 내용")).toBe("나중에 연락할게");
+    await pressBack();
+    await waitForText(root, "어떤 말투로 전할까요?");
   });
 });

@@ -1,7 +1,8 @@
-import { AccessibilityInfo } from "react-native";
+import { AccessibilityInfo, StyleSheet } from "react-native";
 import ReactTestRenderer from "react-test-renderer";
 import { MalssiatProvider } from "../src/core";
 import ReplyProgress, { progressAt } from "../src/components/contact/ReplyProgress";
+import { colors } from "../src/core/styles/colors";
 
 // 05 연락 D03 답장 준비 막대 (#189): 시간에 따라 차오르는 예상치, 멈춤·다시 시작·완료·애니메이션 줄이기
 type Props = React.ComponentProps<typeof ReplyProgress>;
@@ -160,5 +161,16 @@ describe("ReplyProgress", () => {
     expect(accessibilityLabel).toBe("답장 준비 중");
     expect(accessibilityValue.text).toBe("답장 준비 중");
     expect(`${accessibilityLabel} ${accessibilityValue.text}`).not.toMatch(/\d|%/);
+  });
+
+  test("Figma D03: 높이 9 · 모서리 4.5 · 바탕 surfaceBrown · 막대 brandSeed", async () => {
+    const r = await render();
+    const track = StyleSheet.flatten(bar(r).props.style);
+    expect(track.height).toBe(9);
+    expect(track.borderRadius).toBe(4.5);
+    expect(track.backgroundColor).toBe(colors.surfaceBrown);
+    const [fillNode] = bar(r).findAll(n => typeof n.type === "string" && n !== bar(r));
+    const fill = StyleSheet.flatten(fillNode.props.style);
+    expect(fill.backgroundColor).toBe(colors.brandSeed);
   });
 });
