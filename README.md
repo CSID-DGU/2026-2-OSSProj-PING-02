@@ -64,7 +64,7 @@
 | 폴더 | 설명 | 안내 문서 |
 |---|---|---|
 | `Src/Front` | 안드로이드 앱 프론트엔드 | [Src/Front/README.md](./Src/Front/README.md) |
-| `Src/Back` | 회원·인증·약관·AI 답장 중계 API 서버 | [API 목록](./Doc/API_목록.md), [배포 체크리스트](./Doc/배포_체크리스트.md) |
+| `Src/Back` | 회원·인증·약관·AI 답장 중계 API 서버 | [Src/Back/README.md](./Src/Back/README.md) |
 | `UI` | Figma 기준 디자인 토큰과 확정 에셋 | [UI/README.md](./UI/README.md) |
 
 <br>
