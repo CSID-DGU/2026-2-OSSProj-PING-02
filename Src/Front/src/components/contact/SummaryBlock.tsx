@@ -7,7 +7,6 @@ import {
   APP_LABEL,
   formatRelative,
   PASTED_SUMMARY_LABEL,
-  SUMMARY_FAILED_NOTE,
   SUMMARY_PENDING_NOTE,
 } from "@constants/contact";
 import SummaryPendingNote from "./SummaryPendingNote";
@@ -149,7 +148,8 @@ const SummaryBlock = ({
         accessibilityLabel={joinSentences([
           title,
           cardTitle,
-          note === "pending" ? SUMMARY_PENDING_NOTE : note === "failed" ? SUMMARY_FAILED_NOTE : null,
+          // 실패 문구는 카드 위 "다시 시도" 버튼이 읽음 (두 번 읽지 않게)
+          note === "pending" ? SUMMARY_PENDING_NOTE : null,
           body,
           time,
           APP_LABEL[app],

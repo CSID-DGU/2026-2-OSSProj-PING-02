@@ -101,7 +101,7 @@ export const summaryOf = (room: Detail) => {
 export const summaryNoteOf = (room: Detail) =>
   room.analysis.status === "failed"
     ? ("failed" as const)
-    : room.analysis.status === "pending" || room.summarizing
+    : room.analysis.status === "pending" || (room.summarizing && !room.analysis.summary)
     ? ("pending" as const)
     : undefined;
 

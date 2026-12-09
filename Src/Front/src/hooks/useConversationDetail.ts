@@ -101,7 +101,8 @@ export const useConversationDetail = (conversationId: string) => {
         // 세션 카드의 요약은 get()이 다시 나눠 줌
         if (analysis.status === "done") load();
       })
-      .catch(() => {})
+      // 요청 자체가 던져도 실패로 보여 다시 시도할 수 있게 (#191)
+      .catch(() => setFailedFor(pendingFor))
       .finally(() => {
         analyzing.current = false;
       });

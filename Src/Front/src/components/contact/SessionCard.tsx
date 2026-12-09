@@ -24,7 +24,7 @@ interface SessionCardProps {
   first: boolean;
   // 카드가 여러 개면 버튼·원문을 "3시간 전 연락"처럼 구분해 읽어 줌
   multiple: boolean;
-  // 대화방 분석 요청이 실패했으면 "정리하는 중" 대신 마지막 메시지
+  // 대화방 분석 요청 상태: pending이면 가장 최근 세션에 "AI가 요약을 준비하고 있어요", failed면 "요약을 만들지 못했어요 · 다시 시도" (#191)
   roomStatus: AnalysisStatus;
   mode: HelpMode | null;
   // 07 캘린더 F02 "답장 보내기"로 왔을 때 가장 최근 카드의 답장하기를 바로 시작
