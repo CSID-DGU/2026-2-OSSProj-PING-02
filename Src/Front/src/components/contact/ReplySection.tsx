@@ -3,6 +3,7 @@ import { Button } from "@core/ui/button";
 import { TextArea } from "@core/ui/field";
 import { CopyIcon } from "@core/ui/icon";
 import HelpRow from "@components/home/HelpRow";
+import ReplyProgress from "@components/contact/ReplyProgress";
 import writeImage from "@assets/img/home/malssi-mode-write.png";
 import {
   STANCE_DESCRIPTION,
@@ -250,14 +251,21 @@ const ReplySection = ({
     );
   }
 
-  // 미완료·실패: 같은 그림·문구 (디자이너 확인)
+  // 미완료·실패: 같은 그림·막대·문구 (디자이너 확인)
+  // 막대(#189)는 두 상태에서 같은 자리의 같은 컴포넌트라, 실패하면 그 자리에서 멈추고 다시 시도하면 0부터
   const failed = step.kind === "failed";
+  const finishing = step.kind === "loading" && !!step.finishing;
   return (
     <Section>
       {title}
       <Waiting>
         {/* TODO(에셋): 답장 준비 그림. 지금은 홈 "직접 쓰기" 캐릭터 */}
         <WaitingImage source={writeImage} accessible={false} />
+        <ReplyProgress
+          paused={failed}
+          done={finishing}
+          onDone={flow.finishLoading}
+        />
         {/* TODO(Figma 스타일 확인): 가장 가까운 bodySmall 13/19 */}
         <WaitingText accessibilityLiveRegion="polite">
           아직 말씨가 답장을 준비하고 있어요.
@@ -405,18 +413,20 @@ const SkipText = styled.Text`
   color: ${({ theme }) => theme.colors.textSecondary};
 `;
 
+// 그림 → 22 → 막대 → 12 → 문구 (Figma D03 미완료)
 const Waiting = styled.View`
   align-items: center;
   margin-top: 16px;
-  gap: 10px;
 `;
 
 const WaitingImage = styled.Image`
   width: 80px;
   height: 80px;
+  margin-bottom: 22px;
 `;
 
 const WaitingText = styled.Text`
+  margin-top: 12px;
   ${({ theme }) => theme.fonts.bodySmall};
   color: ${({ theme }) => theme.colors.textPrimary};
 `;
