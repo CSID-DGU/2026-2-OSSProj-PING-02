@@ -681,6 +681,18 @@ export const createDeviceConversationService = ({
     });
   };
 
+  // #191 AI 요약을 보내는 중이거나 이번 자동 요약 차례를 기다리는 대화방 (앱 메모리, 저장하지 않음)
+  // 자동 요약(summarizePending)과 대화방 열 때(analyze)가 같은 대화방을 함께 다룰 수 있어 개수로 셈
+  // (한쪽이 끝나도 다른 쪽이 아직이면 표시가 남게)
+  const summarizingKeys = new Map<string, number>();
+  const markSummarizing = (key: string) =>
+    summarizingKeys.set(key, (summarizingKeys.get(key) ?? 0) + 1);
+  const unmarkSummarizing = (key: string) => {
+    const count = (summarizingKeys.get(key) ?? 0) - 1;
+    if (count > 0) summarizingKeys.set(key, count);
+    else summarizingKeys.delete(key);
+  };
+
   /**
    * 목록 한 줄(요약)과 D03 세션 카드를 함께 만듦
    * @param forDetail 대화방을 연 경우. 가장 최근 세션의 AI 요약이 아직 없으면 status를 "pending"으로 돌려서
@@ -749,6 +761,9 @@ export const createDeviceConversationService = ({
     // 보낼 내용은 대화방 전체로 판단 (새 세션이 안내 문구뿐이어도 #108처럼 최근 대화로 요약)
     const pending = forDetail && latestOpen && !fresh && canAskAi(rows, analysis);
     if (pending) analysis.status = "pending";
+    // #191 지금 보내는 중이거나 이번 자동 요약 차례를 기다리는 중 (이미 지금 말투로 받은 결과가 있으면 아님)
+    // 표시할 때만 필드를 넣음 (아니면 예전과 같은 모양)
+    const summarizing = latestOpen && !fresh && summarizingKeys.has(key);
     const sessions = open
       .map(info => {
         const own = info.saved;
@@ -757,10 +772,11 @@ export const createDeviceConversationService = ({
           conversationId: key,
         };
         if (pending && info === newest) sessionAnalysis.status = "pending";
-        return toSession(info, sessionAnalysis);
+        const session = toSession(info, sessionAnalysis);
+        return summarizing && info === newest ? { ...session, summarizing } : session;
       })
       .reverse();
-    return { summary: { ...base, analysis }, sessions };
+    return { summary: { ...base, analysis, ...(summarizing && { summarizing }) }, sessions };
   };
 
   const summarize = async (
@@ -1087,8 +1103,10 @@ export const createDeviceConversationService = ({
       const detail = await service.get(key);
       const { analysis } = detail;
       if (analysis.status !== "pending") return analysis;
+      // #191 보내는 동안 "요약 중" (목록이 다시 읽어도 맞게). 알림은 예전처럼 보내지 않음: 상세는 결과를 직접 받음
+      markSummarizing(key);
       try {
-        const reply = await aiReplyFor(key);
+        const reply = await aiReplyFor(key).finally(() => unmarkSummarizing(key));
         // 저장된 결과로 다시 분석: 요약과 AI의 결정 판단("question" 태그 → 답장 화면 갈래)이 함께 반영됨
         const next = (await service.get(key)).analysis;
         // 보내는 사이 새 메시지가 와서 결과가 지난 것이 됐어도 이번에 받은 요약은 보여 줌 (다시 부르지 않게)
@@ -1101,14 +1119,29 @@ export const createDeviceConversationService = ({
 
     summarizePending({ max = AUTO_SUMMARY_MAX } = {}) {
       if (summarizing) return summarizing;
+      // #191 이번 실행이 "요약 중"으로 표시한 대화방. 끝나거나 멈추면 반드시 뺌
+      const marked = new Set<string>();
+      const release = (key: string) => {
+        if (!marked.delete(key)) return false;
+        unmarkSummarizing(key);
+        return true;
+      };
       summarizing = (async (): Promise<AutoSummaryResult> => {
         const keys = await pendingKeys();
         const result: AutoSummaryResult = { sent: 0, failed: 0, remaining: 0 };
+        const targets = keys.slice(0, max);
+        // 이번에 보낼 대화방을 한꺼번에 "요약 중"으로 → 목록·홈이 다시 읽어 표시 (9번째부터는 표시 없음)
+        targets.forEach(key => {
+          marked.add(key);
+          markSummarizing(key);
+        });
+        if (targets.length > 0) notifyAiSaved();
         let index = 0;
         // 한 번에 하나씩 (서버 한도·기기 부담). 실패한 대화방은 다음 차례에 다시
-        for (; index < Math.min(keys.length, max); index++) {
+        for (; index < targets.length; index++) {
+          const key = targets[index];
           try {
-            await aiReplyFor(keys[index]);
+            await aiReplyFor(key);
             result.sent += 1;
           } catch (error) {
             const code = getErrorCode(error);
@@ -1122,11 +1155,16 @@ export const createDeviceConversationService = ({
             }
             result.failed += 1;
           }
+          // 한 건 끝날 때마다 알림 (예전에는 묶음 끝에 한 번): 그 대화방만 요약본 또는 원문으로 바뀜
+          release(key);
+          notifyAiSaved();
         }
         result.remaining = keys.length - index;
-        if (result.sent > 0) notifyAiSaved();
         return result;
       })().finally(() => {
+        // 멈췄거나(429·오프라인) 도중에 오류가 나서 남은 표시를 모두 지움
+        const left = [...marked].filter(release);
+        if (left.length > 0) notifyAiSaved();
         summarizing = null;
       });
       return summarizing;
