@@ -118,6 +118,8 @@
     - 백그라운드 서비스 시작이 막히면(Android 8+ 제한) 그 묶음은 건너뛰고 앱을 열 때 보냄
     - TODO: 분석을 끈 친구(#79)는 머지 후 빼기, AI 전송 동의(`AI_TRANSFER`) 확인은 지금처럼 아직 없음
     - 아직 보내지 못한 대화방은 예전처럼 대화방을 열 때 보냄
+    - **요약 중 표시 (#191, 팀 P0)**: `summarizePending`(이번 실행 대상 최대 8개, 대기 포함)과 `analyze`(대화방 열 때)가 보내는 동안 서비스 메모리 카운트 맵에 표시 → `build()`가 목록·상세·가장 최근 세션에 `summarizing: true`. 목록에는 `analysis.status = "pending"`을 쓰지 않음(`useConversations`가 analyze를 불러 AI 요청이 늘어남). 결과 알림은 한 건마다(시작 1 + 건마다 1), 멈춤·예외면 finally에서 남은 표시를 지움. 앱이 켜져 있으면 Headless 실행도 표시(사람 결정)
+    - 화면: 원문은 가리지 않고 그 위에 "AI가 요약을 준비하고 있어요" 한 줄(`SummaryPendingNote`, 스피너 없음). 목록 줄은 안내 1줄 + 원문 1줄(높이 72 그대로), 홈 카드는 안내 1줄 + 원문 1줄(captionCard, 높이 116 그대로), D03·단톡 상세는 카드 안 본문 위(상세는 `analysis.status === "pending"` 기준). 상세 실패면 카드 위에 "요약을 만들지 못했어요 · 다시 시도"(`useConversationDetail.retryAnalyze`, 실패 문구는 버튼 라벨에서만 읽음). 시안 없는 자리라 `TODO(디자이너 공유)`
   - **AI로 보내는 내용 (#108)**: 처음 요약하는 대화방은 최근 메시지 20개(`AI_MESSAGE_LIMIT`), 그 뒤로는 **이전 요약 뒤에 온 메시지만** 보냄 (이미 요약한 메시지가 새 요약에 섞이지 않게). 기준은 결과에 같이 저장하는 `SavedAiReply.lastMessageTime`(`summarizedUntil`). 자동 요약·대화방 열기·답장 후보 요청이 모두 `aiReplyFor` 하나를 지남
     - 줄마다 시각: `(12/1 14:05) [이름1]: 내용`, 같은 날은 `(14:40)`만 (`toLines`, 기기 시간대). 2,000자(`AI_MAX_INPUT_CHARS`, #116 전 1,000자)를 넘어 앞 줄을 빼면 남은 첫 줄에 날짜가 다시 붙음
     - 말투만 바뀌어 다시 받을 때는 같은 새 메시지를 다시 보냄. 말투(relation)는 보내는 메시지가 아니라 최근 대화 전체로 정함(`relationMessages`, 캐시 확인과 같은 기준)

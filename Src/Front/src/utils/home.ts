@@ -56,6 +56,10 @@ export const mustCheckNames = (items: ConversationSummary[]) => {
 export const summaryOf = (item: ConversationSummary) =>
   item.analysis.summary ?? stripMessageHeader(item.lastMessage.text);
 
+// #191 요약을 만드는 중인 카드 (자동 요약 차례·보내는 중). 이미 요약이 있으면 아님
+export const summarizingOf = (item: ConversationSummary) =>
+  !item.analysis.summary && (!!item.summarizing || item.analysis.status === "pending");
+
 // 미뤄둔 답장 중 오늘(또는 이미 지난) 다시 보기로 한 것
 export const selectDeferredToday = (
   items: ConversationSummary[],

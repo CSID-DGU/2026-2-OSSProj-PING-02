@@ -139,6 +139,9 @@ export interface ConversationSummary {
   hasTruncated: boolean;
   // 06 E03에서 상대 계정의 분석을 꺼서 빠진 1:1 (D02에서 체크 해제 + 누를 수 없게, #86 리뷰)
   accountAnalysisOff?: boolean;
+  // #191 지금 AI 요약을 보내는 중이거나 이번 자동 요약 차례를 기다리는 중 (앱 메모리, 저장하지 않음)
+  // analysis.status와 따로 둠: 목록에 "pending"을 주면 화면이 analyze를 불러 같은 대화방을 한 번 더 보냄
+  summarizing?: boolean;
 }
 
 // 05 연락 D04 긴 메시지 보완: 알림에서 잘린 메시지 하나
@@ -159,6 +162,8 @@ export interface ConversationSession {
   // 이 세션의 요약·답장 필요·입장 필요("question" 태그). 아직 요약 전이면 status "pending"(대화방을 열 때만)
   analysis: Analysis;
   deferred?: DeferredReply;
+  // #191 이 세션의 요약을 만드는 중 (가장 최근 세션에만)
+  summarizing?: boolean;
 }
 
 export interface ConversationDetail extends ConversationSummary {

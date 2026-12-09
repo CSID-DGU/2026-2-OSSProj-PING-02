@@ -218,3 +218,9 @@ export const formatRemind = (iso: string | null, now = new Date()) => {
 // D03·D05 원문 확인하기: D04에서 보완한 잘린 메시지 말풍선 아래 한 줄 (#142)
 // TODO(Figma 문구 확인): 시안 없음. 앞에 붙이는 짧은 표시
 export const PASTED_SUMMARY_LABEL = "보완한 내용";
+
+// #191 AI 요약을 만드는 중·실패 안내 (원문 바로 위 한 줄, 원문은 가리지 않음)
+// TODO(디자이너 공유): 시안 없는 자리. 문구는 팀 우선순위 표(P0) 그대로
+export const SUMMARY_PENDING_NOTE = "AI가 요약을 준비하고 있어요";
+export const SUMMARY_FAILED_NOTE = "요약을 만들지 못했어요";
+export const SUMMARY_RETRY_LABEL = "다시 시도";
