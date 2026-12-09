@@ -4,6 +4,7 @@ import styled from "styled-components/native";
 import ProgressBar from "@components/onboarding/ProgressBar";
 
 // 05 연락 D03 답장 준비 막대 (#189, Figma "D03 / 답장 생성 미완료·실패")
+// 너비 222 · 높이 9 · 막대 brandSeed · 바탕 surfaceBrown, 가운데
 // 서버가 진행률을 주지 않아서 시간에 따라 차오르는 예상치: p(t) = 0.9 × (1 − e^(−t/4.5초))
 //   3초 약 44% · 6초 약 66% · 10초 약 80% · 그 뒤 90% 근처에서 기다림 (로컬 실측 2.8초·5.9초 기준)
 // - paused(실패): 그 자리에서 멈춤. 다시 false가 되면(다시 시도) 0부터
@@ -91,10 +92,10 @@ const ReplyProgress = ({ paused = false, done = false, onDone }: ReplyProgressPr
 
   return (
     <Wrapper>
-      {/* TODO(Figma 스타일 확인): 너비 222·높이 8은 시안 스크린샷 추정치 */}
       <ProgressBar
         value={reduceMotion ? (done ? 1 : REDUCED_VALUE) : value}
-        height={8}
+        height={9}
+        trackColor="surfaceBrown"
         accessibilityLabel={LABEL}
         accessibilityText={LABEL}
       />
