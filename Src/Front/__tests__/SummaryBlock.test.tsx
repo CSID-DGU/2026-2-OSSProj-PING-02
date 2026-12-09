@@ -211,8 +211,12 @@ describe("요약 안내 (#191)", () => {
     const root = await render("failed", onRetry);
     expect(findText(root, SUMMARY_FAILED_NOTE)).toHaveLength(1);
     expect(findText(root, "원문 메시지")).toHaveLength(1);
-    await pressByRole(root, "button", `${SUMMARY_FAILED_NOTE}. 요약 다시 시도`);
+    await pressByRole(root, "button", `${SUMMARY_FAILED_NOTE}. 다시 시도`);
     expect(onRetry).toHaveBeenCalledTimes(1);
+    // 실패 문구는 버튼 한 곳에서만 읽음: 글자는 숨기고 카드 라벨에도 넣지 않음
+    expect(findText(root, SUMMARY_FAILED_NOTE)[0].props.importantForAccessibility).toBe("no");
+    const card = root.find(n => n.props.accessible === true && typeof n.props.accessibilityLabel === "string" && n.props.accessibilityLabel.startsWith("요약. 민지"));
+    expect(card.props.accessibilityLabel).not.toContain(SUMMARY_FAILED_NOTE);
   });
 
   test("단톡 카드 본문과 안내: 만드는 중이어도 원문, 실패·만드는 중·요약 중을 구분", () => {

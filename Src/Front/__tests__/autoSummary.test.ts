@@ -262,10 +262,16 @@ describe("요약 중 표시 (#191)", () => {
     };
     return { ai, calls };
   };
-  // 다음 AI 호출이 생길 때까지 (서비스 안의 await들을 흘려보냄)
-  const flush = async (until: () => boolean) => {
-    for (let i = 0; i < 200 && !until(); i++) await Promise.resolve();
-    for (let i = 0; i < 50; i++) await Promise.resolve();
+  // 조건이 맞을 때까지 이벤트 루프를 한 바퀴씩 돌림 (서비스 안 await 개수에 기대지 않음, 실제 시간도 기다리지 않음)
+  // 서비스는 AI 응답 말고는 타이머가 없어 한 바퀴(setImmediate)마다 쌓인 마이크로태스크가 모두 끝남
+  const turn = () => new Promise<void>(resolve => setImmediate(resolve));
+  const flush = async (until: () => boolean, what = "조건") => {
+    for (let i = 0; i < 1000 && !until(); i++) await turn();
+    if (!until()) throw new Error(`${what}: 맞지 않았습니다`);
+  };
+  // 기다릴 조건을 밖에서 볼 수 없을 때(겹친 요청이 inFlight에 붙는 것): 몇 바퀴 더
+  const settle = async (turns = 20) => {
+    for (let i = 0; i < turns; i++) await turn();
   };
   const summarizingOf = async (service: ReturnType<typeof setup>) =>
     Object.fromEntries((await service.list()).map(s => [s.conversation.title, !!s.summarizing]));
@@ -359,22 +365,34 @@ describe("요약 중 표시 (#191)", () => {
     expect((await service.list()).some(s => s.summarizing)).toBe(false);
   });
 
-  test("실행 중 예외가 나도 표시가 비워진다", async () => {
+  test("알림 구독자가 던져도 실행은 이어 가고 표시가 비워지며, 다음 실행이 새로 돈다", async () => {
     const { ai, calls } = controlledAi();
-    const service = setup(rooms(["a", "b"]), ai);
-    // 첫 건이 끝난 뒤 알림 구독자가 던짐 → 실행이 도중에 끝남 (AI 실패가 아닌 예외)
+    const rows = rooms(["a", "b"]);
+    const service = setup(rows, ai);
+    // 구독자 하나가 계속 던짐 (화면 쪽 오류). 다른 구독자는 그대로 알림을 받아야 함
+    const other = jest.fn();
     let count = 0;
     service.onChange(() => {
       count += 1;
-      if (count === 2) throw new Error("구독자 오류");
+      throw new Error("구독자 오류 " + count);
     });
+    service.onChange(other);
     const run = service.summarizePending();
     await flush(() => calls.length === 1);
     expect(await summarizingOf(service)).toEqual({ a: true, b: true });
     calls[0].resolve();
-    await expect(run).rejects.toThrow("구독자 오류");
+    await flush(() => calls.length === 2, "두 번째 건");
+    calls[1].resolve();
+    expect(await run).toEqual({ sent: 2, failed: 0, remaining: 0 });
     expect(await summarizingOf(service)).toEqual({ a: false, b: false });
-    expect(calls).toHaveLength(1);
+    expect(other).toHaveBeenCalledTimes(3); // 시작 + 두 건
+
+    // 다음 실행이 막히지 않음: 새 메시지가 오면 새로 보냄
+    rows.push(row({ conversationId: "a", conversationTitle: "a", sender: "a", text: "하나 더", messageTime: Date.now() + 1 }));
+    const next = service.summarizePending();
+    await flush(() => calls.length === 3, "다음 실행");
+    calls[2].resolve();
+    expect((await next).sent).toBe(1);
   });
 
   test("대화방을 열 때(analyze) 보내는 동안 요약 중이고, 끝나면 빠진다", async () => {
@@ -411,7 +429,7 @@ describe("요약 중 표시 (#191)", () => {
     const run = service.summarizePending();
     await flush(() => calls.length === 1);
     const analyzing = service.analyze(key("a"));
-    await flush(() => false);
+    await settle();
     expect(calls).toHaveLength(1); // 같은 요청을 함께 기다림 (inFlight)
     expect(await summarizingOf(service)).toEqual({ a: true });
 

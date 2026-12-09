@@ -16,6 +16,7 @@ import {
   SUMMARY_RETRY_LABEL,
 } from "../src/constants/contact";
 import { selectMustCheck } from "../src/utils/home";
+import { RELOAD_BATCH_MS } from "../src/hooks/useConversations";
 import {
   findText,
   press,
@@ -43,7 +44,8 @@ const controllable = () => {
   const listeners = new Set<() => void>();
   const summarizing = new Set<string>();
   const summaries = new Map<string, string>();
-  const analyzeCalls: { id: string; resolve: (a: Analysis) => void }[] = [];
+  const analyzeCalls: { id: string; resolve: (a: Analysis) => void; reject: (e: Error) => void }[] = [];
+  const calls = { list: 0, get: 0 };
 
   const patch = <T extends ConversationSummary>(item: T): T => {
     const id = item.conversation.id;
@@ -60,11 +62,13 @@ const controllable = () => {
     },
     // 기기 서비스처럼 목록은 pending을 주지 않음 (pending이면 목록 화면이 analyze를 부름) → 요약 중 여부는 summarizing만
     async list(options) {
+      calls.list += 1;
       return (await base.list(options))
         .map(i => (i.analysis.status === "pending" ? { ...i, analysis: { ...i.analysis, status: "done" as const } } : i))
         .map(patch);
     },
     async get(id) {
+      calls.get += 1;
       const detail = patch(await base.get(id)) as ConversationDetail;
       return {
         ...detail,
@@ -72,8 +76,8 @@ const controllable = () => {
       };
     },
     analyze: id =>
-      new Promise<Analysis>(resolve => {
-        analyzeCalls.push({ id, resolve });
+      new Promise<Analysis>((resolve, reject) => {
+        analyzeCalls.push({ id, resolve, reject });
       }),
   };
   return {
@@ -81,6 +85,7 @@ const controllable = () => {
     summarizing,
     summaries,
     analyzeCalls,
+    calls,
     listenerCount: () => listeners.size,
     emit: () => listeners.forEach(l => l()),
   };
@@ -108,6 +113,28 @@ const openContacts = async (root: Instance) => {
 
 const notes = (root: Instance) => findText(root, SUMMARY_PENDING_NOTE);
 
+/**
+ * 바뀜 알림을 보내고, 화면이 RELOAD_BATCH_MS 묶음 뒤 다시 읽어 조건이 맞을 때까지 가짜 타이머로 진행 (실제 시간을 기다리지 않음)
+ * 서비스 mock의 delay(0)·저장소도 타이머라 조건이 맞을 때까지 조금씩 더 진행
+ */
+const emitAndReload = async (check: () => boolean, what: string) => {
+  jest.useFakeTimers();
+  try {
+    await ReactTestRenderer.act(async () => ctl.emit());
+    await ReactTestRenderer.act(async () => {
+      await jest.advanceTimersByTimeAsync(RELOAD_BATCH_MS);
+    });
+    for (let i = 0; i < 100 && !check(); i++) {
+      await ReactTestRenderer.act(async () => {
+        await jest.advanceTimersByTimeAsync(10);
+      });
+    }
+    if (!check()) throw new Error(`${what}: 다시 읽은 뒤에도 되지 않았습니다`);
+  } finally {
+    jest.useRealTimers();
+  }
+};
+
 beforeEach(() => {
   ctl = controllable();
   services.conversation = ctl.service;
@@ -131,9 +158,10 @@ describe("연락 목록 (D01)", () => {
     ctl.summarizing.delete("yerin");
     ctl.summaries.set("yerin", SUMMARY);
     await waitUntil(() => ctl.listenerCount() > 0, "바뀜 구독");
-    await ReactTestRenderer.act(async () => ctl.emit());
-    await waitForText(root, SUMMARY);
-    await waitForNoText(root, SUMMARY_PENDING_NOTE);
+    await emitAndReload(
+      () => findText(root, SUMMARY).length > 0 && notes(root).length === 0,
+      "요약본으로 바뀌고 안내가 사라짐"
+    );
   });
 
   test("요약 중이 아니면 안내 줄이 없다 (분석을 끈 대화방 포함)", async () => {
@@ -171,9 +199,10 @@ describe("홈 오늘 챙길 연락 카드", () => {
     ctl.summarizing.delete(id);
     ctl.summaries.set(id, SUMMARY);
     await waitUntil(() => ctl.listenerCount() > 0, "바뀜 구독");
-    await ReactTestRenderer.act(async () => ctl.emit());
-    await waitForText(root, SUMMARY);
-    await waitForNoText(root, SUMMARY_PENDING_NOTE);
+    await emitAndReload(
+      () => findText(root, SUMMARY).length > 0 && notes(root).length === 0,
+      "요약본으로 바뀌고 안내가 사라짐"
+    );
   });
 });
 
@@ -204,11 +233,12 @@ describe("연락 상세 (D03)", () => {
     expect(findText(root, ORIGINAL).length).toBeGreaterThan(0);
 
     // 다시 불러와도(새 메시지 알림 등) 실패 표시가 남음 (아무것도 보내지 않는데 "준비하고 있어요"가 되지 않게)
-    await ReactTestRenderer.act(async () => ctl.emit());
-    await waitForText(root, SUMMARY_FAILED_NOTE);
+    const before = ctl.calls.get;
+    await emitAndReload(() => ctl.calls.get > before, "상세를 다시 읽음");
+    expect(findText(root, SUMMARY_FAILED_NOTE).length).toBeGreaterThan(0);
     expect(ctl.analyzeCalls).toHaveLength(1);
 
-    await pressByRole(root, "button", `${SUMMARY_FAILED_NOTE}. 요약 ${SUMMARY_RETRY_LABEL}`);
+    await pressByRole(root, "button", `${SUMMARY_FAILED_NOTE}. ${SUMMARY_RETRY_LABEL}`);
     await waitForText(root, SUMMARY_PENDING_NOTE);
     await waitUntil(() => ctl.analyzeCalls.length === 2, "다시 보냄");
 
@@ -219,5 +249,15 @@ describe("연락 상세 (D03)", () => {
     await waitForText(root, SUMMARY);
     await waitForNoText(root, SUMMARY_PENDING_NOTE);
     expect(findText(root, SUMMARY_FAILED_NOTE)).toHaveLength(0);
+  });
+
+  test("요청이 던져도(reject) 실패로 보이고 다시 시도할 수 있다", async () => {
+    const root = await openYerin();
+    await waitUntil(() => ctl.analyzeCalls.length === 1, "analyze 요청");
+    await ReactTestRenderer.act(async () => ctl.analyzeCalls[0].reject(new Error("연결 끊김")));
+    await waitForText(root, SUMMARY_FAILED_NOTE);
+    expect(findText(root, SUMMARY_PENDING_NOTE)).toHaveLength(0);
+    await pressByRole(root, "button", `${SUMMARY_FAILED_NOTE}. ${SUMMARY_RETRY_LABEL}`);
+    await waitUntil(() => ctl.analyzeCalls.length === 2, "다시 보냄");
   });
 });
