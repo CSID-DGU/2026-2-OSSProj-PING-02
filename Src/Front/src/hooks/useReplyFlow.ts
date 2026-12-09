@@ -89,7 +89,15 @@ export const useReplyFlow = ({
     if (fallback.current) clearTimeout(fallback.current);
     fallback.current = null;
   };
-  useEffect(() => clearFallback, []);
+  // 화면을 떠나면 불러오던 결과·채우는 중인 결과·안전장치를 모두 버림
+  useEffect(
+    () => () => {
+      request.current += 1;
+      pending.current = null;
+      clearFallback();
+    },
+    []
+  );
 
   // 요청 id의 불러오는 단계를 결과로 바꿈. 그 단계가 없어졌으면(뒤로가기) 아무것도 안 함
   // (맨 위가 아니어도 그 자리를 바꿈: 기다리다 직접 쓰기로 간 경우 쓰던 글을 덮지 않게)
@@ -211,11 +219,15 @@ export const useReplyFlow = ({
   };
 
   // 앱바 ←·안드로이드 뒤로가기: 한 단계 앞으로. 첫 단계면 false (화면을 나감)
+  // 불러오는 단계를 꺼낼 때만 불러오던 후보(채우는 중인 결과 포함)를 버림.
+  // 기다리다 간 직접 쓰기 등을 꺼낼 때는 요청을 그대로 둬서, 드러난 불러오는 단계가 결과를 받아 넘어감
   const back = () => {
     if (history.length <= 1) return false;
-    request.current += 1; // 불러오던 후보(채우는 중인 결과 포함)는 버림
-    pending.current = null;
-    clearFallback();
+    if (step.kind === "loading") {
+      request.current += 1;
+      pending.current = null;
+      clearFallback();
+    }
     setHistory(h => h.slice(0, -1));
     return true;
   };
