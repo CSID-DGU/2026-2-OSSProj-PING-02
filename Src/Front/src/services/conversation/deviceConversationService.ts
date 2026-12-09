@@ -763,7 +763,7 @@ export const createDeviceConversationService = ({
     if (pending) analysis.status = "pending";
     // #191 지금 보내는 중이거나 이번 자동 요약 차례를 기다리는 중 (이미 지금 말투로 받은 결과가 있으면 아님)
     // 표시할 때만 필드를 넣음 (아니면 예전과 같은 모양)
-    const summarizing = latestOpen && !fresh && summarizingKeys.has(key);
+    const isSummarizing = latestOpen && !fresh && summarizingKeys.has(key);
     const sessions = open
       .map(info => {
         const own = info.saved;
@@ -773,10 +773,13 @@ export const createDeviceConversationService = ({
         };
         if (pending && info === newest) sessionAnalysis.status = "pending";
         const session = toSession(info, sessionAnalysis);
-        return summarizing && info === newest ? { ...session, summarizing } : session;
+        return isSummarizing && info === newest ? { ...session, summarizing: true } : session;
       })
       .reverse();
-    return { summary: { ...base, analysis, ...(summarizing && { summarizing }) }, sessions };
+    return {
+      summary: { ...base, analysis, ...(isSummarizing && { summarizing: true }) },
+      sessions,
+    };
   };
 
   const summarize = async (
@@ -927,7 +930,15 @@ export const createDeviceConversationService = ({
 
   // 자동 요약으로 결과가 저장되면 목록·홈이 다시 읽게 알림 (새 메시지 저장 신호와 같은 구독)
   const aiSavedListeners = new Set<() => void>();
-  const notifyAiSaved = () => aiSavedListeners.forEach(listener => listener());
+  // 구독자 하나가 던져도 다른 구독자와 자동 요약 흐름은 이어 감 (#191: 한 건마다 알리게 되어 실행 도중에 부름)
+  const notifyAiSaved = () =>
+    aiSavedListeners.forEach(listener => {
+      try {
+        listener();
+      } catch {
+        // 화면 쪽 오류는 화면이 맡음. 여기서는 무시
+      }
+    });
 
   /** 자동 요약에서 보낼 대화방: AI로 보낼 내용이 있고 마지막 메시지 이후 결과가 없는 것, 최근 연락부터 */
   const pendingKeys = async () => {
@@ -1162,10 +1173,11 @@ export const createDeviceConversationService = ({
         result.remaining = keys.length - index;
         return result;
       })().finally(() => {
+        // 다음 실행을 막지 않게 먼저 비움
+        summarizing = null;
         // 멈췄거나(429·오프라인) 도중에 오류가 나서 남은 표시를 모두 지움
         const left = [...marked].filter(release);
         if (left.length > 0) notifyAiSaved();
-        summarizing = null;
       });
       return summarizing;
     },
