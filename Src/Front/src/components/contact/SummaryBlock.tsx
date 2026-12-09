@@ -7,7 +7,10 @@ import {
   APP_LABEL,
   formatRelative,
   PASTED_SUMMARY_LABEL,
+  SUMMARY_FAILED_NOTE,
+  SUMMARY_PENDING_NOTE,
 } from "@constants/contact";
+import SummaryPendingNote from "./SummaryPendingNote";
 import { RawBubble, TAIL_WIDTH } from "./RawBubble";
 import type { Message, MessengerApp } from "@services";
 import { withTruncatedEllipsis } from "../../utils/truncated";
@@ -37,6 +40,10 @@ interface SummaryBlockProps {
   group?: boolean;
   // 원문 버튼·영역 접근성 이름 (계정별 카드는 계정 이름, #115). 없으면 title
   originsName?: string;
+  // #191 AI 요약 안내: "pending" 만드는 중(카드 안 본문 위) / "failed" 만들지 못함(카드 바로 위, 다시 시도)
+  // 실패 줄은 카드 밖: 카드는 통째로 한 번 읽히는 묶음(accessible)이라 안의 버튼을 따로 누를 수 없음
+  note?: "pending" | "failed";
+  onRetry?: () => void;
 }
 
 // 단톡 원문에서 내 메시지의 이름 줄 (시안에 없어 정함, #107)
@@ -61,6 +68,8 @@ const SummaryBlock = ({
   variant = "summary",
   group = false,
   originsName,
+  note,
+  onRetry,
 }: SummaryBlockProps) => {
   const theme = useTheme();
   const [open, setOpen] = useState(false);
@@ -129,14 +138,28 @@ const SummaryBlock = ({
         </Originals>
       )}
 
+      {note === "failed" && (
+        <NoteSlot>
+          <SummaryPendingNote kind="failed" onRetry={onRetry} />
+        </NoteSlot>
+      )}
+
       <Card
         accessible
-        accessibilityLabel={joinSentences([title, cardTitle, body, time, APP_LABEL[app]])}
+        accessibilityLabel={joinSentences([
+          title,
+          cardTitle,
+          note === "pending" ? SUMMARY_PENDING_NOTE : note === "failed" ? SUMMARY_FAILED_NOTE : null,
+          body,
+          time,
+          APP_LABEL[app],
+        ])}
         $titled={!!cardTitle}
       >
         <Logo source={APP_ICON[app]} accessible={false} />
         <Texts>
           {cardTitle && <CardTitle numberOfLines={1}>{cardTitle}</CardTitle>}
+          {note === "pending" && <SummaryPendingNote kind="pending" />}
           {message ? (
             <MessageBody numberOfLines={2}>{body}</MessageBody>
           ) : (
@@ -215,6 +238,11 @@ const SenderName = styled.Text`
   padding-left: ${TAIL_WIDTH}px;
   ${({ theme }) => theme.fonts.captionRegular};
   color: ${({ theme }) => theme.colors.textPrimary};
+`;
+
+// 실패 줄: 제목 줄과 같은 왼쪽(26), 카드와의 간격은 Wrapper gap(4)
+const NoteSlot = styled.View`
+  padding: 0px 18px 0px 26px;
 `;
 
 const Card = styled.View<{ $titled: boolean }>`

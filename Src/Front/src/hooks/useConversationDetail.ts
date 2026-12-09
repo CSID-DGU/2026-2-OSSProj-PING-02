@@ -80,6 +80,10 @@ export const useConversationDetail = (conversationId: string) => {
       ? state.detail.lastMessage.id
       : null;
   const analyzedFor = useRef<string | null>(null);
+  // #191 요청이 실패한 마지막 메시지. 다시 불러와도(get은 다시 pending) "준비하고 있어요" 대신 실패로 보이게
+  const [failedFor, setFailedFor] = useState<string | null>(null);
+  // "다시 시도"를 누를 때마다 늘려서 같은 마지막 메시지로도 요청을 다시 보냄
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     if (!pendingFor || analyzing.current || analyzedFor.current === pendingFor) return;
@@ -88,6 +92,7 @@ export const useConversationDetail = (conversationId: string) => {
     services.conversation
       .analyze(conversationId)
       .then(analysis => {
+        setFailedFor(analysis.status === "failed" ? pendingFor : null);
         setState(prev =>
           prev.status === "ready"
             ? { status: "ready", detail: { ...prev.detail, analysis } }
@@ -100,9 +105,38 @@ export const useConversationDetail = (conversationId: string) => {
       .finally(() => {
         analyzing.current = false;
       });
-  }, [pendingFor, conversationId, load]);
+  }, [pendingFor, conversationId, load, attempt]);
 
-  return { state, retry, reload: load };
+  // #191 요약 "다시 시도": 실패 표시를 풀어 다시 "준비하고 있어요"로 두고 analyze를 한 번 더 부름
+  // (실패로 끝난 요청만. 이미 결과가 있으면 analyze가 그 결과를 그대로 돌려줌)
+  const retryAnalyze = useCallback(() => {
+    if (analyzing.current) return;
+    analyzedFor.current = null;
+    setFailedFor(null);
+    setState(prev =>
+      prev.status === "ready" && prev.detail.analysis.status === "failed"
+        ? {
+            status: "ready",
+            detail: { ...prev.detail, analysis: { ...prev.detail.analysis, status: "pending" } },
+          }
+        : prev
+    );
+    setAttempt(a => a + 1);
+  }, []);
+
+  // 실패한 뒤 다시 불러온 상세(get은 다시 pending)도 실패로 보여 줌. 같은 마지막 메시지일 때만
+  const shown: ConversationDetailState =
+    state.status === "ready" &&
+    failedFor !== null &&
+    state.detail.analysis.status === "pending" &&
+    state.detail.lastMessage.id === failedFor
+      ? {
+          status: "ready",
+          detail: { ...state.detail, analysis: { ...state.detail.analysis, status: "failed" } },
+        }
+      : state;
+
+  return { state: shown, retry, reload: load, retryAnalyze };
 };
 
 // 연락을 눌렀을 때: 1:1·단톡 모두 05 연락 D03 상세 (단톡은 D05 모양)

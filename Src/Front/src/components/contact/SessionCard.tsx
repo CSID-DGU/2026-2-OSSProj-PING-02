@@ -35,19 +35,29 @@ interface SessionCardProps {
   onSend: (sessionId: string, text: string, kind: ReplySendKind) => void;
   onDefer: (sessionId: string) => void;
   onSkip: (sessionId: string) => void;
+  // #191 요약 다시 시도 (대화방 요청이 실패했을 때)
+  onRetrySummary?: () => void;
 }
 
-// 카드 본문: 세션 마지막 메시지를 D04에서 보완했으면 그 요약(#142) → 그 세션의 AI 요약 → 분석 중 안내 → 상대가 보낸 마지막 메시지
-const bodyOf = (session: ConversationSession, roomStatus: AnalysisStatus) => {
+// 카드 본문: 세션 마지막 메시지를 D04에서 보완했으면 그 요약(#142) → 그 세션의 AI 요약 → 상대가 보낸 마지막 메시지
+// (#191 요약을 만드는 중이어도 원문을 가리지 않음. 안내는 noteOf가 본문 위에 한 줄로)
+const bodyOf = (session: ConversationSession) => {
   const { analysis, messages } = session;
   const pasted = messages[messages.length - 1]?.pastedSummary;
   if (pasted) return pasted;
   if (analysis.status === "done" && analysis.summary) return analysis.summary;
-  if (analysis.status === "pending" && roomStatus !== "failed") {
-    return "정리하는 중이에요…";
-  }
   const incoming = [...messages].reverse().find(m => m.accountId !== null);
   return (incoming ?? messages[messages.length - 1]).text;
+};
+
+// #191 요약 안내: 대화방을 열어 보내는 중(pending, 실패 전)이거나 자동 요약 차례(summarizing)면 만드는 중,
+// 대화방 요청이 실패했으면 가장 최근 세션(pending이던 세션)에만 실패 + 다시 시도
+const noteOf = (session: ConversationSession, roomStatus: AnalysisStatus) => {
+  if (session.analysis.status === "pending" && roomStatus === "failed") return "failed";
+  if (session.analysis.status === "pending") return "pending";
+  // 자동 요약 차례: 말투가 바뀌어 다시 받는 중이라 예전 요약이 보이면 안내 없이
+  if (session.summarizing && !session.analysis.summary) return "pending";
+  return undefined;
 };
 
 const SessionCard = ({
@@ -63,6 +73,7 @@ const SessionCard = ({
   onSend,
   onDefer,
   onSkip,
+  onRetrySummary,
 }: SessionCardProps) => {
   const flow = useReplyFlow({
     conversationId: conversation.id,
@@ -101,7 +112,9 @@ const SessionCard = ({
         titleSize="section"
         originsName={context}
         cardTitle={label}
-        body={bodyOf(session, roomStatus)}
+        body={bodyOf(session)}
+        note={noteOf(session, roomStatus)}
+        onRetry={onRetrySummary}
         app={conversation.app}
         receivedAt={session.lastMessageAt}
         messages={session.messages}
