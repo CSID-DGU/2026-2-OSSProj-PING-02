@@ -28,7 +28,9 @@ import {
   selectMustCheck,
   selectUpcomingEvent,
   summaryOf,
+  summarizingOf,
 } from "../../utils/home";
+import { SUMMARY_PENDING_NOTE } from "@constants/contact";
 import * as s from "./HomeTab_styled";
 
 // 04 홈 (Figma 04 홈 최종 C01 기본 홈 · C08 홈 빈 상태)
@@ -152,7 +154,13 @@ const FilledHome = ({ items, event, onOpen, onOpenTab, onOpenMustCare }: FilledH
                   key={item.conversation.id}
                   onPress={() => onOpen(item)}
                   accessibilityRole="button"
-                  accessibilityLabel={`${item.conversation.title}, ${summaryOf(item)}`}
+                  accessibilityLabel={[
+                    item.conversation.title,
+                    summarizingOf(item) ? SUMMARY_PENDING_NOTE : null,
+                    summaryOf(item),
+                  ]
+                    .filter(Boolean)
+                    .join(", ")}
                 >
                   <s.AppIcon
                     source={APP_ICON[item.conversation.app]}
@@ -161,9 +169,22 @@ const FilledHome = ({ items, event, onOpen, onOpenTab, onOpenMustCare }: FilledH
                   <s.ContactName numberOfLines={1}>
                     {item.conversation.title}
                   </s.ContactName>
-                  <s.ContactSummary numberOfLines={2}>
-                    {summaryOf(item)}
-                  </s.ContactSummary>
+                  {/* #191 요약을 만드는 중: 안내 1줄 + 원문 1줄 (요약 2줄 자리 그대로, 카드 높이 유지)
+                      TODO(디자이너 공유): 시안 없는 자리. 글자는 카드 요약과 같은 captionCard */}
+                  {summarizingOf(item) ? (
+                    <>
+                      <s.ContactSummary numberOfLines={1}>
+                        {SUMMARY_PENDING_NOTE}
+                      </s.ContactSummary>
+                      <s.ContactSummary $top={0} numberOfLines={1}>
+                        {summaryOf(item)}
+                      </s.ContactSummary>
+                    </>
+                  ) : (
+                    <s.ContactSummary numberOfLines={2}>
+                      {summaryOf(item)}
+                    </s.ContactSummary>
+                  )}
                 </s.ContactCard>
               ))}
               {row.length === 1 && <s.CardSpacer />}

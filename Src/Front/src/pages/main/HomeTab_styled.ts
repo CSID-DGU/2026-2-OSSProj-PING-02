@@ -107,8 +107,8 @@ export const ContactName = styled.Text`
   color: ${({ theme }) => theme.colors.textPrimary};
 `;
 
-export const ContactSummary = styled.Text`
-  margin-top: 7px;
+export const ContactSummary = styled.Text<{ $top?: number }>`
+  margin-top: ${({ $top }) => $top ?? 7}px;
   ${({ theme }) => theme.fonts.captionCard};
   color: ${({ theme }) => theme.colors.textSecondary};
 `;
