@@ -93,18 +93,23 @@ export const summaryOf = (room: Detail) => {
   const { analysis, lastMessage } = room;
   const pasted = sourceMessagesOf(room).at(-1)?.pastedSummary;
   if (pasted) return pasted;
-  return analysis.status === "done" && analysis.summary
-    ? analysis.summary
-    : analysis.status === "pending"
-    ? "정리하는 중이에요…"
-    : lastMessage.text;
+  // #191 요약을 만드는 중이어도 원문을 가리지 않음 (안내는 summaryNoteOf가 본문 위에 한 줄로)
+  return analysis.status === "done" && analysis.summary ? analysis.summary : lastMessage.text;
 };
+
+// #191 단톡 요약 카드 안내: 보내는 중(pending)·자동 요약 차례(summarizing)면 만드는 중, 실패면 실패 + 다시 시도
+export const summaryNoteOf = (room: Detail) =>
+  room.analysis.status === "failed"
+    ? ("failed" as const)
+    : room.analysis.status === "pending" || (room.summarizing && !room.analysis.summary)
+    ? ("pending" as const)
+    : undefined;
 
 const ConversationDetail = () => {
   const navigation = useAuthNavigation();
   const { params } = useRoute<RouteProp<AppParamList, "ConversationDetail">>();
   const { conversationId, startReply = false } = params;
-  const { state, retry, reload } = useConversationDetail(conversationId);
+  const { state, retry, reload, retryAnalyze } = useConversationDetail(conversationId);
 
   const goBack = () => navigation.goBack();
 
@@ -132,6 +137,7 @@ const ConversationDetail = () => {
       detail={state.detail}
       startReply={startReply}
       onReload={reload}
+      onRetrySummary={retryAnalyze}
       onLeave={goBack}
     />
   );
@@ -141,6 +147,8 @@ interface DetailBodyProps {
   detail: Detail;
   startReply: boolean;
   onReload: () => void;
+  // #191 요약 다시 시도 (대화방 요청이 실패했을 때)
+  onRetrySummary: () => void;
   onLeave: () => void;
 }
 
@@ -148,6 +156,7 @@ const DetailBody = ({
   detail,
   startReply,
   onReload,
+  onRetrySummary,
   onLeave,
 }: DetailBodyProps) => {
   const navigation = useAuthNavigation();
@@ -478,6 +487,8 @@ const DetailBody = ({
                     group
                     cardTitle={conversation.title}
                     body={summaryBody}
+                    note={summaryNoteOf(detail)}
+                    onRetry={onRetrySummary}
                     app={conversation.app}
                     receivedAt={conversation.lastMessageAt}
                     messages={source}
@@ -553,6 +564,7 @@ const DetailBody = ({
                     }
                     onDefer={(sessionId) => setDeferFor({ sessionId })}
                     onSkip={skip}
+                    onRetrySummary={i === 0 ? onRetrySummary : undefined}
                   />
                 ))}
               </Block>

@@ -6,8 +6,10 @@ import {
   APP_LOGO_SMALL,
   APP_LABEL,
   formatRelative,
+  SUMMARY_PENDING_NOTE,
   TRUNCATED_BADGE_LABEL,
 } from "@constants/contact";
+import SummaryPendingNote from "./SummaryPendingNote";
 import type { ConversationSummary } from "@services";
 
 // 05 연락 D01 연락 목록 · D02 분석 대화방 관리 공통 줄 (720px 시안 ÷2)
@@ -43,20 +45,23 @@ const ConversationRow = ({
   const { conversation, lastMessage, analysis } = item;
   const selectable = checked !== undefined;
   const truncated = item.hasTruncated;
-  const analyzing = analysis.status === "pending";
-  const body = analyzing
-    ? "정리하는 중…"
-    : analysis.status === "done" && analysis.summary
-    ? analysis.summary
-    : conversation.kind === "group"
-    ? `${lastMessage.senderName}: ${lastMessage.text}`
-    : lastMessage.text;
+  // #191 요약을 만드는 중(자동 요약 차례·보내는 중, 목록이 analyze로 보내는 중)이면 원문 위에 안내 한 줄
+  // 원문은 가리지 않고 한 줄로 줄여 줄 높이 72를 그대로 둠. 말투가 바뀌어 다시 받는 중이라 예전 요약이 있으면 요약만
+  const summarizing =
+    (!!item.summarizing || analysis.status === "pending") && !analysis.summary;
+  const body =
+    analysis.status === "done" && analysis.summary
+      ? analysis.summary
+      : conversation.kind === "group"
+      ? `${lastMessage.senderName}: ${lastMessage.text}`
+      : lastMessage.text;
   const time = meta ?? formatRelative(conversation.lastMessageAt);
 
   const label = [
     conversation.title,
     truncated ? TRUNCATED_BADGE_LABEL : null,
     time,
+    summarizing ? SUMMARY_PENDING_NOTE : null,
     body,
     APP_LABEL[conversation.app],
     lockedNote,
@@ -101,7 +106,8 @@ const ConversationRow = ({
           {truncated && <WarningBadgeIcon size={16} />}
           <Name numberOfLines={1}>{conversation.title}</Name>
         </NameRow>
-        <Summary numberOfLines={lockedNote ? 1 : 2}>{body}</Summary>
+        {summarizing && <SummaryPendingNote kind="pending" />}
+        <Summary numberOfLines={lockedNote || summarizing ? 1 : 2}>{body}</Summary>
         {lockedNote && <LockedNote numberOfLines={1}>{lockedNote}</LockedNote>}
       </Texts>
       <Side>
