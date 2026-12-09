@@ -242,9 +242,183 @@ describe("summarizePending (기기 연락)", () => {
     ]);
     expect(first).toEqual(second);
     expect(calls).toHaveLength(1);
-    expect(changed).toHaveBeenCalledTimes(1);
+    // #191: 시작할 때("요약 중" 표시) 한 번 + 한 건 끝날 때마다 한 번 (예전에는 묶음 끝에 한 번)
+    expect(changed).toHaveBeenCalledTimes(2);
 
     unsubscribe();
+  });
+});
+
+// #191 요약 중 표시: 보내는 중·이번 차례를 기다리는 대화방은 summarizing, 끝나면 빠짐
+describe("요약 중 표시 (#191)", () => {
+  // 테스트가 직접 끝내는 AI 응답 (시간에 기대지 않음)
+  const controlledAi = () => {
+    const calls: { req: AiReplyRequest; resolve: () => void; reject: (e: Error) => void }[] = [];
+    const ai: AiReplyService = {
+      reply: req =>
+        new Promise((resolve, reject) => {
+          calls.push({ req, resolve: () => resolve(fastReply(req) as never), reject });
+        }),
+    };
+    return { ai, calls };
+  };
+  // 다음 AI 호출이 생길 때까지 (서비스 안의 await들을 흘려보냄)
+  const flush = async (until: () => boolean) => {
+    for (let i = 0; i < 200 && !until(); i++) await Promise.resolve();
+    for (let i = 0; i < 50; i++) await Promise.resolve();
+  };
+  const summarizingOf = async (service: ReturnType<typeof setup>) =>
+    Object.fromEntries((await service.list()).map(s => [s.conversation.title, !!s.summarizing]));
+  const rooms = (ids: string[]) =>
+    ids.map((id, i) => row({ conversationId: id, conversationTitle: id, sender: id, messageTime: now - (i + 1) * MIN }));
+
+  test("실행 중에는 대상 모두 요약 중, 한 건 끝날 때마다 알림이 오고 그 대화방만 요약본이 되며 표시가 빠진다", async () => {
+    const { ai, calls } = controlledAi();
+    const service = setup(rooms(["a", "b"]), ai);
+    const changed = jest.fn();
+    service.onChange(changed);
+
+    const run = service.summarizePending();
+    await flush(() => calls.length === 1);
+    expect(changed).toHaveBeenCalledTimes(1);
+    expect(await summarizingOf(service)).toEqual({ a: true, b: true });
+
+    calls[0].resolve();
+    await flush(() => calls.length === 2);
+    expect(changed).toHaveBeenCalledTimes(2);
+    expect(await summarizingOf(service)).toEqual({ a: false, b: true });
+    const a = (await service.list()).find(s => s.conversation.title === "a")!;
+    expect(a.analysis.summary).toBeTruthy();
+
+    calls[1].resolve();
+    expect(await run).toEqual({ sent: 2, failed: 0, remaining: 0 });
+    expect(changed).toHaveBeenCalledTimes(3);
+    expect(await summarizingOf(service)).toEqual({ a: false, b: false });
+    expect(calls).toHaveLength(2); // AI 요청 횟수는 예전과 같음
+  });
+
+  test("실패한 건은 표시가 빠지고 원문 그대로, 다음 건은 계속", async () => {
+    const { ai, calls } = controlledAi();
+    const service = setup(rooms(["a", "b"]), ai);
+
+    const run = service.summarizePending();
+    await flush(() => calls.length === 1);
+    calls[0].reject(new ServiceError("AI_UPSTREAM_UNAVAILABLE", "잠시"));
+    await flush(() => calls.length === 2);
+    const a = (await service.list()).find(s => s.conversation.title === "a")!;
+    expect(a.summarizing).toBeUndefined();
+    expect(a.analysis.summary).toBeUndefined();
+    expect(await summarizingOf(service)).toEqual({ a: false, b: true });
+
+    calls[1].resolve();
+    expect(await run).toEqual({ sent: 1, failed: 1, remaining: 0 });
+  });
+
+  test.each([
+    ["rateLimited", () => new ServiceError(AI_ERROR_CODE.rateLimited, "한도")],
+    ["offline", () => new ServiceError(NETWORK_ERROR, "오프라인")],
+  ])("%s로 멈추면 남은 대화방 표시가 모두 빠진다", async (_, error) => {
+    const { ai, calls } = controlledAi();
+    const service = setup(rooms(["a", "b", "c"]), ai);
+    const changed = jest.fn();
+    service.onChange(changed);
+
+    const run = service.summarizePending();
+    await flush(() => calls.length === 1);
+    calls[0].reject(error());
+    expect((await run).remaining).toBe(3);
+    expect(await summarizingOf(service)).toEqual({ a: false, b: false, c: false });
+    expect(changed).toHaveBeenCalledTimes(2); // 시작 + 남은 표시를 지울 때
+    expect(calls).toHaveLength(1);
+  });
+
+  test(`이번 실행에 못 들어간 ${AUTO_SUMMARY_MAX + 1}번째, 분석을 끈 대화방, 기관·번호 발신 문자는 표시가 없다`, async () => {
+    const { ai, calls } = controlledAi();
+    const ids = Array.from({ length: AUTO_SUMMARY_MAX + 1 }, (_, i) => `r${i}`);
+    const service = setup(
+      [
+        ...rooms(ids),
+        row({ conversationId: "off", conversationTitle: "off", sender: "off", messageTime: now - 30 * MIN }),
+        row({ packageName: "com.samsung.android.messaging", appName: "메시지", conversationId: "sms-num", conversationTitle: "1588-1234", sender: "1588-1234", text: "[Web발신] 주문하신 상품이 출발했습니다", messageTime: now - 31 * MIN }),
+        row({ packageName: "com.samsung.android.messaging", appName: "메시지", conversationId: "sms-bank", conversationTitle: "국민은행", sender: "국민은행", text: "고객님 내일 점검이 있습니다", messageTime: now - 32 * MIN }),
+      ],
+      ai
+    );
+    await service.setAnalysisOffIds([key("off")]);
+
+    const run = service.summarizePending();
+    await flush(() => calls.length === 1);
+    const shown = (await service.list({ includeAnalysisOff: true })).filter(s => s.summarizing);
+    expect(shown.map(s => s.conversation.title).sort()).toEqual(ids.slice(0, AUTO_SUMMARY_MAX).sort());
+
+    for (let i = 0; i < AUTO_SUMMARY_MAX; i++) {
+      await flush(() => calls.length === i + 1);
+      calls[i].resolve();
+    }
+    expect((await run).remaining).toBe(1);
+    expect((await service.list()).some(s => s.summarizing)).toBe(false);
+  });
+
+  test("실행 중 예외가 나도 표시가 비워진다", async () => {
+    const { ai, calls } = controlledAi();
+    const service = setup(rooms(["a", "b"]), ai);
+    // 첫 건이 끝난 뒤 알림 구독자가 던짐 → 실행이 도중에 끝남 (AI 실패가 아닌 예외)
+    let count = 0;
+    service.onChange(() => {
+      count += 1;
+      if (count === 2) throw new Error("구독자 오류");
+    });
+    const run = service.summarizePending();
+    await flush(() => calls.length === 1);
+    expect(await summarizingOf(service)).toEqual({ a: true, b: true });
+    calls[0].resolve();
+    await expect(run).rejects.toThrow("구독자 오류");
+    expect(await summarizingOf(service)).toEqual({ a: false, b: false });
+    expect(calls).toHaveLength(1);
+  });
+
+  test("대화방을 열 때(analyze) 보내는 동안 요약 중이고, 끝나면 빠진다", async () => {
+    const { ai, calls } = controlledAi();
+    const service = setup(rooms(["a"]), ai);
+
+    const analyzing = service.analyze(key("a"));
+    await flush(() => calls.length === 1);
+    expect(await summarizingOf(service)).toEqual({ a: true });
+    const detail = await service.get(key("a"));
+    expect(detail.summarizing).toBe(true);
+    expect(detail.sessions[0].summarizing).toBe(true);
+
+    calls[0].resolve();
+    expect((await analyzing).status).toBe("done");
+    expect(await summarizingOf(service)).toEqual({ a: false });
+    expect((await service.get(key("a"))).sessions[0].summarizing).toBeUndefined();
+  });
+
+  test("analyze가 실패해도 표시가 빠진다", async () => {
+    const { ai, calls } = controlledAi();
+    const service = setup(rooms(["a"]), ai);
+    const analyzing = service.analyze(key("a"));
+    await flush(() => calls.length === 1);
+    calls[0].reject(new ServiceError("AI_UPSTREAM_UNAVAILABLE", "잠시"));
+    expect((await analyzing).status).toBe("failed");
+    expect(await summarizingOf(service)).toEqual({ a: false });
+  });
+
+  test("analyze와 자동 요약이 같은 대화방을 함께 다뤄도 요청은 한 번이고, 둘 다 끝나야 표시가 빠진다", async () => {
+    const { ai, calls } = controlledAi();
+    const service = setup(rooms(["a"]), ai);
+
+    const run = service.summarizePending();
+    await flush(() => calls.length === 1);
+    const analyzing = service.analyze(key("a"));
+    await flush(() => false);
+    expect(calls).toHaveLength(1); // 같은 요청을 함께 기다림 (inFlight)
+    expect(await summarizingOf(service)).toEqual({ a: true });
+
+    calls[0].resolve();
+    await Promise.all([run, analyzing]);
+    expect(await summarizingOf(service)).toEqual({ a: false });
+    expect(calls).toHaveLength(1);
   });
 });
 
