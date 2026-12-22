@@ -111,14 +111,3 @@
 ### Infra & Collaboration
 - **Infrastructure:** Azure VM (Korea Central), Docker Compose (PostgreSQL · NestJS · Caddy 자동 HTTPS)
 - **Collaboration:** GitHub, Notion, Figma, Postman
-
-<br>
-
-## 👨‍💻 팀원 소개 (Team PING)
-
-| 이름 | 전공 | 역할 | GitHub |
-|:---:|:---|:---|:---|
-| **권민재** | 정보통신공학과 | `팀장` `기획` `Backend` | [@mjkwon314](https://github.com/mjkwon314) |
-| **어수빈** | 경영정보학과 | `기획` `UI/UX Design` | [@EoSubeen](https://github.com/EoSubeen) |
-| **홍선빈** | 정보통신공학과 | `기획` `Frontend` | [@sunbinn](https://github.com/sunbinn) |
-| **김연비** | 정치외교학전공 | `기획` `Frontend` | [@KimYeonBee](https://github.com/KimYeonBee) |
